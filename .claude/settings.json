@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo ci-check:*)",
+      "Bash(cargo sdk-gen:*)",
+      "Bash(cargo sdk-check:*)",
+      "Bash(cargo sdk-inspect:*)",
+      "Bash(cargo run -p sdk-gen:*)",
+      "Bash(cargo run -q -p sdk-gen:*)",
+      "PowerShell(cargo build:*)",
+      "PowerShell(cargo check:*)",
+      "PowerShell(cargo test:*)",
+      "PowerShell(cargo clippy:*)",
+      "PowerShell(cargo fmt:*)",
+      "PowerShell(cargo ci-check:*)",
+      "PowerShell(cargo sdk-gen:*)",
+      "PowerShell(cargo sdk-check:*)",
+      "PowerShell(cargo sdk-inspect:*)",
+      "PowerShell(cargo run -p sdk-gen:*)",
+      "PowerShell(cargo run -q -p sdk-gen:*)"
+    ],
+    "deny": [
+      "Edit(sdk/headers/**)",
+      "Write(sdk/headers/**)",
+      "Edit(sdk/dumps/**)",
+      "Write(sdk/dumps/**)",
+      "Edit(crates/hlmp-sdk/src/generated.rs)",
+      "Write(crates/hlmp-sdk/src/generated.rs)"
+    ]
+  }
+}

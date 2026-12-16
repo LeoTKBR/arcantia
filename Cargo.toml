@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hlmp-protocol",
+    "crates/hlmp-net",
+    "crates/hlmp-server",
+    "crates/hlmp-sdk",
+    "crates/hlmp-mod",
+    "crates/hlmp-launcher",
+    "tools/sdk-gen",
+    "tools/hlmp-bot",
+]
+default-members = [
+    "crates/hlmp-protocol",
+    "crates/hlmp-net",
+    "crates/hlmp-server",
+    "crates/hlmp-sdk",
+    "tools/sdk-gen",
+    "tools/hlmp-bot",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Crates internos
+hlmp-protocol = { path = "crates/hlmp-protocol" }
+hlmp-net = { path = "crates/hlmp-net" }
+hlmp-sdk = { path = "crates/hlmp-sdk" }
+
+# Serialização
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+toml = "1"
+
+# Assíncrono e rede
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+rcgen = "0.14"
+sha2 = "0.11"
+hex = "0.4"
+
+# Erros e logs
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+
+# CLI, GUI e sistema
+clap = { version = "4", features = ["derive"] }
+eframe = "0.38"
+directories = "6"
+windows-sys = "0.61"
+regex = "1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2

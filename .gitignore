@@ -1,0 +1,30 @@
+# Build
+/target/
+**/*.rs.bk
+
+# Dumps brutos de memória (GNames/GObjects): grandes (~230 MB) e presos a uma sessão do jogo.
+# Mantenha-os localmente em sdk/dumps/ — veja sdk/README.md.
+/sdk/dumps/*.txt
+
+# Dados locais do servidor (certificados, chaves, saves)
+/data/
+*.pem
+*.der
+*.key
+
+# Configurações locais (copie dos exemplos em config/)
+/config/*.local.toml
+
+# Logs
+*.log
+/logs/
+
+# IDE / SO
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code — configurações pessoais
+.claude/settings.local.json

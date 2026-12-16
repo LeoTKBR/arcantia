@@ -1,0 +1,74 @@
+# SDK: do dump às tipagens Rust
+
+```mermaid
+flowchart LR
+    H[sdk/headers/*.h<br/>dump do jogo] --> P[sdk-gen: parser]
+    B[sdk/bindings.toml<br/>o que expor] --> G[sdk-gen: gerador]
+    P --> G --> R[rustfmt] --> O[crates/hlmp-sdk/src/generated.rs]
+    P --> I[sdk-gen inspect / find]
+```
+
+## Formato do dump
+
+```cpp
+// Class Engine.Actor                          ← rótulo + Pacote.Nome
+// Size: 0x248 (Inherited: 0x28)
+struct AActor : UObject {                      ← nome C++ : pai
+	struct USceneComponent* RootComponent; // 0x158(0x08)        ← campo // offset(tamanho)
+	char bHidden : 1; // 0x58(0x01)                               ← bitfield
+	char pad_28[0x8]; // 0x28(0x08)                               ← preenchimento
+	struct FVector K2_GetActorLocation(); // Function Engine.Actor.K2_GetActorLocation // (flags) // @ game+0x...
+};
+// Enum Engine.EMovementMode
+enum class EMovementMode : uint8 { MOVE_None = 0, ... };
+```
+
+Rótulos: `Class`, `BlueprintGeneratedClass`, `AnimBlueprintGeneratedClass`, `WidgetBlueprintGeneratedClass`,
+`AblAbilityBlueprintGeneratedClass`, `ControlRigBlueprintGeneratedClass`, `ScriptStruct`, `UserDefinedStruct`,
+`Enum`, `UserDefinedEnum`. Campos e funções de Blueprint podem ter espaços no nome (`float Rotation Rate X ;`).
+O parser reconhece 100% das linhas do dump atual; linhas desconhecidas viram avisos (não interrompem).
+
+## O que é gerado
+
+Para cada item de `bindings.toml`, dentro de `hlmp_sdk::<pacote>` (`engine`, `phoenix`, `coreuobject`...):
+
+```rust
+pub mod actor {                         // Class Engine.Actor
+    pub const FULL_NAME: &str = "Engine.Actor";
+    pub const OBJECT_PATH: Option<&str> = Some("/Script/Engine.Actor");
+    pub const SIZE: usize = 0x248;
+    pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+    pub mod offsets {
+        pub const ROOT_COMPONENT: usize = 0x158;
+        pub const B_HIDDEN: crate::BitField = crate::BitField { offset: 0x58, bit: 0, width: 1 };
+    }
+    pub mod functions {
+        pub const K2_GET_ACTOR_LOCATION: crate::FunctionRef = crate::FunctionRef { full_name: "Function Engine.Actor.K2_GetActorLocation", .. };
+    }
+}
+```
+
+- **Structs** só com campos primitivos/POD (ex.: `FVector`, `FTransform`) viram `#[repr(C)] struct`, com
+  `assert!` de tamanho e offsets em tempo de compilação. `bool` vira `u8`.
+- **Enums** viram newtypes (`pub struct EMovementMode(pub u8)` + constantes). Valores desconhecidos não geram UB.
+- `hlmp_sdk::types::*` reexporta structs POD e enums.
+- Offsets em `offsets` são só os **próprios** da classe. Para herdados, use o módulo da classe pai (`SUPER`).
+
+## Fluxo de trabalho
+
+```bash
+cargo sdk-inspect Biped_Player              # herança completa com offsets
+cargo sdk-inspect Biped_Player --own --functions
+cargo run -p sdk-gen -- find "^Phoenix\.Wand" # tipos por regex
+cargo run -p sdk-gen -- find "SpellTool" --members --limit 100
+# edite sdk/bindings.toml
+cargo sdk-gen                               # regenera
+cargo sdk-check                             # CI: confere se está atualizado
+```
+
+## Atualizando para um novo patch do jogo
+
+1. Gere um dump novo com o mesmo formato e substitua `sdk/headers/`.
+2. `cargo sdk-gen`. Se uma classe sumiu ou mudou de nome, o gerador lista o que falta.
+3. Revise o diff de `generated.rs`: offsets que mudaram indicam código do mod a reverificar.
+4. Teste no jogo.

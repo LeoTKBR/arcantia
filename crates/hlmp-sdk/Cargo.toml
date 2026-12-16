@@ -1,0 +1,13 @@
+[package]
+name = "hlmp-sdk"
+description = "Tipagens do Hogwarts Legacy (UE 4.27) para Rust: layouts centrais escritos à mão + offsets gerados do dump."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

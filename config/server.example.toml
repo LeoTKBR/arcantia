@@ -1,0 +1,27 @@
+# Configuração do servidor HLMP.
+# Copie para config/server.toml (ou config/server.local.toml, ignorado pelo git) e ajuste.
+#
+#   cargo run -p hlmp-server -- --config config/server.toml
+
+# Nome exibido na lista de servidores do launcher
+name = "Servidor HLMP"
+
+# Mensagem exibida aos jogadores ao entrar
+motd = "Bem-vindo a Hogwarts!"
+
+# Endereço UDP de escuta. Libere esta porta (UDP) no firewall/roteador.
+bind = "0.0.0.0:7777"
+
+max_players = 1000
+
+# Snapshots por segundo (1–60). 20 é um bom equilíbrio entre suavidade e banda.
+tick_rate = 20
+
+# Senha opcional. Remova/comente para servidor aberto.
+# password = "alohomora"
+
+banned_nicknames = []
+
+# Onde ficam o certificado TLS (data/tls/cert.der, key.der) e outros dados persistentes.
+# O fingerprint do certificado é exibido ao iniciar: divulgue-o junto com o endereço.
+data_dir = "data"

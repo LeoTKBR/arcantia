@@ -1,0 +1,68 @@
+# Seleção de tipos do dump expostos em Rust (crates/hlmp-sdk/src/generated.rs).
+#
+# Formato: "Pacote.Nome" exatamente como aparece no dump (`// Class Pacote.Nome`).
+# Para descobrir nomes:   cargo run -p sdk-gen -- find "Wand" --members
+# Para ver uma classe:    cargo sdk-inspect Biped_Player
+# Depois de editar:       cargo sdk-gen   (e faça commit do generated.rs junto)
+#
+# Mantenha a lista mínima: inclua um tipo quando o código do mod realmente precisar dele.
+# Agrupe por finalidade e comente o porquê.
+
+classes = [
+    # --- Núcleo de objetos / mundo ---
+    "CoreUObject.Object",
+    "Engine.Engine",
+    "Engine.GameEngine",
+    "Engine.GameInstance",
+    "Engine.World",
+    "Engine.Level",
+    "Engine.Player",
+    "Engine.LocalPlayer",
+    "Engine.GameplayStatics",       # SpawnActor, GetPlayerPawn etc. (via ProcessEvent)
+
+    # --- Atores e componentes (posição, rotação, malha) ---
+    "Engine.Actor",
+    "Engine.Pawn",
+    "Engine.Character",
+    "Engine.Controller",
+    "Engine.PlayerController",
+    "Engine.ActorComponent",
+    "Engine.SceneComponent",        # RelativeLocation/ComponentToWorld do RootComponent
+    "Engine.PrimitiveComponent",
+    "Engine.MeshComponent",
+    "Engine.SkinnedMeshComponent",
+    "Engine.SkeletalMeshComponent", # animação do "boneco" remoto
+    "Engine.MovementComponent",
+    "Engine.NavMovementComponent",
+    "Engine.PawnMovementComponent",
+    "Engine.CharacterMovementComponent", # Velocity, MovementMode
+
+    # --- Hogwarts Legacy (pacote Phoenix) ---
+    "Phoenix.Base_Character",
+    "Phoenix.Biped_Character",
+    "Phoenix.Biped_Player",         # personagem do jogador local
+    "Phoenix.Biped_PlayerController",
+    "Phoenix.PhoenixPlayerController",
+    "Phoenix.PhoenixGameInstance",
+    "Phoenix.PhoenixGameMode",
+    "Phoenix.Biped_MovementComponent",
+    "Phoenix.BipedStateComponent",
+]
+
+structs = [
+    # Tipos matemáticos: viram `#[repr(C)] struct` com asserts de layout.
+    "CoreUObject.Vector",
+    "CoreUObject.Vector2D",
+    "CoreUObject.Rotator",
+    "CoreUObject.Quat",
+    "CoreUObject.Transform",
+    "CoreUObject.LinearColor",
+    "CoreUObject.Color",
+    "CoreUObject.Guid",
+]
+
+enums = [
+    "Engine.EMovementMode",
+    "Phoenix.EEdgeState",
+    "Phoenix.EGearHouseID",
+]
