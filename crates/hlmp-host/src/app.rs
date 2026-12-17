@@ -695,6 +695,12 @@ impl HostApp {
                     ui.end_row();
                 });
                 widgets::hint(ui, "Sem a IA, as criaturas ficam paradas no ponto de spawn (bom para testes).");
+                egui::CollapsingHeader::new("Liberado no jogo para todos").show(ui, |ui| {
+                    widgets::hint(ui, "Menus, feitiços de uso geral e viagens que o modo história só abriria com as missões. Um nome por linha.");
+                    egui::ScrollArea::vertical().id_salt("game_unlocks").max_height(220.0).show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(&mut form.game_unlocks).desired_width(f32::INFINITY));
+                    });
+                });
             });
             widgets::card(ui, |ui| {
                 ui.label(RichText::new("Rates").color(theme::GOLD));

@@ -48,6 +48,8 @@ pub struct SettingsForm {
     pub respawn_point_m: [f32; 3],
     pub starting_gold: u64,
     pub simulate_creatures: bool,
+    /// Travas do jogo liberadas, uma por linha.
+    pub game_unlocks: String,
     /// `0` = relógio parado.
     pub day_length_minutes: f32,
     pub start_hour: f32,
@@ -98,6 +100,7 @@ impl SettingsForm {
                 .map_or([0.0; 3], |p| p.map(|v| v / 100.0)),
             starting_gold: c.gameplay.starting_gold,
             simulate_creatures: c.gameplay.simulate_creatures,
+            game_unlocks: c.gameplay.game_unlocks.join("\n"),
             day_length_minutes: c.world.day_length_minutes,
             start_hour: c.world.start_hour,
             dynamic_weather: c.world.dynamic_weather,
@@ -174,6 +177,21 @@ impl SettingsForm {
         doc["gameplay"]["starting_gold"] =
             value(i64::try_from(self.starting_gold).unwrap_or(i64::MAX));
         doc["gameplay"]["simulate_creatures"] = value(self.simulate_creatures);
+        let unlocks: Vec<&str> = self
+            .game_unlocks
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        // Só regrava a lista se mudou: preserva os comentários do dono dentro dela.
+        let current: Vec<&str> = doc["gameplay"]
+            .get("game_unlocks")
+            .and_then(|i| i.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default();
+        if current != unlocks {
+            doc["gameplay"]["game_unlocks"] = value(unlocks.into_iter().collect::<Array>());
+        }
 
         // Seções que um server.toml antigo não tem (sem isto viriam como tabela em linha).
         for section in ["rates", "chat", "mods"] {
@@ -342,6 +360,7 @@ mod tests {
         form.max_visible_entities = 128;
         form.starting_gold = 5000;
         form.simulate_creatures = false;
+        form.game_unlocks = "Spell_Lumos\n\n FT_Hogsmeade_South ".into();
         form.day_length_minutes = 0.0;
         form.start_hour = 21.5;
         form.dynamic_weather = false;
@@ -360,6 +379,8 @@ mod tests {
         assert_eq!(g.max_visible_entities, 128);
         assert_eq!(g.starting_gold, 5000);
         assert!(!g.simulate_creatures);
+        assert_eq!(g.game_unlocks, ["Spell_Lumos", "FT_Hogsmeade_South"]);
+        form.game_unlocks = g.game_unlocks.join("\n");
         let w = &back.world;
         assert_eq!(w.day_length_minutes, 0.0);
         assert_eq!(w.start_hour, 21.5);

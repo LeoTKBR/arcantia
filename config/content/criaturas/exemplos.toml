@@ -2,15 +2,13 @@
 # Referência de todos os campos: config/content/README.md
 # Os itens do saque (loot) precisam existir em [[item]] (ver itens/exemplos.toml).
 #
-# archetype = classe do jogo que o cliente usa para representar a criatura. Os exemplos usam a
-# classe-base de inimigos confirmada no dump (BP_Enemy_Character_C). Blueprints específicos (troll,
-# aranha...) só aparecem no dump quando carregados no jogo: gere um dump com eles e confirme com
-#   cargo run -p sdk-gen -- find "Troll" --limit 200
+# archetype = classe do jogo que o cliente usa para representar a criatura. O mod carrega a classe
+# sozinho, mesmo que ela ainda não esteja no mapa. A lista das classes mais úteis está no README.
 
 [[creature]]
 id = "troll_da_montanha"
 name = "Troll da Montanha"
-archetype = "BP_Enemy_Character_C" # classe-base confirmada no dump (troque pelo blueprint do troll)
+archetype = "BP_Troll_Forest_C"
 level = 20
 health = 2500.0
 attitude = "hostile"
@@ -52,7 +50,7 @@ chance = 0.25
 [[creature]]
 id = "aranha_sombria"
 name = "Aranha Sombria"
-archetype = "BP_Enemy_Character_C"
+archetype = "BP_Spider_Venomous_C"
 level = 8
 health = 320.0
 attitude = "hostile"

@@ -6,6 +6,7 @@
 //! - **hostil**: persegue o jogador vivo mais perto dentro de `aggro_radius`;
 //! - **neutra**: só persegue quem a atacou;
 //! - **amigável** e **NPC**: nunca atacam;
+//! - várias atrás do mesmo jogador se espalham em volta dele ([`spread_out`]);
 //! - passou do `leash_radius` (distância da casa) ⇒ desiste, volta para casa e se cura;
 //! - ataca com a habilidade pronta de maior dano ao alcance, senão com o golpe básico
 //!   (`damage`), respeitando as recargas;
@@ -46,6 +47,10 @@ pub const BASIC_ATTACK_SECS: f32 = 2.0;
 pub const MELEE_RANGE: f32 = 250.0;
 /// Distância (cm) considerada "chegou".
 pub const ARRIVE_CM: f32 = 50.0;
+/// Espaço entre criaturas que perseguem o mesmo jogador, em fração da soma dos alcances delas.
+const PACK_SPACING: f32 = 0.35;
+/// Criaturas no mesmo jogador que ainda se afastam umas das outras (limita o custo).
+const MAX_PACK: usize = 32;
 /// Distância máxima (cm) para falar/comprar com um NPC.
 pub const INTERACT_RANGE: f32 = 500.0;
 
@@ -479,6 +484,55 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
     }
 }
 
+/// Afasta as criaturas em perseguição que estão uma em cima da outra, para elas cercarem o
+/// jogador em vez de ocuparem o mesmo ponto. Sem efeito nas demais.
+pub fn spread_out(entities: &mut [Entity], dt: f32) {
+    let mut by_target: HashMap<PlayerId, Vec<usize>> = HashMap::new();
+    for (i, e) in entities.iter().enumerate() {
+        if let Ai::Chase(player) = e.ai
+            && e.alive()
+        {
+            by_target.entry(player).or_default().push(i);
+        }
+    }
+    for group in by_target.values_mut() {
+        // Quem tem id menor fica no lugar; cada um olha só os vizinhos de um grupo limitado.
+        group.truncate(MAX_PACK);
+        for n in 1..group.len() {
+            let (e, mut away) = (&entities[group[n]], (0.0f32, 0.0f32));
+            for &other in &group[..n] {
+                let other = &entities[other];
+                let room = (e.profile.melee_range() + other.profile.melee_range()) * PACK_SPACING;
+                let (dx, dy) = (
+                    e.position.x - other.position.x,
+                    e.position.y - other.position.y,
+                );
+                let dist = dx.hypot(dy);
+                if dist >= room {
+                    continue;
+                }
+                // No mesmo ponto não há direção: cada id sai para um lado.
+                let (ux, uy) = if dist > 1.0 {
+                    (dx / dist, dy / dist)
+                } else {
+                    let angle = e.id as f32 * 2.4;
+                    (angle.cos(), angle.sin())
+                };
+                away.0 += ux * (room - dist);
+                away.1 += uy * (room - dist);
+            }
+            let length = away.0.hypot(away.1);
+            let step = (e.profile.speed * dt * 0.5).min(length);
+            if step > 0.5 {
+                let e = &mut entities[group[n]];
+                e.position.x += away.0 / length * step;
+                e.position.y += away.1 / length * step;
+                e.dirty = true;
+            }
+        }
+    }
+}
+
 /// Habilidade pronta de maior dano ao alcance; senão o golpe básico. Inicia a recarga.
 fn choose_attack(e: &mut Entity, dist: f32, now: f64, rng: &mut Rng) -> Option<Attack> {
     let best = e
@@ -689,6 +743,31 @@ mod tests {
         }
         assert_eq!(think(&mut e, 0.4, 0.05, close, &mut rng), None, "recarga");
         assert!(think(&mut e, 2.4, 0.05, close, &mut rng).is_some());
+    }
+
+    #[test]
+    fn a_pack_spreads_around_the_target() {
+        let mut pack: Vec<Entity> = (1..=4)
+            .map(|id| {
+                let mut e = entity(Attitude::Hostile);
+                (e.id, e.ai) = (id, Ai::Chase(7));
+                e
+            })
+            .collect();
+        let mut idle = entity(Attitude::Hostile);
+        idle.id = 9;
+        pack.push(idle);
+        for _ in 0..100 {
+            spread_out(&mut pack, 0.05);
+        }
+        for a in 0..4 {
+            for b in 0..a {
+                let gap = pack[a].position.distance(pack[b].position);
+                assert!(gap > MELEE_RANGE * 0.6, "{a} e {b} a {gap} cm");
+            }
+        }
+        assert_eq!(pack[0].position, Vec3::ZERO, "a primeira fica no lugar");
+        assert_eq!(pack[4].position, Vec3::ZERO, "parada não é empurrada");
     }
 
     #[test]

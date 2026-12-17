@@ -116,7 +116,68 @@ pub struct GameplayConfig {
     pub starting_gold: u64,
     /// Liga a IA das criaturas (perseguir, atacar). `false` = ficam paradas no spawn.
     pub simulate_creatures: bool,
+    /// Travas do jogo liberadas para todos (menus, feitiços de uso geral, viagens). No modo
+    /// história elas só abrem com as missões.
+    pub game_unlocks: Vec<String>,
 }
+
+/// Travas liberadas por padrão. Nomes conferidos no jogo (`LockManager`).
+pub const DEFAULT_GAME_UNLOCKS: [&str; 49] = [
+    // Menus e feitiços do dia a dia (os de combate seguem o nível pedido em content/feiticos).
+    "Menu_SpellSelection",
+    "Spell_AimMode",
+    "Spell_Lumos",
+    "Spell_Revelio",
+    "Spell_Reparo",
+    "Spell_Accio",
+    "Spell_Levioso",
+    "Spell_Wingardium",
+    "Spell_Disillusionment",
+    "Spell_Alohomora",
+    // Vassoura e montaria.
+    "BroomAvailable",
+    "MountAvailable",
+    "Vendor_Broom_Acquired",
+    // Viagem rápida: castelo.
+    "FT_HW_GreatHall",
+    "FT_HW_Library",
+    "FT_HW_CentralTower",
+    "FT_HW_GrandStaircaseTower",
+    "FT_HW_Grandstaircase",
+    "FT_HW_LowerGrandstaircase",
+    "FT_HW_AstronomyTower",
+    "FT_HW_BellTowerCourtyard",
+    "FT_HW_Boathouse",
+    "FT_HW_CharmsClass",
+    "FT_HW_ClockTowerCourtyard",
+    "FT_HW_DADATower",
+    "FT_HW_DivinationClass",
+    "FT_HW_FacultyTower",
+    "FT_HW_FlyingClass",
+    "FT_HW_Greenhouses",
+    "FT_HW_HospitalWing",
+    "FT_HW_MagicalCreatures",
+    "FT_HW_NorthExitHogwarts",
+    "FT_HW_NorthTower",
+    "FT_HW_PotionsClass",
+    "FT_HW_QuadCourtyard",
+    "FT_HW_RavenclawTower",
+    "FT_HW_SouthExitHogwarts",
+    "FT_HW_TransfigurationCourtyard",
+    "FT_HW_TrophyRoom",
+    "FT_HW_ViaductCourtyard",
+    // Viagem rápida: Hogsmeade.
+    "FT_Hogsmeade_North",
+    "FT_Hogsmeade_South",
+    "FT_Hogsmeade_West",
+    // Viagem rápida: vilarejos e arredores.
+    "FT_OL_Forbidden_Forest_Entrance_HN_AV",
+    "FT_OL_HamletIrondale_HS_AY",
+    "FT_OL_HamletKeenbridge_HS_AR",
+    "FT_OL_HamletLowerHogsfield_HN_BG",
+    "FT_OL_NorthFeldcroft_HS_AG",
+    "FT_OL_Pitt-UponFord_HN_AK",
+];
 
 impl Default for GameplayConfig {
     fn default() -> Self {
@@ -138,6 +199,7 @@ impl Default for GameplayConfig {
             max_visible_entities: 64,
             starting_gold: 100,
             simulate_creatures: true,
+            game_unlocks: DEFAULT_GAME_UNLOCKS.map(str::to_owned).into(),
         }
     }
 }
@@ -623,6 +685,18 @@ impl ServerConfig {
             g.starting_gold <= 1_000_000_000_000,
             "gameplay.starting_gold deve ser no máximo 1000000000000"
         );
+        anyhow::ensure!(
+            g.game_unlocks.len() <= hlmp_protocol::validate::GAME_UNLOCKS_MAX,
+            "gameplay.game_unlocks aceita no máximo {} itens",
+            hlmp_protocol::validate::GAME_UNLOCKS_MAX
+        );
+        if let Some(bad) = g
+            .game_unlocks
+            .iter()
+            .find(|u| !hlmp_protocol::validate::game_unlock(u))
+        {
+            anyhow::bail!("gameplay.game_unlocks: nome de trava inválido: {bad:?}");
+        }
         let w = &self.world;
         anyhow::ensure!(
             w.day_length_minutes == 0.0 || finite_in(w.day_length_minutes, 1.0, 10_080.0),
@@ -801,6 +875,10 @@ mod tests {
         assert!(bad(|c| c.gameplay.player_regen_per_sec = f32::NAN));
         assert!(bad(|c| c.gameplay.respawn_point = Some([0.0, 0.0, 1e9])));
         assert!(bad(|c| c.gameplay.max_visible_entities = 0));
+        assert!(bad(|c| c.gameplay.game_unlocks = vec!["Feitiço".into()]));
+        assert!(bad(
+            |c| c.gameplay.game_unlocks = vec!["Spell_Lumos".into(); 201]
+        ));
         assert!(bad(|c| c.world.start_hour = 24.0));
         assert!(bad(|c| c.world.day_length_minutes = 0.5));
         assert!(bad(|c| c.world.weather_change_minutes = 0));

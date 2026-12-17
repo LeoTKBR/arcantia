@@ -1,4 +1,4 @@
-//! Arquivos de "passagem de bastão" entre o launcher e o mod, em `%LOCALAPPDATA%\hlmp\`.
+//! Arquivos de "passagem de bastão" entre o launcher e o mod, em `%LOCALAPPDATA%\hlmp\data\`.
 //!
 //! - [`LaunchTicket`] (`session.json`): gravado pelo launcher antes de iniciar o jogo e
 //!   injetar a DLL. Contém o **token de sessão** obtido no login (nunca a senha). O mod lê
@@ -71,7 +71,7 @@ pub enum ModStage {
     Running,
     /// Sessão encerrada normalmente.
     Finished,
-    /// Erro; veja `message` e `%LOCALAPPDATA%\hlmp\logs\mod.log`.
+    /// Erro; veja `message` e `%LOCALAPPDATA%\hlmp\data\logs\mod.log`.
     Error,
 }
 

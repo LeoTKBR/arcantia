@@ -1,10 +1,11 @@
 # NPCs de exemplo. Referência de todos os campos: config/content/README.md
-# archetype: NPC_Character é a classe nativa de NPCs confirmada no dump (Phoenix.NPC_Character).
+# archetype: "Classe:Personagem". O personagem é a identificação usada pelo próprio jogo; sem ele, a pessoa
+# aparece com um corpo genérico. Exemplos conferidos no jogo: LeonaPeck, AugustusHill, ThaddeusTravers.
 
 [[npc]]
 id = "vendedor_de_pocoes"
 name = "Mestra Alquimista Ilda"
-archetype = "NPC_Character"
+archetype = "BP_Student_C:LeonaPeck"
 role = "merchant"
 dialogue = [
   "Bem-vindo! Poções fresquinhas, recém-saídas do caldeirão.",
@@ -18,7 +19,7 @@ shop = [
 [[npc]]
 id = "guarda_da_ponte"
 name = "Guardião da Ponte"
-archetype = "NPC_Character"
+archetype = "BP_Student_C:AugustusHill"
 role = "guard"
 attitude = "neutral"
 invulnerable = false

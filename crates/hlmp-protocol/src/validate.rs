@@ -213,6 +213,21 @@ pub fn content_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// Tamanho máximo do nome de uma trava do jogo.
+pub const GAME_UNLOCK_MAX: usize = 48;
+/// Máximo de travas liberadas pelo servidor.
+pub const GAME_UNLOCKS_MAX: usize = 200;
+
+/// Nome de trava do jogo (`Spell_Lumos`, `FT_OL_Pitt-UponFord_HN_AK`): letras ASCII, números,
+/// `_`, `-` e espaço, de 1 a [`GAME_UNLOCK_MAX`] caracteres.
+pub fn game_unlock(name: &str) -> bool {
+    (1..=GAME_UNLOCK_MAX).contains(&name.len())
+        && name.trim() == name
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
+}
+
 /// Alvo de feitiço numericamente válido (ponto finito e dentro do mundo).
 pub fn target(t: &crate::gameplay::Target) -> bool {
     match t {
@@ -272,6 +287,16 @@ mod tests {
         assert!(purchase("pocao", 0).is_err());
         assert!(purchase("pocao", PURCHASE_MAX + 1).is_err());
         assert!(purchase("Poção", 1).is_err());
+    }
+
+    #[test]
+    fn game_unlocks() {
+        assert!(game_unlock("Spell_Lumos"));
+        assert!(game_unlock("FT_OL_Pitt-UponFord_HN_AK"));
+        for bad in ["", " Spell_Lumos", "Spell.Lumos", "Feitiço", "a\nb"] {
+            assert!(!game_unlock(bad), "{bad:?}");
+        }
+        assert!(!game_unlock(&"a".repeat(GAME_UNLOCK_MAX + 1)));
     }
 
     #[test]

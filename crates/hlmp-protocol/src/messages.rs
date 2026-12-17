@@ -223,6 +223,10 @@ pub struct Welcome {
     pub world_time: WorldTime,
     /// Catálogo de itens do servidor (id → nome exibido).
     pub items: Vec<crate::gameplay::ItemInfo>,
+    // --- v5 ---
+    /// Travas do jogo (menus, feitiços, viagens) que o servidor libera para todos. No modo
+    /// história elas só abrem com as missões. Ver [`crate::validate::game_unlock`].
+    pub game_unlocks: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

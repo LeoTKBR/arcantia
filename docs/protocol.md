@@ -52,7 +52,7 @@ Erros (`AccountResponse::Error(AccountError)`): `VersionMismatch`, `InvalidUsern
 Depois de 5 senhas erradas a conta é bloqueada por um tempo, e há limite de tentativas por IP.
 
 O token **nunca** é gravado pelo launcher em configuração. Ele vai só para o ticket local do mod
-(`%LOCALAPPDATA%\hlmp\session.json`), que o mod apaga ao conectar. No banco, o servidor guarda só o
+(`%LOCALAPPDATA%\hlmp\data\session.json`), que o mod apaga ao conectar. No banco, o servidor guarda só o
 SHA-256 do token.
 
 ## Sessão de jogo (QUIC)
@@ -126,7 +126,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 
 | Variante | Quando |
 |---|---|
-| `Welcome(Welcome)` | `Hello` aceito: id, apelido, nome/MOTD, tick, até 100 jogadores online (o resto vem em seguida como `PlayerJoined`), **personagem do banco**, **regras**; v3: `vitals`, `level`, `experience`, `inventory`, `spells` (feitiços do servidor) e `world_time` |
+| `Welcome(Welcome)` | `Hello` aceito: id, apelido, nome/MOTD, tick, até 100 jogadores online (o resto vem em seguida como `PlayerJoined`), **personagem do banco**, **regras**; v3: `vitals`, `level`, `experience`, `inventory`, `spells` (feitiços do servidor) e `world_time`; v5: `game_unlocks` (travas do jogo que o mod abre, `validate::game_unlock`) |
 | `Rejected(RejectReason)` | `VersionMismatch`, `ServerFull`, `InvalidSession`, `Banned`, `NoCharacter`, `ProtocolViolation` |
 | `Status(ServerStatus)` | resposta a `StatusRequest` |
 | `PlayerJoined` / `PlayerLeft` / `PlayerUpdated` | mudanças na lista de jogadores online (nome, casa, visual) |
@@ -231,7 +231,7 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 
 ## Arquivos locais launcher ↔ mod (`hlmp_protocol::handoff`)
 
-| Arquivo (`%LOCALAPPDATA%\hlmp\`) | Quem grava | Conteúdo |
+| Arquivo (`%LOCALAPPDATA%\hlmp\data\`) | Quem grava | Conteúdo |
 |---|---|---|
 | `session.json` | launcher | `LaunchTicket { server_address, cert_fingerprint, username, session_token, created_at }`; validade de 10 min, apagado pelo mod ao conectar |
 | `mod-status.json` | mod | `ModStatus { stage, message, pid, updated_at }`, que o launcher mostra ao jogador |
@@ -254,4 +254,4 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 | 2 | portal de contas TCP (cadastro/login/personagem), `Hello` com token, personagem e visual do banco, `SubmitLook`, `ServerRules` (PvP), `ExperienceGained`, troca de chaves pós-quântica |
 | 3 | combate (`CastSpell`, `Damaged`, `Died`, `Respawn`), criaturas e NPCs (`EntitiesSpawned`, `ServerDatagram::Entities`), inventário, saque e lojas (`Interact`, `Dialogue`, `BuyItem`), hora do dia e clima (`WorldTime`); `Welcome` com vida, nível, XP, inventário, feitiços e relógio |
 | 4 | histórico do chat (`ChatHistory`), rates e limite de níveis em `ServerRules` (sai `pvp_kill_xp`), `ExperienceGained.amount` em 64 bits |
-| 5 | `SubmitLook`/`LookSaved` levam o corpo (`Gender`) escolhido no criador do jogo, que substitui o marcado no launcher |
+| 5 | `SubmitLook`/`LookSaved` levam o corpo (`Gender`) escolhido no criador do jogo, que substitui o marcado no launcher; `Welcome.game_unlocks`: travas do jogo que o servidor libera (menus, feitiços de uso geral, viagens) |

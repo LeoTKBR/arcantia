@@ -776,6 +776,7 @@ impl World {
             spells: self.spells.clone(),
             world_time: self.clock.at(self.now()),
             items: self.items.clone(),
+            game_unlocks: self.config.gameplay.game_unlocks.clone(),
         };
 
         info!(player_id, account_id = req.account_id, nickname = %info.nickname, client = %req.client_version, "jogador entrou");
@@ -1260,6 +1261,9 @@ impl World {
                     None => {}
                 }
             }
+        }
+        if simulate {
+            entities::spread_out(&mut self.entities, dt);
         }
         for idx in vitals_changed {
             let e = &self.entities[idx];
@@ -2154,6 +2158,10 @@ mod tests {
                     name: "N".repeat(64),
                 })
                 .collect(),
+            game_unlocks: vec![
+                "U".repeat(hlmp_protocol::validate::GAME_UNLOCK_MAX);
+                hlmp_protocol::validate::GAME_UNLOCKS_MAX
+            ],
         };
         let size = encode_frame(&ServerMessage::Welcome(Box::new(welcome)))
             .unwrap()

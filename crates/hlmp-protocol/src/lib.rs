@@ -42,7 +42,8 @@ pub use rules::{PvpMode, ServerRules};
 /// Histórico: 1 = apelido livre no `Hello`; 2 = contas (portal de contas TCP + token de sessão);
 /// 3 = combate, feitiços, criaturas/NPCs, inventário, lojas, hora e clima; 4 = histórico do chat,
 /// rates e limite de nível do PvP nas regras, experiência por evento em 64 bits;
-/// 5 = o corpo escolhido no criador do jogo vai junto com o visual.
+/// 5 = o corpo escolhido no criador do jogo vai junto com o visual; travas do jogo liberadas pelo
+/// servidor no `Welcome`.
 pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Identificador ALPN negociado no handshake QUIC/TLS.

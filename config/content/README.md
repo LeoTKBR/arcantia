@@ -47,7 +47,7 @@ referenciam itens pelo `id`.
 |---|---|---|---|
 | `id` | texto | obrigatório | identificador único |
 | `name` | texto | obrigatório | nome exibido (1 a 64 caracteres) |
-| `archetype` | texto | obrigatório | classe do jogo que o cliente usa para representar a criatura (do dump; ex.: `BP_Enemy_Character_C`) |
+| `archetype` | texto | obrigatório | modelo do jogo que representa a criatura (ver [Modelos](#modelos-archetype); ex.: `BP_Troll_Forest_C`) |
 | `level` | inteiro | `1` | 1 a 100 |
 | `health` | número | obrigatório | vida, > 0 |
 | `attitude` | `hostile` / `neutral` / `friendly` | `hostile` | `hostile` ataca quem entra no `aggro_radius`; `neutral` só revida; `friendly` nunca ataca |
@@ -135,8 +135,8 @@ de dano encerra a proteção de quem acabou de reaparecer.
 
 Classes de feitiço confirmadas no dump atual (`Phoenix.<Nome>SpellTool`): `ConfringoSpellTool`,
 `IncendioSpellTool`, `DiffindoSpellTool`, `StupefySpellTool`, `ExpelliarmusSpellTool`,
-`GlaciusSpellTool`, `DepulsoSpellTool`, `DescendoSpellTool`, `FlipendoSpellTool`,
-`EpiskeySpellTool` (cura). Para procurar outras: `cargo run -p sdk-gen -- find "SpellTool"`.
+`GlaciusSpellTool`, `DepulsoSpellTool`, `DescendoSpellTool`, `FlipendoSpellTool`, `ReparoSpellTool`
+(usado pela cura do exemplo). Não use `EpiskeySpellTool`: o jogo não deixa o jogador lançá-lo. Para procurar outras: `cargo run -p sdk-gen -- find "SpellTool"`.
 
 ## `[[spawn]]`: onde as coisas aparecem
 
@@ -160,7 +160,7 @@ mostra a posição de cada jogador em **metros** (multiplique por 100 para usar 
 [[creature]]
 id = "lobo_espectral"
 name = "Lobo Espectral"
-archetype = "BP_Enemy_Character_C"
+archetype = "BP_Wolf_White_C"
 level = 8
 health = 600.0
 damage = { min = 12.0, max = 20.0 }
@@ -170,12 +170,24 @@ experience = 120
 [[spawn]]
 id = "matilha_da_floresta"
 entity = "lobo_espectral"
-position = [12000.0, -4500.0, 300.0]
+position = [388500.0, -518500.0, -81900.0]
 count = 4
 radius = 800.0
 ```
 
-Os `archetype` precisam existir no jogo. Classes-base confirmadas no dump atual:
-`BP_Enemy_Character_C` e `BP_Creature_Character_C` (criaturas) e `NPC_Character` (NPCs). Blueprints
-específicos (lobo, troll...) só entram no dump quando estão carregados no jogo; para procurar:
-`cargo run -p sdk-gen -- find "Wolf" --limit 200`.
+## Modelos (`archetype`)
+
+O `archetype` é o nome de uma classe do jogo, com o `_C` no final. Para pessoas use
+`Classe:Personagem`: o segundo nome escolhe a aparência (ver `npcs/exemplos.toml`).
+
+| Tipo | Classes |
+|---|---|
+| Trolls | `BP_Troll_Forest_C`, `BP_Troll_River_C`, `BP_Troll_Armored_C`, `BP_Troll_Armored_02_C`, `BP_Troll_Armored_03_C` |
+| Lobos | `BP_Wolf_C`, `BP_Wolf_Black_C`, `BP_Wolf_White_C`, `BP_AnimagusWolf_C`, `BP_DW_Wolf_C` |
+| Aranhas | `BP_Spider_Venomous_C`, `BP_Spider_VenomousBaby_C`, `BP_Spider_VenomousTank_C`, `BP_Spider_Venomous_Sniper_C`, `BP_Spider_Venomous_Spitter_C`, `BP_Spider_Woodlouse_C`, `BP_Spider_Accromantula_C` |
+| Duendes | `BP_Goblin_Grunt_C`, `BP_Goblin_Assassin_C`, `BP_Goblin_Mage_C`, `BP_Goblin_Sniper_C`, `BP_Goblin_Chieftain_C` |
+| Outros | `BP_Inferi1_C`, `BP_Dugbog_Coastal_Corrupted_C`, `BP_Dugbog_Lake_Corrupted_C`, `BP_Dugbog_Marsh_Corrupted_C` |
+
+Testados no jogo até agora: os dos arquivos de exemplo. Se o nome não existir, o servidor sobe, mas a
+criatura não aparece para os jogadores e o log do mod diz qual modelo faltou. Para procurar outros:
+`cargo run -p sdk-gen -- find "BP_Wolf" --limit 200`.
