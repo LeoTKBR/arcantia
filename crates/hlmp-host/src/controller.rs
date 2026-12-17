@@ -14,7 +14,8 @@ use hlmp_server::ServerConfig;
 use hlmp_server::admin::{BanRecord, CreatedInvite, InviteRecord, describe_duration};
 use hlmp_server::config::PersistenceConfig;
 use hlmp_server::db::{AccountId, ChatMessage};
-use hlmp_server::host::{Host, Reachability};
+use hlmp_server::host::Host;
+use hlmp_server::net::reach::Reachability;
 use hlmp_server::world::OnlinePlayer;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
@@ -62,6 +63,8 @@ pub enum Command {
     },
     RevokeInvite(u64),
     RefreshModeration,
+    /// Verifica a rede (portas, IP público) de novo agora.
+    CheckNetwork,
     /// Registro do chat. `before_id` = continuar da mensagem mais antiga já carregada.
     LoadChat {
         /// Vazio = todos os jogadores.
@@ -74,10 +77,6 @@ pub enum Command {
 #[derive(Debug, Clone)]
 pub struct RunInfo {
     pub name: String,
-    pub game_port: u16,
-    pub accounts_port: u16,
-    pub share_address: Option<String>,
-    pub reach: Reachability,
     pub fingerprint: String,
     pub creatures: usize,
     pub npcs: usize,
@@ -91,6 +90,8 @@ pub struct RunInfo {
 pub enum Event {
     Starting,
     Started(Box<RunInfo>),
+    /// A situação da rede mudou.
+    Network(Box<Reachability>),
     Failed(String),
     Live {
         status: ServerStatus,
@@ -129,6 +130,7 @@ pub fn spawn(
         let mut refresh = tokio::time::interval(REFRESH);
         let mut last_sample = Instant::now();
         let mut ticks: u32 = 0;
+        let mut network = None;
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
@@ -140,6 +142,7 @@ pub fn spawn(
                                 send(Event::Started(Box::new(info_of(&h))));
                                 send(moderation(&h).await);
                                 last_sample = Instant::now();
+                                network = None;
                                 host = Some(h);
                             }
                             Err(e) => {
@@ -166,6 +169,13 @@ pub fn spawn(
                     }
                 },
                 _ = refresh.tick() => {
+                    if let Some(h) = &host {
+                        let now = h.reach.current();
+                        if network.as_ref() != Some(&now) {
+                            send(Event::Network(Box::new(now.clone())));
+                            network = Some(now);
+                        }
+                    }
                     if let Some(h) = &host
                         && let Some(status) = h.server.status().await
                     {
@@ -286,6 +296,10 @@ async fn admin(h: &Host, cmd: Command) -> Vec<Event> {
             });
             return events;
         }
+        Command::CheckNetwork => {
+            h.reach.check_now();
+            return events;
+        }
         Command::RefreshModeration => {
             events.push(moderation(h).await);
             return events;
@@ -325,10 +339,6 @@ async fn start(path: &std::path::Path) -> anyhow::Result<Host> {
 fn info_of(h: &Host) -> RunInfo {
     RunInfo {
         name: h.config.name.clone(),
-        game_port: h.game_port(),
-        accounts_port: h.accounts_port(),
-        share_address: h.share_address(),
-        reach: h.reach.clone(),
         fingerprint: h.server.fingerprint.clone(),
         creatures: h.content.creatures.len(),
         npcs: h.content.npcs.len(),

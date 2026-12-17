@@ -6,13 +6,13 @@
 //! - [`content`]: criaturas, NPCs, spawns, itens e feitiços definidos em arquivos (`content/`);
 //! - [`db`]: banco (MySQL gerenciado ou externo; memória para testes), um arquivo por domínio;
 //! - [`security`]: senhas (Argon2id), tokens, limite de tentativas, cifra em repouso;
-//! - [`net`]: portal de contas TCP+TLS, sessões QUIC do jogo e UPnP;
+//! - [`net`]: portal de contas TCP+TLS, sessões QUIC do jogo e abertura de portas no roteador;
 //! - [`world`]: estado autoritativo do jogo (ator único, sem locks): combate, criaturas, lojas,
 //!   relógio e quando salvar;
 //! - [`admin`]: moderação pelo painel (banir/desbanir, convites, avisos);
-//! - [`host`]: sobe/derruba tudo na ordem certa (conteúdo, TLS, MySQL, servidor, UPnP).
+//! - [`host`]: sobe/derruba tudo na ordem certa (conteúdo, TLS, MySQL, servidor, rede).
 //!
-//! O binário (`main.rs`) cuida de CLI, logs, MySQL e UPnP e chama [`start`]. Testes de
+//! O binário (`main.rs`) cuida de CLI e logs e chama [`host::Host::start`]. Testes de
 //! integração sobem o servidor em `127.0.0.1:0` com [`Store::memory`].
 
 pub mod admin;
@@ -26,7 +26,7 @@ pub mod security;
 pub mod testkit;
 pub mod world;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -41,6 +41,7 @@ pub use net::accounts::{LOCK_SECS, MAX_FAILED_LOGINS};
 pub use security::crypto::DataKey;
 
 use crate::db::StoreResult;
+use crate::net::reach::{OutsideContact, Ports};
 use crate::security::auth::RateLimiter;
 use crate::world::chat::ChatRecord;
 use crate::world::{PersistCmd, WorldHandle, WorldIo};
@@ -82,6 +83,7 @@ pub(crate) struct Shared {
     pub hash_permits: Semaphore,
     /// Proteção contra força bruta (não é estado de jogo; seção crítica sem `await`).
     pub limiter: Mutex<RateLimiter>,
+    pub contact: Arc<OutsideContact>,
 }
 
 /// Servidor em execução.
@@ -91,6 +93,12 @@ pub struct ServerHandle {
     pub local_addr: SocketAddr,
     /// Endereço TCP do portal de contas.
     pub accounts_addr: SocketAddr,
+    /// Portas para quem vem de fora (ver [`Ports::accounts`]).
+    pub ports: Ports,
+    /// Também atende em IPv6.
+    pub ipv6: bool,
+    /// Última entrada de alguém da internet.
+    pub contact: Arc<OutsideContact>,
     pub fingerprint: String,
     world: WorldHandle,
     shutdown: watch::Sender<bool>,
@@ -212,6 +220,15 @@ pub async fn start(
             )
         })?;
     let accounts_addr = accounts_listener.local_addr()?;
+    let extra = ExtraListeners::open(local_addr, accounts_addr, &identity).await;
+    let ports = Ports {
+        game: local_addr.port(),
+        accounts: match &extra.shared {
+            Some(_) => local_addr.port(),
+            None => accounts_addr.port(),
+        },
+    };
+    let ipv6 = extra.game_v6.is_some();
     let acceptor = hlmp_net::accounts::acceptor(&identity)?;
     let fingerprint = identity.fingerprint();
 
@@ -255,54 +272,120 @@ pub async fn start(
             ATTEMPTS_PER_MINUTE,
             Duration::from_secs(60),
         )),
+        contact: Arc::default(),
     });
 
-    let quic_task = {
-        let shared = shared.clone();
-        let mut shutdown_rx = shutdown_rx.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    incoming = endpoint.accept() => match incoming {
-                        Some(incoming) => {
-                            tokio::spawn(net::session::run(incoming, shared.clone()));
-                        }
-                        None => break,
-                    },
-                    _ = shutdown_rx.changed() => break,
-                }
-            }
-            // Dá um instante para as mensagens de "servidor encerrando" saírem.
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            endpoint.close(0u32.into(), b"server shutdown");
-            endpoint.wait_idle().await;
-        })
-    };
-    let accounts_task = tokio::spawn(net::accounts::run(
-        accounts_listener,
-        acceptor,
-        shared.clone(),
-        shutdown_rx.clone(),
-    ));
+    let mut tasks = Vec::new();
+    for endpoint in [Some(endpoint), extra.game_v6].into_iter().flatten() {
+        tasks.push(tokio::spawn(game_loop(
+            endpoint,
+            shared.clone(),
+            shutdown_rx.clone(),
+        )));
+    }
+    let connections = Arc::new(Semaphore::new(net::accounts::MAX_CONNECTIONS));
+    for listener in [accounts_listener]
+        .into_iter()
+        .chain(extra.shared)
+        .chain(extra.accounts_v6)
+    {
+        tasks.push(tokio::spawn(net::accounts::run(
+            listener,
+            acceptor.clone(),
+            connections.clone(),
+            shared.clone(),
+            shutdown_rx.clone(),
+        )));
+    }
     let save_retention = world::persistence::SavePolicy::new(shared.config.persistence.clone())
         .history_retention_secs();
-    let maintenance_task = tokio::spawn(maintenance_loop(
+    tasks.push(tokio::spawn(maintenance_loop(
         store,
         save_retention,
         chat_config,
         shutdown_rx,
-    ));
+    )));
 
     Ok(ServerHandle {
         local_addr,
         accounts_addr,
+        ports,
+        ipv6,
+        contact: shared.contact.clone(),
         fingerprint,
         world: shared.world.clone(),
         shutdown: shutdown_tx,
-        tasks: vec![quic_task, accounts_task, maintenance_task],
+        tasks,
         persist_task,
         chat_task,
     })
+}
+
+/// Escutas além das obrigatórias. São conveniências: se alguma falhar, o servidor sobe sem ela.
+#[derive(Debug, Default)]
+struct ExtraListeners {
+    /// Portal de contas em TCP na porta do jogo: basta abrir uma porta no roteador.
+    shared: Option<tokio::net::TcpListener>,
+    /// IPv6, quando o servidor escuta em todos os endereços (`0.0.0.0`).
+    game_v6: Option<quinn::Endpoint>,
+    accounts_v6: Vec<tokio::net::TcpListener>,
+}
+
+impl ExtraListeners {
+    async fn open(game: SocketAddr, accounts: SocketAddr, identity: &ServerIdentity) -> Self {
+        let mut extra = Self::default();
+        if accounts.port() != game.port() {
+            match tokio::net::TcpListener::bind(game).await {
+                Ok(listener) => extra.shared = Some(listener),
+                Err(e) => warn!(
+                    "outro programa usa TCP {}; contas só em TCP {}: {e}",
+                    game.port(),
+                    accounts.port()
+                ),
+            }
+        }
+        if game.ip() != IpAddr::V4(Ipv4Addr::UNSPECIFIED) {
+            return extra;
+        }
+        match hlmp_net::endpoint::server_v6(game.port(), identity) {
+            Ok(endpoint) => extra.game_v6 = Some(endpoint),
+            Err(e) => {
+                info!("sem IPv6: {e}");
+                return extra;
+            }
+        }
+        let shared = extra.shared.as_ref().map(|_| game.port());
+        for port in shared.into_iter().chain([accounts.port()]) {
+            match hlmp_net::endpoint::listen_tcp_v6(port) {
+                Ok(listener) => extra.accounts_v6.push(listener),
+                Err(e) => warn!("portal de contas sem IPv6 na porta {port}: {e}"),
+            }
+        }
+        extra
+    }
+}
+
+/// Aceita conexões do jogo até o servidor encerrar.
+async fn game_loop(
+    endpoint: quinn::Endpoint,
+    shared: Arc<Shared>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            incoming = endpoint.accept() => match incoming {
+                Some(incoming) => {
+                    tokio::spawn(net::session::run(incoming, shared.clone()));
+                }
+                None => break,
+            },
+            _ = shutdown.changed() => break,
+        }
+    }
+    // Dá um instante para as mensagens de "servidor encerrando" saírem.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    endpoint.close(0u32.into(), b"server shutdown");
+    endpoint.wait_idle().await;
 }
 
 /// Grava o chat em lotes, até o canal fechar (mundo encerrado).

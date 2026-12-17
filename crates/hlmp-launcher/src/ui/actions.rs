@@ -11,7 +11,6 @@ use hlmp_protocol::accounts::{AccountAction, AccountError, AccountResponse, Cred
 use hlmp_protocol::handoff::{LaunchTicket, ModStage, ModStatus};
 
 use super::LauncherApp;
-use super::format::with_port;
 use super::state::{AccountFailure, AuthTab, Event, Probe, Request, Session};
 use crate::platform::launch;
 
@@ -189,13 +188,17 @@ impl LauncherApp {
         let Some(entry) = self.config.servers.get(session.server) else {
             return;
         };
-        let game_port = self
-            .probes
-            .get(session.server)
-            .and_then(Probe::status)
-            .map_or(hlmp_protocol::DEFAULT_PORT, |s| s.game_port);
+        // O endereço que funcionou para entrar na conta, e não a porta que o servidor informa: num
+        // roteador ou túnel, a porta de fora pode ser outra.
+        let address = match hlmp_protocol::ServerAddress::parse(&entry.address) {
+            Ok(a) => a.to_string(),
+            Err(e) => {
+                self.error(e);
+                return;
+            }
+        };
         let ticket = LaunchTicket {
-            server_address: with_port(&entry.address, game_port),
+            server_address: address,
             cert_fingerprint: entry.pinned(),
             username: session.grant.username.clone(),
             session_token: session.grant.session_token.clone(),

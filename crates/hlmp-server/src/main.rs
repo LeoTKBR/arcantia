@@ -1,6 +1,7 @@
 //! Servidor dedicado (console). Para o painel gráfico do anfitrião, veja `hlmp-host`.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use clap::Parser;
 use hlmp_server::ServerConfig;
@@ -61,6 +62,9 @@ fn init_logging(log_dir: &Path) -> Vec<tracing_appender::non_blocking::WorkerGua
     [Some(console_guard), guard].into_iter().flatten().collect()
 }
 
+/// Quanto esperar a verificação da rede antes de mostrar o resumo (os jogadores já podem entrar).
+const NETWORK_WAIT: Duration = Duration::from_secs(20);
+
 #[tokio::main]
 async fn main() {
     if let Err(e) = run().await {
@@ -93,6 +97,7 @@ async fn run() -> anyhow::Result<()> {
     info!(path = %config_path.display(), version = env!("CARGO_PKG_VERSION"), "iniciando");
 
     let host = Host::start(config).await?;
+    host.reach.ready(NETWORK_WAIT).await;
     print_banner(&host);
     host::wait_for_shutdown_signal().await;
     host.shutdown().await;
@@ -100,40 +105,26 @@ async fn run() -> anyhow::Result<()> {
 }
 
 fn print_banner(host: &Host) {
-    let (game, accounts) = (host.game_port(), host.accounts_port());
-    let reach = &host.reach;
+    let reach = host.reach.current();
     let c = &host.config;
     let line = "═".repeat(74);
     println!("\n╔{line}╗");
     println!("  ✦  {}  —  até {} bruxos", c.name, c.max_players);
     println!("╚{line}╝");
-    println!("  Jogo        : UDP {game} (QUIC, troca de chaves pós-quântica X25519MLKEM768)");
-    println!("  Contas      : TCP {accounts} (portal de cadastro e login, TLS 1.3 pós-quântico)");
-    if let Some(ip) = reach.lan {
-        println!("  Rede local  : {ip}:{game}");
+    println!(
+        "  Portas      : UDP {} (jogo, QUIC) e TCP {} (contas, TLS 1.3); chaves pós-quânticas",
+        host.game_port(),
+        reach.ports.accounts
+    );
+    if let Some((address, scope)) = reach.share() {
+        println!("  Divulgue    : {address}   ({scope})");
     }
-    match (reach.upnp_enabled, reach.public) {
-        (_, Some(ip)) => println!("  Internet    : {ip}:{game}   <- divulgue este endereço"),
-        (true, None) if reach.behind_cgnat => println!(
-            "  Internet    : o roteador está atrás de CGNAT/dupla NAT. Jogadores de fora\n                \
-             provavelmente não conseguirão entrar; use uma VPN de jogos (Tailscale,\n                \
-             ZeroTier, Radmin) ou peça IP público à operadora."
-        ),
-        _ => {}
+    for (who, address) in reach.alternatives() {
+        println!("                {address}   ({})", who.to_lowercase());
     }
-    if !reach.upnp_enabled {
-        println!("  UPnP        : desativado (abra UDP {game} e TCP {accounts} no roteador)");
-    } else {
-        if !reach.upnp_mapped.is_empty() {
-            println!(
-                "  UPnP        : portas abertas no roteador ({})",
-                reach.upnp_mapped.join(", ")
-            );
-        }
-        if let Some(err) = &reach.upnp_error {
-            println!("  UPnP        : FALHOU — {err}");
-            println!("                Abra manualmente no roteador: UDP {game} e TCP {accounts}");
-        }
+    println!("  Rede        : {}", reach.headline());
+    for step in reach.steps() {
+        println!("                - {step}");
     }
     let g = &c.gameplay;
     println!(

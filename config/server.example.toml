@@ -15,7 +15,9 @@ motd = "Bem-vindo a Hogwarts!"
 # Jogo (QUIC sobre UDP): posição a cada tick, chat, entrar/sair.
 bind = "0.0.0.0:7777"
 
-# Portal de contas (TCP + TLS): cadastro e login. Padrão: porta do jogo + 1 (7778).
+# Portal de contas (TCP + TLS): cadastro e login. Ele atende na porta do jogo (TCP 7777), então só
+# é preciso abrir UMA porta no roteador: 7777, em TCP e UDP. E também nesta, que é a reserva para
+# quando outro programa já usa TCP 7777. Padrão: porta do jogo + 1 (7778).
 # accounts_port = 7778
 
 # Jogadores simultâneos (1 a 65535). É um mundo público único — não há salas nem lobby:
@@ -41,9 +43,22 @@ banned_usernames = []
 # para mudar, apague data/tls — a impressão digital muda e os jogadores confirmam de novo.
 tls_signature = "ecdsa-p256"
 
-# Abre UDP 7777 e TCP 7778 no roteador automaticamente (UPnP). Se o roteador não suportar,
-# abra as portas manualmente (redirecionamento de portas) para o IP desta máquina.
+# Abre a porta no roteador automaticamente (UPnP, NAT-PMP ou PCP) e a mantém aberta. Se o roteador
+# não aceitar, o painel e o console dizem o que fazer (redirecionar a porta 7777, TCP e UDP, para o
+# IP desta máquina).
 upnp = true
+
+# Descobre o seu IP público perguntando a servidores STUN (Cloudflare e Google), como fazem os
+# programas de chamada de voz. Nada sobre o servidor ou os jogadores é enviado.
+discover_public_ip = true
+
+# Endereço para os jogadores, se não for o IP público: um domínio, ou um túnel (playit.gg,
+# Localtonet...) para quem não pode mexer no roteador ou está em CGNAT. O túnel precisa levar UDP e
+# TCP até a porta 7777 desta máquina. Formatos:
+#   "castelo.exemplo.com"                    porta padrão (7777)
+#   "tunel.exemplo.com:12345"                UDP e TCP na mesma porta
+#   "a.exemplo.com:12345/b.exemplo.com:678"  UDP (jogo) em um, TCP (contas) em outro
+# public_address = "castelo.exemplo.com"
 
 # Certificado TLS (data/tls), MySQL (data/mysql), credenciais e logs.
 # O fingerprint do certificado é exibido ao iniciar; o launcher o grava no primeiro acesso.

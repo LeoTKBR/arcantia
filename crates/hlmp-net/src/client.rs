@@ -27,7 +27,7 @@ pub struct ClientSession {
 }
 
 impl ClientSession {
-    /// Conecta em `address` (`host[:porta]`) e executa o handshake.
+    /// Conecta em `address` (ver [`hlmp_protocol::address`]) e executa o handshake.
     pub async fn connect(
         address: &str,
         verification: CertVerification,
@@ -119,8 +119,14 @@ pub async fn query_status(
 }
 
 async fn open(address: &str, verification: CertVerification) -> Result<(Endpoint, Connection)> {
-    let addr = endpoint::resolve(address).await?;
-    let endpoint = endpoint::client(verification)?;
-    let connection = endpoint.connect(addr, TLS_SERVER_NAME)?.await?;
-    Ok((endpoint, connection))
+    let targets = endpoint::resolve(&endpoint::parse(address)?.game).await?;
+    crate::race::first(targets, move |addr| {
+        let verification = verification.clone();
+        async move {
+            let endpoint = endpoint::client(verification, addr)?;
+            let connection = endpoint.connect(addr, TLS_SERVER_NAME)?.await?;
+            Ok((endpoint, connection))
+        }
+    })
+    .await
 }

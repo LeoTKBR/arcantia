@@ -16,7 +16,7 @@ pub const NEW_SERVER_NAME: &str = "Novo servidor";
 #[serde(default)]
 pub struct ServerEntry {
     pub name: String,
-    /// `host[:porta_do_jogo]` (o portal de contas fica na porta seguinte).
+    /// Como o dono divulga: `host[:porta]` (formatos em `hlmp_protocol::address`).
     pub address: String,
     /// SHA-256 do certificado. Vazio = ainda não confiamos (será gravado no primeiro contato).
     pub fingerprint: String,

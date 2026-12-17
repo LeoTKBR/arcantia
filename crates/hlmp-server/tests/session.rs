@@ -542,3 +542,59 @@ async fn pvp_modes_control_kill_rewards() {
         s.shutdown().await;
     }
 }
+
+/// Uma porta só: o portal de contas também atende em TCP na porta do jogo.
+#[tokio::test]
+async fn accounts_answer_on_the_game_port() {
+    let s = server(ServerConfig::default()).await;
+    let ports = s.handle.ports;
+    assert_eq!(ports.accounts, ports.game);
+    let status = AccountAction::Status;
+    let reply = hlmp_net::accounts::request_addr(s.handle.local_addr, s.pinned(), status.clone());
+    assert!(matches!(
+        reply.await.unwrap().response,
+        AccountResponse::Status(_)
+    ));
+    // Endereço como o jogador digita, com e sem a porta de contas.
+    let accounts = s.handle.accounts_addr.port();
+    for address in [s.game_address(), format!("{}/{accounts}", s.game_address())] {
+        let reply = hlmp_net::accounts::request(&address, s.pinned(), status.clone()).await;
+        assert!(reply.is_ok(), "{address}: {reply:?}");
+        assert!(hlmp_net::query_status(&address, s.pinned()).await.is_ok());
+    }
+    s.shutdown().await;
+}
+
+/// Escutando em todos os endereços, o IPv6 vem junto. (No Windows, escutar em `0.0.0.0` abre o
+/// aviso do firewall a cada binário de teste.)
+#[cfg(not(windows))]
+#[tokio::test]
+async fn listens_on_ipv6_too() {
+    if std::net::UdpSocket::bind("[::1]:0").is_err() {
+        return; // máquina sem IPv6
+    }
+    let config = ServerConfig {
+        bind: ([0, 0, 0, 0], 0).into(),
+        accounts_port: Some(0),
+        ..ServerConfig::default()
+    };
+    let handle = hlmp_server::start(
+        config,
+        hlmp_server::content::ContentPack::default(),
+        hlmp_net::ServerIdentity::generate().unwrap(),
+        hlmp_server::Store::memory(),
+        hlmp_server::DataKey::ephemeral().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(handle.ipv6);
+    for host in ["[::1]", "127.0.0.1"] {
+        let address = format!("{host}:{}", handle.ports.game);
+        let pinned = || hlmp_net::CertVerification::Pinned(handle.fingerprint.clone());
+        let status = hlmp_net::query_status(&address, pinned()).await;
+        assert!(status.is_ok(), "{address}: {status:?}");
+        let reply = hlmp_net::accounts::request(&address, pinned(), AccountAction::Status).await;
+        assert!(reply.is_ok(), "{address}: {reply:?}");
+    }
+    handle.shutdown().await;
+}

@@ -53,7 +53,13 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 sha2 = "0.11"
 hex = "0.4"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
+# Abertura de portas no roteador: UPnP, NAT-PMP e PCP.
 igd-next = { version = "0.18", features = ["aio_tokio"] }
+crab_nat = "0.8"
+# Placas de rede da máquina e o roteador (gateway) de cada uma.
+netdev = "0.48"
+# Sockets só IPv6 (IPV6_V6ONLY), que a tokio não expõe.
+socket2 = "0.6"
 
 # Contas e banco de dados
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "mysql", "migrate", "macros", "tls-rustls-aws-lc-rs"] }

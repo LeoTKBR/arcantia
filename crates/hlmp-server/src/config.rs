@@ -4,11 +4,11 @@
 //! padrão se não existir. Caminhos relativos (`data_dir`, `database.mysql_dir`) são resolvidos
 //! a partir da pasta do arquivo de configuração, não do diretório atual.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 pub use hlmp_net::tls::CertAlgorithm;
-use hlmp_protocol::{CHAT_HISTORY_MAX, PvpMode, ServerRules, Weather};
+use hlmp_protocol::{CHAT_HISTORY_MAX, PvpMode, ServerAddress, ServerRules, Weather};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
@@ -46,8 +46,13 @@ pub struct ServerConfig {
     /// (padrão) ou `"ml-dsa-65"` (pós-quântico; ver ADR 0012). Um certificado existente nunca é
     /// trocado: para mudar, apague `data/tls` (o fingerprint muda e os jogadores confirmam de novo).
     pub tls_signature: CertAlgorithm,
-    /// Abre as portas automaticamente no roteador via UPnP.
+    /// Abre as portas automaticamente no roteador (UPnP, NAT-PMP ou PCP).
     pub upnp: bool,
+    /// Descobre o IP público perguntando a servidores STUN (nada além do pedido é enviado).
+    pub discover_public_ip: bool,
+    /// Endereço para os jogadores, quando o servidor não consegue descobri-lo: domínio, túnel...
+    /// Formatos em [`hlmp_protocol::ServerAddress`]. `None` ou vazio = descobrir.
+    pub public_address: Option<String>,
     /// Diretório de dados persistentes (certificado TLS, MySQL, logs).
     pub data_dir: PathBuf,
     /// Definições de criaturas, NPCs e spawns (ver `crate::content`).
@@ -366,6 +371,8 @@ impl Default for ServerConfig {
             tls_signature: CertAlgorithm::default(),
             banned_usernames: Vec::new(),
             upnp: true,
+            discover_public_ip: true,
+            public_address: None,
             data_dir: PathBuf::from("data"),
             content_dir: PathBuf::from("content"),
             database: DatabaseConfig::default(),
@@ -436,6 +443,8 @@ impl ServerConfig {
             "tick_rate deve estar entre 1 e 60"
         );
         anyhow::ensure!(!self.name.trim().is_empty(), "name não pode ser vazio");
+        self.parsed_address()
+            .map_err(|e| anyhow::anyhow!("public_address: {e}"))?;
         anyhow::ensure!(
             (60..=86_400).contains(&self.persistence.autosave_interval_secs),
             "persistence.autosave_interval_secs deve estar entre 60 e 86400"
@@ -597,6 +606,27 @@ impl ServerConfig {
             .unwrap_or_else(|| hlmp_protocol::accounts::accounts_port(game_port))
     }
 
+    fn parsed_address(&self) -> Result<Option<ServerAddress>, String> {
+        let Some(text) = self.public_address.as_deref().map(str::trim) else {
+            return Ok(None);
+        };
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let address = ServerAddress::parse(text)?;
+        let ip: Option<IpAddr> = address.game.host.parse().ok();
+        if ip.is_some_and(|ip| ip.is_loopback() || ip.is_unspecified()) {
+            return Err(format!("\"{text}\" só funciona nesta máquina"));
+        }
+        Ok(Some(address))
+    }
+
+    /// `public_address` já conferido, com a porta sempre à mostra.
+    pub fn announced_address(&self) -> Option<String> {
+        let address = self.parsed_address().ok().flatten()?;
+        Some(address.to_string())
+    }
+
     pub fn tls_dir(&self) -> PathBuf {
         self.data_dir.join("tls")
     }
@@ -617,6 +647,25 @@ impl ServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_address_is_checked() {
+        let with = |text: &str| ServerConfig {
+            public_address: Some(text.into()),
+            ..ServerConfig::default()
+        };
+        assert_eq!(with(" ").announced_address(), None);
+        assert!(with("").validate().is_ok());
+        let tunnel = with("a.tunel.gg:1200/b.tunel.gg:900");
+        assert!(tunnel.validate().is_ok());
+        let shown = tunnel.announced_address();
+        assert_eq!(shown.as_deref(), Some("a.tunel.gg:1200/b.tunel.gg:900"));
+        let domain = with("castelo.example").announced_address();
+        assert_eq!(domain.as_deref(), Some("castelo.example:7777"));
+        for bad in ["http://x", "x:0", "127.0.0.1", "0.0.0.0:7777"] {
+            assert!(with(bad).validate().is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn example_config_parses() {

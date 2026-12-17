@@ -13,6 +13,7 @@ pub mod accounts;
 pub mod client;
 pub mod control;
 pub mod endpoint;
+mod race;
 pub mod tls;
 
 pub use client::{ClientSession, query_status};

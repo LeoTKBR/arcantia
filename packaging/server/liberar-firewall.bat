@@ -3,11 +3,12 @@ rem ===========================================================================
 rem  HLMP - libera o servidor no Firewall do Windows (precisa de administrador)
 rem
 rem  Uso:  liberar-firewall.bat [porta_do_jogo] [porta_de_contas]
-rem        padrão: 7777 (UDP, jogo)  e  7778 (TCP, portal de contas)
+rem        padrão: 7777 (UDP e TCP)  e  7778 (TCP, reserva do portal de contas)
 rem
-rem  As regras valem só para hlmp-host.exe e hlmp-server.exe desta pasta.
-rem  O roteador é outra coisa: use UPnP (ligado por padrão) ou redirecione as
-rem  mesmas portas para este PC.
+rem  As regras valem só para hlmp-host.exe e hlmp-server.exe desta pasta. As
+rem  antigas desses programas são trocadas, inclusive os bloqueios que o Windows
+rem  cria quando alguém cancela o aviso do firewall.
+rem  O roteador é outra coisa: veja REDE no LEIA-ME.txt.
 rem ===========================================================================
 setlocal EnableExtensions
 chcp 65001 >nul
@@ -26,14 +27,13 @@ if errorlevel 1 (
     exit /b 0
 )
 
-echo Liberando UDP %GAME_PORT% (jogo) e TCP %ACCOUNTS_PORT% (contas)...
+echo Liberando UDP %GAME_PORT% (jogo) e TCP %GAME_PORT%,%ACCOUNTS_PORT% (contas)...
 for %%e in (hlmp-host hlmp-server) do (
-    netsh advfirewall firewall delete rule name="HLMP %%e - jogo" >nul 2>&1
-    netsh advfirewall firewall delete rule name="HLMP %%e - contas" >nul 2>&1
+    netsh advfirewall firewall delete rule name=all dir=in program="%~dp0%%e.exe" >nul 2>&1
     netsh advfirewall firewall add rule name="HLMP %%e - jogo" dir=in action=allow ^
         program="%~dp0%%e.exe" protocol=UDP localport=%GAME_PORT% profile=any >nul || goto :fail
     netsh advfirewall firewall add rule name="HLMP %%e - contas" dir=in action=allow ^
-        program="%~dp0%%e.exe" protocol=TCP localport=%ACCOUNTS_PORT% profile=any >nul || goto :fail
+        program="%~dp0%%e.exe" protocol=TCP localport=%GAME_PORT%,%ACCOUNTS_PORT% profile=any >nul || goto :fail
 )
 echo.
 echo Pronto. Regras criadas para:

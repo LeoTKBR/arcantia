@@ -47,12 +47,40 @@ CONTEÚDO (pasta content\)
   tudo ao iniciar e mostra o erro com o arquivo e o campo.
 
 REDE
-  Portas: UDP 7777 (jogo) e TCP 7778 (contas: cadastro e login).
-  - Firewall do Windows: rode liberar-firewall.bat uma vez.
-  - Roteador: o servidor tenta abrir as portas por UPnP. Se o painel disser
-    que o UPnP falhou, redirecione as duas portas para este PC no roteador.
-  - CGNAT (IP compartilhado pela operadora): não é possível receber conexões
-    de fora; use uma VPN de rede virtual ou peça IP público à operadora.
+  Basta uma porta: 7777, em UDP (jogo) e TCP (contas: cadastro e login).
+  O painel mostra o endereço para divulgar, se ele foi testado e, quando falta
+  algo, o passo a passo com os números da sua rede. Resumo:
+
+  1. Firewall do Windows: rode liberar-firewall.bat uma vez.
+
+  2. Roteador. O servidor tenta abrir a porta sozinho (UPnP, NAT-PMP e PCP).
+     Se o painel disser que falta abrir:
+       a) entre na página do roteador (o painel tem um botão) e ligue o UPnP; ou
+       b) crie um redirecionamento de portas (port forwarding, servidor virtual
+          ou NAT): porta 7777, TCP e UDP, para o IP deste PC na rede local.
+          Reserve esse IP para o PC no DHCP do roteador.
+
+  3. Há DOIS roteadores (modem da operadora + o seu, ou um roteador usado como
+     switch): ponha o da operadora em modo bridge, ou redirecione nos dois. Um
+     switch simples não atrapalha.
+
+  4. CGNAT (a operadora divide um IP entre clientes): nenhuma configuração do
+     seu roteador resolve. Peça um IP público à operadora ou use o item 5.
+
+  5. Sem mexer no roteador:
+       - VPN de jogos (Tailscale, ZeroTier, Radmin VPN): você e seus amigos
+         entram na mesma rede e usam o endereço que aparece no painel; ou
+       - túnel (playit.gg, Localtonet e outros): crie um túnel UDP e um TCP
+         para a porta 7777 deste PC e informe o endereço em public_address
+         (Configurações > Endereço público). Se forem dois endereços, use
+         endereco-udp:porta/endereco-tcp:porta.
+
+  Na mesma casa, use o endereço "Na mesma rede" do painel: muitos roteadores não
+  deixam usar o endereço público de dentro.
+
+  Para descobrir o seu IP público o servidor pergunta a servidores STUN
+  (Cloudflare e Google); nada sobre o servidor ou os jogadores é enviado. Para
+  desligar: discover_public_ip = false.
 
 ATUALIZAR
   Substitua os executáveis e a pasta mysql\ pelos da nova versão.

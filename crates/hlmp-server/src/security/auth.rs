@@ -4,7 +4,7 @@
 //! (~19 MiB de memória, dezenas de ms): chame-o via `spawn_blocking`.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
@@ -109,6 +109,17 @@ impl RateLimiter {
     /// Registra uma tentativa. `Err(segundos)` se o IP estourou o limite.
     pub fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u32> {
         let window = self.window;
+        let (ip, max_attempts) = match ip.to_canonical() {
+            // Um cliente IPv6 recebe uma rede /64 inteira: trocar de endereço não zera a contagem.
+            IpAddr::V6(v6) if !v6.is_loopback() => {
+                let network = v6.to_bits() >> 64 << 64;
+                (Ipv6Addr::from_bits(network).into(), self.max_attempts)
+            }
+            // Com um túnel nesta máquina (playit, ngrok...), todos os jogadores chegam daqui. O
+            // bloqueio por conta continua valendo.
+            ip if ip.is_loopback() => (ip, self.max_attempts * 10),
+            ip => (ip, self.max_attempts),
+        };
         // Limpeza ocasional para o mapa não crescer sem limite.
         if self.attempts.len() > 10_000 {
             self.attempts
@@ -116,7 +127,7 @@ impl RateLimiter {
         }
         let list = self.attempts.entry(ip).or_default();
         list.retain(|t| now.duration_since(*t) < window);
-        if list.len() >= self.max_attempts {
+        if list.len() >= max_attempts {
             let oldest = list.first().copied().unwrap_or(now);
             let wait = window.saturating_sub(now.duration_since(oldest));
             return Err(u32::try_from(wait.as_secs().max(1)).unwrap_or(u32::MAX));
@@ -175,5 +186,14 @@ mod tests {
             "outro IP não é afetado"
         );
         assert!(rl.check(ip, t0 + Duration::from_secs(61)).is_ok());
+
+        let v6 = |text: &str| text.parse::<IpAddr>().unwrap();
+        assert!(rl.check(v6("2804:14c::1"), t0).is_ok());
+        assert!(rl.check(v6("2804:14c::2"), t0).is_ok());
+        assert!(rl.check(v6("2804:14c::3"), t0).is_err(), "mesma /64");
+        assert!(rl.check(v6("2804:14c:0:1::1"), t0).is_ok());
+        let tunnel = v6("127.0.0.1");
+        assert!((0..20).all(|_| rl.check(tunnel, t0).is_ok()));
+        assert!(rl.check(tunnel, t0).is_err());
     }
 }

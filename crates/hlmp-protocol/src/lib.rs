@@ -4,6 +4,7 @@
 //!
 //! - [`messages`]: o que trafega na conexão de jogo (QUIC/UDP);
 //! - [`portal de contas`]: cadastro, login, criação de personagem e status (TCP+TLS);
+//! - [`address`]: endereço do servidor (`host:porta`), como é divulgado e digitado;
 //! - [`character`]: personagem (o servidor é a fonte de verdade);
 //! - [`gameplay`]: combate, feitiços, criaturas/NPCs, inventário, lojas, hora e clima (v3);
 //! - [`codec`]: serialização (postcard) e enquadramento por tamanho;
@@ -14,6 +15,7 @@
 //! [`PROTOCOL_VERSION`] e atualizar `docs/protocol.md`.
 
 pub mod accounts;
+pub mod address;
 pub mod character;
 pub mod codec;
 pub mod gameplay;
@@ -23,6 +25,7 @@ pub mod messages;
 pub mod rules;
 pub mod validate;
 
+pub use address::{HostPort, ServerAddress};
 pub use character::{AvatarPreset, AvatarSlot, Character, CharacterLook, SavedTransform};
 pub use codec::{CodecError, MAX_FRAME_SIZE};
 pub use gameplay::{

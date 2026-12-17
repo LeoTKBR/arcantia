@@ -500,7 +500,7 @@ mod tests {
         });
 
         let pinned = CertVerification::Pinned(identity.fingerprint());
-        let client = crate::endpoint::client(pinned).unwrap();
+        let client = crate::endpoint::client(pinned, addr).unwrap();
         let conn = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             client
@@ -514,7 +514,8 @@ mod tests {
         accept.await.unwrap();
 
         // Fingerprint errado continua sendo recusado.
-        let wrong = crate::endpoint::client(CertVerification::Pinned("00".repeat(32))).unwrap();
+        let wrong =
+            crate::endpoint::client(CertVerification::Pinned("00".repeat(32)), addr).unwrap();
         let other = ServerIdentity::generate_with(CertAlgorithm::MlDsa65).unwrap();
         let server = crate::endpoint::server(([127, 0, 0, 1], 0).into(), &other).unwrap();
         let addr = server.local_addr().unwrap();

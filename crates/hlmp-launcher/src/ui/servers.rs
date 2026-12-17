@@ -143,8 +143,8 @@ impl LauncherApp {
                     widgets::hint(ui, e.clone());
                     widgets::hint(
                         ui,
-                        "Confira o endereço e se o dono liberou as portas (UPnP ou \
-                         redirecionamento: UDP do jogo e TCP da porta seguinte).",
+                        "Confira o endereço e peça ao dono para ver \"Como entrar\" no painel do \
+                         servidor: lá aparece se as portas (UDP e TCP) estão abertas.",
                     );
                 }
                 Probe::Mismatch(m) => {
@@ -196,7 +196,7 @@ impl LauncherApp {
                         changed |= ui
                             .add(
                                 egui::TextEdit::singleline(&mut server.address)
-                                    .hint_text("IP ou domínio (porta padrão 7777)"),
+                                    .hint_text("o endereço que o dono do servidor divulgou"),
                             )
                             .changed();
                         ui.end_row();

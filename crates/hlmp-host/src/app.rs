@@ -11,6 +11,7 @@ use std::sync::mpsc as std_mpsc;
 
 use eframe::egui::{self, RichText};
 use hlmp_protocol::{PvpMode, ServerStatus};
+use hlmp_server::net::reach::{Outlook, Reachability, Scope};
 use hlmp_ui::art::{App, Art};
 use hlmp_ui::widgets::{self, Status};
 use hlmp_ui::{Icon, theme};
@@ -54,6 +55,7 @@ pub struct HostApp {
     tab: Tab,
     phase: Phase,
     status: Option<ServerStatus>,
+    network: Option<Reachability>,
     players: PlayerList,
     history: History,
     moderation: ModerationTab,
@@ -88,6 +90,7 @@ impl HostApp {
             tab: Tab::Dashboard,
             phase: Phase::Stopped,
             status: None,
+            network: None,
             players: PlayerList::default(),
             history: History::default(),
             moderation: ModerationTab::default(),
@@ -126,6 +129,7 @@ impl HostApp {
                     self.notice = None;
                     self.history.clear();
                 }
+                Event::Network(now) => self.network = Some(*now),
                 Event::Failed(e) => self.phase = Phase::Failed(e),
                 Event::Live {
                     status,
@@ -157,6 +161,7 @@ impl HostApp {
                 Event::Stopped => {
                     self.phase = Phase::Stopped;
                     self.status = None;
+                    self.network = None;
                     self.players.clear();
                     self.moderation.clear();
                     self.chat.clear();
@@ -216,7 +221,7 @@ impl HostApp {
                         widgets::status_line(
                             ui,
                             Status::Pending,
-                            "Iniciando (MySQL, rede, UPnP)...",
+                            "Iniciando (conteúdo, MySQL, mundo)...",
                         );
                         ui.spinner();
                     }
@@ -274,50 +279,15 @@ impl HostApp {
             // Como os jogadores entram
             widgets::section(&mut cols[0], &self.art, Icon::Crystal, "Como entrar");
             widgets::card(&mut cols[0], |ui| {
-                match &info.share_address {
-                    Some(addr) => {
-                        ui.label("Endereço para divulgar:");
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(addr).size(20.0).strong().color(theme::GOLD));
-                            if ui.button("Copiar").clicked() {
-                                ctx.copy_text(addr.clone());
-                            }
-                        });
+                match &self.network {
+                    Some(network) => {
+                        if network_card(ui, network) {
+                            self.send(Command::CheckNetwork);
+                        }
                     }
-                    None => {
-                        ui.colored_label(theme::EMBER, "Não foi possível descobrir o IP desta máquina.");
-                    }
-                }
-                let r = &info.reach;
-                if let Some(lan) = r.lan {
-                    widgets::status_line(ui, Status::Ok, format!("Rede local: {lan}:{}", info.game_port));
-                }
-                match (r.upnp_enabled, &r.upnp_error, r.public) {
-                    (false, _, _) => widgets::status_line(
-                        ui,
-                        Status::Warn,
-                        format!("UPnP desligado: abra UDP {} e TCP {} no roteador", info.game_port, info.accounts_port),
-                    ),
-                    (true, Some(err), _) => {
-                        widgets::status_line(ui, Status::Error, format!("UPnP falhou: {err}"));
-                        widgets::hint(
-                            ui,
-                            format!("Abra manualmente: UDP {} (jogo) e TCP {} (contas).", info.game_port, info.accounts_port),
-                        );
-                    }
-                    (true, None, Some(ip)) => widgets::status_line(
-                        ui,
-                        Status::Ok,
-                        format!("Internet: {ip} (portas abertas: {})", r.upnp_mapped.join(", ")),
-                    ),
-                    (true, None, None) if r.behind_cgnat => {
-                        widgets::status_line(ui, Status::Warn, "Roteador atrás de CGNAT: jogadores de fora talvez não entrem");
-                        widgets::hint(ui, "Use uma VPN de jogos (Tailscale, ZeroTier, Radmin) ou peça IP público à operadora.");
-                    }
-                    _ => widgets::status_line(ui, Status::Pending, "Aguardando o roteador..."),
+                    None => widgets::status_line(ui, Status::Pending, "Verificando a rede..."),
                 }
                 ui.add_space(4.0);
-                ui.label(format!("Jogo: UDP {}  ·  Contas: TCP {}", info.game_port, info.accounts_port));
                 ui.horizontal(|ui| {
                     ui.label("Certificado:");
                     ui.monospace(short(&info.fingerprint));
@@ -333,9 +303,12 @@ impl HostApp {
                 match &self.status {
                     Some(s) => {
                         ui.label(
-                            RichText::new(format!("{} / {} bruxos online", s.players_online, s.max_players))
-                                .size(20.0)
-                                .color(theme::GOLD),
+                            RichText::new(format!(
+                                "{} / {} bruxos online",
+                                s.players_online, s.max_players
+                            ))
+                            .size(20.0)
+                            .color(theme::GOLD),
                         );
                         let pvp = s.rules.pvp;
                         let pvp_status = match pvp {
@@ -343,16 +316,28 @@ impl HostApp {
                             PvpMode::Pvp => Status::Warn,
                             PvpMode::PvpEnforced => Status::Error,
                         };
-                        widgets::status_line(ui, pvp_status, format!("{} — {}", pvp.label(), pvp.description()));
+                        widgets::status_line(
+                            ui,
+                            pvp_status,
+                            format!("{} — {}", pvp.label(), pvp.description()),
+                        );
                         if pvp.rewards_kills() {
                             widgets::hint(ui, s.rules.kill_xp_label());
                         }
                         widgets::hint(ui, format!("Rates: {}", s.rules.rates_label()));
                         widgets::status_line(
                             ui,
-                            if s.registration_open { Status::Ok } else { Status::Off },
                             if s.registration_open {
-                                if s.invite_required { "Cadastro com código de convite" } else { "Cadastro aberto" }
+                                Status::Ok
+                            } else {
+                                Status::Off
+                            },
+                            if s.registration_open {
+                                if s.invite_required {
+                                    "Cadastro com código de convite"
+                                } else {
+                                    "Cadastro aberto"
+                                }
                             } else {
                                 "Cadastro fechado"
                             },
@@ -635,8 +620,20 @@ impl HostApp {
                         .response
                         .on_hover_text("Vale só para um certificado novo: apague data\\tls para trocar (a impressão digital muda).");
                     ui.end_row();
-                    ui.label("Abrir portas (UPnP)");
-                    ui.checkbox(&mut form.upnp, "");
+                    ui.label("Abrir portas no roteador");
+                    ui.checkbox(&mut form.upnp, "automaticamente (UPnP, NAT-PMP, PCP)");
+                    ui.end_row();
+                    ui.label("Descobrir o IP público");
+                    ui.checkbox(&mut form.discover_public_ip, "")
+                        .on_hover_text("Pergunta a servidores STUN (Cloudflare e Google). Nada sobre o servidor ou os jogadores é enviado.");
+                    ui.end_row();
+                    ui.label("Endereço público");
+                    ui.add(egui::TextEdit::singleline(&mut form.public_address).hint_text("vazio = descobrir"))
+                        .on_hover_text(
+                            "Só se você usa um domínio ou um túnel (playit.gg, Localtonet...).\n\
+                             host:porta, ou host:porta/host:porta se o túnel der um endereço para \
+                             UDP (jogo) e outro para TCP (contas).",
+                        );
                     ui.end_row();
                 });
                 widgets::hint(ui, "Mundo público único: não há salas. Cada jogador recebe só quem está por perto.");
@@ -924,6 +921,76 @@ impl eframe::App for HostApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
     }
+}
+
+/// Endereço para divulgar, situação da rede e o que falta fazer. Devolve se pediram para verificar
+/// de novo.
+fn network_card(ui: &mut egui::Ui, network: &Reachability) -> bool {
+    match network.share() {
+        Some((address, scope)) => {
+            ui.label(format!("Endereço para divulgar ({scope}):"));
+            ui.horizontal_wrapped(|ui| {
+                let color = match scope {
+                    Scope::Internet | Scope::Announced => theme::GOLD,
+                    Scope::Vpn(_) | Scope::Lan => theme::EMBER,
+                };
+                ui.label(RichText::new(&address).size(20.0).strong().color(color));
+                if ui.button("Copiar").clicked() {
+                    ui.ctx().copy_text(address);
+                }
+            });
+        }
+        None if network.outlook == Outlook::Checking => {}
+        None => {
+            ui.colored_label(theme::EMBER, "Esta máquina está sem rede.");
+        }
+    }
+    let status = match network.outlook {
+        Outlook::Checking => Status::Pending,
+        Outlook::Open | Outlook::Likely => Status::Ok,
+        Outlook::Unknown | Outlook::AnnouncedSilent => Status::Warn,
+        Outlook::NeedsPorts | Outlook::BehindNat => Status::Error,
+    };
+    widgets::status_line(ui, status, network.headline());
+    let steps = network.steps();
+    if !steps.is_empty() {
+        let open = !matches!(network.outlook, Outlook::Likely);
+        egui::CollapsingHeader::new("O que fazer")
+            .default_open(open)
+            .show(ui, |ui| {
+                for step in &steps {
+                    ui.label(RichText::new(format!("• {step}")).small());
+                }
+            });
+    }
+    let mut again = false;
+    ui.horizontal(|ui| {
+        let label = if network.busy {
+            "Verificando..."
+        } else {
+            "Verificar de novo"
+        };
+        again = ui
+            .add_enabled(!network.busy, egui::Button::new(label))
+            .clicked();
+        if let Some(gateway) = network.gateway.filter(|_| !steps.is_empty())
+            && ui.button("Abrir página do roteador").clicked()
+        {
+            ui.ctx()
+                .open_url(egui::OpenUrl::new_tab(format!("http://{gateway}")));
+        }
+    });
+    for (who, address) in network.alternatives() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{who}:"));
+            ui.monospace(&address);
+            if ui.small_button("Copiar").clicked() {
+                ui.ctx().copy_text(address);
+            }
+        });
+    }
+    ui.label(format!("O servidor usa {}.", network.ports));
+    again
 }
 
 fn short(fp: &str) -> String {

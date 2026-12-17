@@ -7,19 +7,20 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hlmp_protocol::accounts::{AccountAction, AccountRequest, AccountResponse, accounts_port};
+use hlmp_protocol::accounts::{AccountAction, AccountRequest, AccountResponse};
 use hlmp_protocol::codec::{self, FRAME_HEADER_SIZE};
 use rustls::pki_types::ServerName;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
 
 use crate::tls::{
     CertVerification, FingerprintMismatch, ServerIdentity, client_tls_config, fingerprint,
     server_tls_config,
 };
-use crate::{NetError, Result};
+use crate::{NetError, Result, endpoint};
 
 /// Tempo máximo para conectar, fazer o handshake TLS e receber a resposta.
 pub const ACCOUNTS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -34,20 +35,29 @@ pub struct AccountReply {
     pub elapsed: Duration,
 }
 
-/// Endereço do portal de contas a partir do endereço do jogo (`host[:porta_do_jogo]`).
-pub async fn resolve(game_address: &str) -> Result<SocketAddr> {
-    let game = crate::endpoint::resolve(game_address).await?;
-    Ok(SocketAddr::new(game.ip(), accounts_port(game.port())))
-}
-
-/// Envia `action` ao portal de contas do servidor em `game_address` e aguarda a resposta.
+/// Envia `action` ao portal de contas do servidor em `address` e aguarda a resposta.
+///
+/// O portal é procurado em todos os lugares possíveis
+/// ([`ServerAddress::accounts_candidates`](hlmp_protocol::ServerAddress::accounts_candidates)),
+/// mas a requisição só é enviada uma vez, pela primeira conexão cujo certificado foi aceito.
 pub async fn request(
-    game_address: &str,
+    address: &str,
     verification: CertVerification,
     action: AccountAction,
 ) -> Result<AccountReply> {
-    let addr = resolve(game_address).await?;
-    request_addr(addr, verification, action).await
+    let run = async {
+        let started = Instant::now();
+        let mut targets = Vec::new();
+        for candidate in endpoint::parse(address)?.accounts_candidates() {
+            targets.extend(endpoint::resolve(&candidate).await?);
+        }
+        let connected =
+            crate::race::first(targets, move |addr| connect(addr, verification.clone())).await?;
+        exchange(connected, action, started).await
+    };
+    tokio::time::timeout(ACCOUNTS_TIMEOUT, run)
+        .await
+        .map_err(|_| NetError::Timeout)?
 }
 
 /// Como [`request`], mas com o endereço TCP do portal de contas já resolvido.
@@ -56,20 +66,19 @@ pub async fn request_addr(
     verification: CertVerification,
     action: AccountAction,
 ) -> Result<AccountReply> {
-    tokio::time::timeout(
-        ACCOUNTS_TIMEOUT,
-        request_inner(accounts, verification, action),
-    )
-    .await
-    .map_err(|_| NetError::Timeout)?
+    let run = async {
+        let started = Instant::now();
+        exchange(connect(accounts, verification).await?, action, started).await
+    };
+    tokio::time::timeout(ACCOUNTS_TIMEOUT, run)
+        .await
+        .map_err(|_| NetError::Timeout)?
 }
 
-async fn request_inner(
-    addr: SocketAddr,
-    verification: CertVerification,
-    action: AccountAction,
-) -> Result<AccountReply> {
-    let started = Instant::now();
+/// Conexão com certificado conferido e o fingerprint apresentado.
+type Connected = (TlsStream<TcpStream>, String);
+
+async fn connect(addr: SocketAddr, verification: CertVerification) -> Result<Connected> {
     let tcp = TcpStream::connect(addr)
         .await
         .map_err(|e| NetError::Address(format!("portal de contas {addr}: {e}")))?;
@@ -78,7 +87,7 @@ async fn request_inner(
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let name = ServerName::try_from(hlmp_protocol::TLS_SERVER_NAME)
         .map_err(|e| NetError::Certificate(e.to_string()))?;
-    let mut tls =
+    let tls =
         connector
             .connect(name, tcp)
             .await
@@ -93,7 +102,20 @@ async fn request_inner(
         .and_then(|c| c.first())
         .map(fingerprint)
         .ok_or_else(|| NetError::Certificate("servidor não apresentou certificado".into()))?;
+    // Outro serviço TLS qualquer nesta porta não negocia o nosso protocolo.
+    if tls.get_ref().1.alpn_protocol() != Some(hlmp_protocol::ACCOUNTS_ALPN) {
+        return Err(NetError::Address(format!(
+            "{addr} não é um portal de contas do HLMP"
+        )));
+    }
+    Ok((tls, fingerprint))
+}
 
+async fn exchange(
+    (mut tls, fingerprint): Connected,
+    action: AccountAction,
+    started: Instant,
+) -> Result<AccountReply> {
     let req = AccountRequest {
         protocol_version: hlmp_protocol::PROTOCOL_VERSION,
         action,
@@ -174,6 +196,29 @@ mod tests {
         addr
     }
 
+    /// O portal na própria porta do jogo, numa porta explícita, e um serviço estranho na porta
+    /// do jogo sem atrapalhar o portal na porta seguinte.
+    #[tokio::test]
+    async fn finds_the_portal_wherever_it_is() {
+        let identity = ServerIdentity::generate().unwrap();
+        let pinned = || CertVerification::Pinned(identity.fingerprint());
+        let portal = tiny_accounts(&identity).await;
+        for address in [
+            portal.to_string(),
+            format!("127.0.0.1:1/{}", portal.port()),
+            format!("localhost:1/127.0.0.1:{}", portal.port()),
+        ] {
+            let reply = request(&address, pinned(), AccountAction::Status).await;
+            assert!(reply.is_ok(), "{address}: {reply:?}");
+        }
+
+        // Aceita a conexão e não responde: o portal na porta seguinte assume.
+        if let Ok(_mute) = tokio::net::TcpListener::bind(game_address(portal)).await {
+            let reply = request(&game_address(portal), pinned(), AccountAction::Status).await;
+            assert!(reply.is_ok(), "{reply:?}");
+        }
+    }
+
     /// Endereço "de jogo" cujo portal de contas (porta + 1) é `portal de contas`.
     fn game_address(accounts: SocketAddr) -> String {
         format!("{}:{}", accounts.ip(), accounts.port() - 1)
@@ -182,8 +227,9 @@ mod tests {
     #[tokio::test]
     async fn tofu_then_pinned_then_mismatch() {
         let identity = ServerIdentity::generate().unwrap();
-        let accounts = tiny_accounts(&identity).await;
-        let addr = game_address(accounts);
+        // Porta explícita: a vizinha pode ser o portal de outro teste.
+        let portal = tiny_accounts(&identity).await;
+        let addr = format!("127.0.0.1:1/{}", portal.port());
 
         let first = request(
             &addr,

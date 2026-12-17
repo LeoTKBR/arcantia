@@ -5,14 +5,12 @@
 //! 2. identidade TLS e chave mestra de dados (`data_dir`);
 //! 3. banco: MySQL gerenciado (inicia o `mysqld`), externo ou memória;
 //! 4. servidor (QUIC/UDP do jogo + portal de contas TCP);
-//! 5. UPnP (abre as portas no roteador) e descoberta do IP público.
+//! 5. rede ([`reach`]): abre as portas no roteador e acompanha, em segundo plano, como os
+//!    jogadores chegam até aqui. O servidor não espera por isso.
 //!
-//! O desligamento ([`Host::shutdown`]) é o inverso: avisa os jogadores e salva → fecha portas
-//! UPnP → fecha o pool → desliga o MySQL. Usado pelo binário de console (`hlmp-server`) e pelo
+//! O desligamento ([`Host::shutdown`]) é o inverso: avisa os jogadores e salva → fecha as portas
+//! no roteador → fecha o pool → desliga o MySQL. Usado pelo binário de console (`hlmp-server`) e pelo
 //! painel gráfico (`hlmp-host`).
-
-use std::net::{IpAddr, SocketAddr};
-use std::time::Duration;
 
 use anyhow::Context;
 use hlmp_net::ServerIdentity;
@@ -21,42 +19,8 @@ use tracing::{info, warn};
 use crate::config::DatabaseMode;
 use crate::content::ContentPack;
 use crate::db::managed::ManagedMySql;
-use crate::net::upnp::{self, UpnpHandle, UpnpReport};
+use crate::net::reach::{self, ReachHandle};
 use crate::{DataKey, ServerConfig, ServerHandle, Store};
-
-/// Quanto esperar a resposta do roteador (UPnP) antes de exibir o resumo.
-pub const UPNP_WAIT: Duration = Duration::from_secs(8);
-
-/// Como os jogadores chegam até este servidor.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Reachability {
-    pub lan: Option<IpAddr>,
-    /// IP público informado pelo roteador (se não for CGNAT).
-    pub public: Option<IpAddr>,
-    /// O roteador informou um IP privado: provavelmente CGNAT/dupla NAT.
-    pub behind_cgnat: bool,
-    pub upnp_enabled: bool,
-    pub upnp_mapped: Vec<String>,
-    pub upnp_error: Option<String>,
-}
-
-impl Reachability {
-    fn new(enabled: bool, report: Option<&UpnpReport>) -> Self {
-        let lan = upnp::local_ip_towards(SocketAddr::from(([192, 0, 2, 1], 9))).map(IpAddr::V4);
-        let mut r = Self {
-            lan,
-            upnp_enabled: enabled,
-            ..Self::default()
-        };
-        if let Some(report) = report {
-            r.behind_cgnat = report.behind_cgnat();
-            r.public = report.external_ip.filter(|_| !r.behind_cgnat);
-            r.upnp_mapped = report.mapped.clone();
-            r.upnp_error = report.error.clone();
-        }
-        r
-    }
-}
 
 /// Servidor completo em execução.
 #[derive(Debug)]
@@ -64,9 +28,8 @@ pub struct Host {
     pub server: ServerHandle,
     pub config: ServerConfig,
     pub content: ContentPack,
-    pub reach: Reachability,
+    pub reach: ReachHandle,
     pub(crate) store: Store,
-    upnp: Option<UpnpHandle>,
     mysql: Option<ManagedMySql>,
 }
 
@@ -128,14 +91,16 @@ impl Host {
             }
         };
 
-        let mut upnp = config
-            .upnp
-            .then(|| upnp::spawn(server.local_addr.port(), server.accounts_addr.port()));
-        let report = match &mut upnp {
-            Some(h) => Some(h.report(UPNP_WAIT).await),
-            None => None,
-        };
-        let reach = Reachability::new(config.upnp, report.as_ref());
+        let reach = reach::spawn(reach::Settings {
+            bind: server.local_addr.ip(),
+            ports: server.ports,
+            ipv6: server.ipv6,
+            automatic: config.upnp,
+            discover_public: config.discover_public_ip,
+            announced: config.announced_address(),
+            fingerprint: server.fingerprint.clone(),
+            contact: server.contact.clone(),
+        });
 
         Ok(Self {
             server,
@@ -143,7 +108,6 @@ impl Host {
             content,
             reach,
             store,
-            upnp,
             mysql,
         })
     }
@@ -156,21 +120,11 @@ impl Host {
         self.server.accounts_addr.port()
     }
 
-    /// Endereço para divulgar aos jogadores (público se houver, senão o da rede local).
-    pub fn share_address(&self) -> Option<String> {
-        self.reach
-            .public
-            .or(self.reach.lan)
-            .map(|ip| format!("{ip}:{}", self.game_port()))
-    }
-
     /// Encerra na ordem segura (ver doc do módulo).
     pub async fn shutdown(self) {
         info!("encerrando...");
         self.server.shutdown().await;
-        if let Some(h) = self.upnp {
-            h.shutdown().await;
-        }
+        self.reach.shutdown().await;
         self.store.close().await;
         if let Some(mysql) = self.mysql {
             mysql.shutdown().await;
@@ -258,7 +212,8 @@ mod tests {
         assert_eq!(metrics.entities_total, 7, "spawns de exemplo no mundo");
         assert_eq!(metrics.entities_alive, 7);
         assert_eq!(host.server.save_now().await, 0);
-        assert!(host.share_address().is_some() || host.reach.lan.is_none());
+        host.reach.ready(std::time::Duration::from_secs(5)).await;
+        assert!(host.reach.current().share().is_some());
         host.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

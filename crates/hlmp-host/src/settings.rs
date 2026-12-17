@@ -22,6 +22,9 @@ pub struct SettingsForm {
     pub invite_only: bool,
     pub tls_signature: hlmp_server::config::CertAlgorithm,
     pub upnp: bool,
+    pub discover_public_ip: bool,
+    /// Vazio = descobrir.
+    pub public_address: String,
     pub pvp_mode: PvpMode,
     pub pvp_max_level_diff: u32,
     pub level_xp_base: u32,
@@ -69,6 +72,8 @@ impl SettingsForm {
             invite_only: c.invite_only,
             tls_signature: c.tls_signature,
             upnp: c.upnp,
+            discover_public_ip: c.discover_public_ip,
+            public_address: c.public_address.clone().unwrap_or_default(),
             pvp_mode: c.gameplay.pvp_mode,
             pvp_max_level_diff: c.gameplay.pvp_max_level_diff,
             level_xp_base: c.gameplay.level_xp_base,
@@ -124,6 +129,12 @@ impl SettingsForm {
             hlmp_server::config::CertAlgorithm::MlDsa65 => "ml-dsa-65",
         });
         doc["upnp"] = value(self.upnp);
+        doc["discover_public_ip"] = value(self.discover_public_ip);
+        if self.public_address.trim().is_empty() {
+            doc.remove("public_address");
+        } else {
+            doc["public_address"] = value(self.public_address.trim());
+        }
 
         let pvp = match self.pvp_mode {
             PvpMode::NoPvp => "no_pvp",
@@ -259,6 +270,8 @@ mod tests {
         form.invite_only = true;
         form.tls_signature = hlmp_server::config::CertAlgorithm::MlDsa65;
         form.autosave_minutes = 30;
+        form.discover_public_ip = false;
+        form.public_address = " a.tunel.gg:12/900 ".into();
 
         let text = form.apply_to(template).unwrap();
         assert!(
@@ -278,9 +291,16 @@ mod tests {
         );
         assert_eq!(back.persistence.autosave_interval_secs, 1800);
 
+        assert!(!back.discover_public_ip);
+        assert_eq!(back.public_address.as_deref(), Some("a.tunel.gg:12/900"));
+
+        form.public_address = "http://errado".into();
+        assert!(form.apply_to(&text).is_err());
+        form.public_address.clear();
         form.invite_code.clear();
         let back: ServerConfig = toml::from_str(&form.apply_to(&text).unwrap()).unwrap();
         assert_eq!(back.invite_code, None);
+        assert_eq!(back.public_address, None);
     }
 
     #[test]

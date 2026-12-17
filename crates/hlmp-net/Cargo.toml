@@ -15,6 +15,7 @@ rcgen.workspace = true
 sha2.workspace = true
 hex.workspace = true
 serde.workspace = true
+socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true

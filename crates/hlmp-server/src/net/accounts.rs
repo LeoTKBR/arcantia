@@ -31,6 +31,7 @@ use tracing::{Instrument, debug, error, info, info_span, warn};
 use crate::Shared;
 use crate::admin::{self, InviteHash, InviteRegistration};
 use crate::db::{AuditEvent, NewSession, StoreError};
+use crate::net::reach::Proto;
 use crate::security::auth;
 use crate::security::crypto::context;
 
@@ -41,18 +42,19 @@ pub const LOCK_SECS: u64 = 15 * 60;
 /// Hashes Argon2 em paralelo.
 pub const HASH_CONCURRENCY: usize = 4;
 /// Conexões de portal de contas simultâneas.
-const MAX_CONNECTIONS: usize = 256;
+pub const MAX_CONNECTIONS: usize = 256;
 /// Tempo máximo de uma conexão (TLS + requisição + resposta).
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Loop de aceitação do portal de contas.
+/// Loop de aceitação do portal de contas. `permits` ([`MAX_CONNECTIONS`]) é dividido entre as
+/// portas em que ele atende.
 pub async fn run(
     listener: TcpListener,
     acceptor: TlsAcceptor,
+    permits: Arc<Semaphore>,
     shared: Arc<Shared>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         tokio::select! {
             accepted = listener.accept() => {
@@ -92,6 +94,7 @@ async fn handle(
     shared: Arc<Shared>,
 ) -> Result<(), hlmp_net::NetError> {
     let mut tls = acceptor.accept(tcp).await?;
+    shared.contact.note(Proto::Tcp, peer.ip());
     let request: AccountRequest = read_frame(&mut tls).await?;
     let response = process(&shared, request, peer.ip()).await;
     write_frame(&mut tls, &response).await?;

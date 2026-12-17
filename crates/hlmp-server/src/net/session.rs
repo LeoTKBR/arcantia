@@ -20,6 +20,7 @@ use tracing::{Instrument, debug, error, info, info_span, warn};
 
 use crate::Shared;
 use crate::db::{Account, AccountId};
+use crate::net::reach::Proto;
 use crate::security::auth;
 use crate::security::crypto::context;
 use crate::world::{JoinRequest, Joined, OUTBOUND_CAPACITY, WorldCmd};
@@ -42,6 +43,7 @@ pub async fn run(incoming: quinn::Incoming, shared: Arc<Shared>) {
                 return;
             }
         };
+        shared.contact.note(Proto::Udp, remote.ip());
         if let Err(e) = handle(connection, shared).await {
             debug!(error = %e, "sessão encerrada com erro");
         }

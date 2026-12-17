@@ -89,15 +89,22 @@ CONTEÚDO (pasta content/)
   tudo ao iniciar e mostra o erro com o arquivo e o campo.
 
 REDE
-  Portas: UDP 7777 (jogo) e TCP 7778 (contas: cadastro e login).
+  Basta uma porta: 7777, em UDP (jogo) e TCP (contas: cadastro e login).
+  Ao iniciar, o servidor mostra o endereço para divulgar, se ele foi testado e
+  o que falta fazer (também fica em data/logs).
   - Firewall:
-      ufw:       sudo ufw allow 7777/udp && sudo ufw allow 7778/tcp
+      ufw:       sudo ufw allow 7777
       firewalld: sudo firewall-cmd --permanent --add-port=7777/udp \
-                   --add-port=7778/tcp && sudo firewall-cmd --reload
-  - VPS/nuvem: libere as mesmas portas no painel do provedor (grupo de
-    segurança).
-  - Em casa, atrás de roteador: o servidor tenta abrir as portas por UPnP;
-    se falhar, redirecione as duas portas para esta máquina.
+                   --add-port=7777/tcp && sudo firewall-cmd --reload
+  - VPS/nuvem: libere a porta 7777 (UDP e TCP) no painel do provedor (grupo de
+    segurança). UPnP não se aplica: pode usar upnp = false.
+  - Em casa, atrás de roteador: o servidor tenta abrir a porta sozinho (UPnP,
+    NAT-PMP e PCP). Se falhar, ligue o UPnP no roteador ou redirecione a porta
+    7777 (TCP e UDP) para esta máquina. Com dois roteadores, nos dois.
+  - CGNAT ou sem acesso ao roteador: VPN de jogos (Tailscale, ZeroTier) ou um
+    túnel com UDP e TCP, com o endereço dele em public_address.
+  - O IP público é descoberto por STUN (Cloudflare e Google), sem enviar nada
+    sobre o servidor. Para desligar: discover_public_ip = false.
 
 ATUALIZAR
   Substitua hlmp-server e a pasta mysql/ pelos da nova versão.
