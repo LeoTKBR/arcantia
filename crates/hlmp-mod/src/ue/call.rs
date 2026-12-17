@@ -8,11 +8,11 @@
 //! Também ficam aqui os construtores de tipos UE que passamos como parâmetro (`FString`,
 //! `TArray`) e a leitura de `TMap<u8, FName>` devolvido pelo jogo.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use hlmp_sdk::FunctionRef;
+use hlmp_sdk::ue::containers::TMAP_SIZE;
 use hlmp_sdk::ue::{FName, reflection};
 
 use super::memory::read_checked;
@@ -32,7 +32,8 @@ pub struct CallFrame {
     pub function: ObjectPtr,
     name: &'static str,
     buf: Vec<u8>,
-    params: Arc<HashMap<String, Param>>,
+    /// Poucos por função: busca linear, sem diferenciar maiúsculas (como o `FName`).
+    params: Arc<Vec<(String, Param)>>,
 }
 
 impl Engine {
@@ -44,6 +45,8 @@ impl Engine {
             .lock()
             .ok()
             .and_then(|f| f.get(function.full_name).cloned())
+            // Funções de Blueprint mudam de endereço quando o mapa é recarregado.
+            && self.is_live(cached.function)
         {
             return Ok(cached);
         }
@@ -69,7 +72,7 @@ impl Engine {
                     function.name
                 )
             })?;
-        let mut params = HashMap::new();
+        let mut params = Vec::new();
         let mut field: usize =
             read_checked(func + reflection::USTRUCT_CHILD_PROPERTIES).unwrap_or(0);
         let mut guard = 0;
@@ -86,7 +89,7 @@ impl Engine {
             if offset + elem > size {
                 bail!("parâmetro {name} fora do bloco ({offset}+{elem} > {size})");
             }
-            params.insert(name, Param { offset, size: elem });
+            params.push((name, Param { offset, size: elem }));
             field = read_checked(field + reflection::FFIELD_NEXT).unwrap_or(0);
         }
         Ok(CallFrame {
@@ -171,8 +174,9 @@ impl CallFrame {
 
     fn param(&self, name: &str) -> Result<Param> {
         self.params
-            .get(name)
-            .copied()
+            .iter()
+            .find(|(param, _)| param.eq_ignore_ascii_case(name))
+            .map(|(_, param)| *param)
             .with_context(|| format!("{} não tem o parâmetro {name}", self.name))
     }
 
@@ -259,22 +263,60 @@ impl UeString {
     }
 }
 
-/// `TArray<FName>` mantido vivo pelo Rust.
-#[derive(Debug)]
-pub struct NameArray(pub Vec<FName>);
+/// `TMap<u8 (enum), TSoftObjectPtr>` montado pelo Rust, só para leitura pelo jogo (UE 4.27).
+///
+/// Elemento do `TSparseArray`: par (chave em 0, valor em 8) + `HashNextId` + `HashIndex`.
+/// Todos os elementos ficam numa única lista da tabela de espalhamento (tamanho 1), então tanto
+/// percorrer quanto procurar por chave funcionam.
+#[derive(Debug, Default)]
+pub struct SoftPtrMap {
+    data: Vec<[u64; Self::ELEMENT / 8]>,
+}
 
-impl NameArray {
-    pub fn as_tarray(&self) -> RawArray {
-        let n = i32::try_from(self.0.len()).unwrap_or(0);
-        RawArray {
-            data: if self.0.is_empty() {
-                0
-            } else {
-                self.0.as_ptr() as usize
-            },
-            num: n,
-            max: n,
+impl SoftPtrMap {
+    const VALUE: usize = 0x28;
+    const ELEMENT: usize = 8 + Self::VALUE + 8;
+    /// Cabe no trecho embutido do `TBitArray`.
+    const MAX: usize = 32;
+
+    pub fn push(&mut self, key: u8, value: &[u8]) -> Result<()> {
+        if value.len() != Self::VALUE {
+            bail!("TSoftObjectPtr com tamanho inesperado ({})", value.len());
         }
+        if self.data.len() >= Self::MAX {
+            bail!("visual com peças demais");
+        }
+        let previous = i32::try_from(self.data.len())? - 1;
+        let mut bytes = [0u8; Self::ELEMENT];
+        bytes[0] = key;
+        bytes[8..8 + Self::VALUE].copy_from_slice(value);
+        bytes[8 + Self::VALUE..12 + Self::VALUE].copy_from_slice(&previous.to_le_bytes());
+        let mut element = [0u64; Self::ELEMENT / 8];
+        for (word, chunk) in element.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*chunk);
+        }
+        self.data.push(element);
+        Ok(())
+    }
+
+    /// Os 0x50 bytes do `TMap`. Valem enquanto `self` não mudar.
+    pub fn as_tmap(&self) -> [u8; TMAP_SIZE] {
+        let mut map = [0u8; TMAP_SIZE];
+        let count = self.data.len() as u32; // ≤ MAX
+        let mut put = |at: usize, bytes: &[u8]| map[at..at + bytes.len()].copy_from_slice(bytes);
+        if count > 0 {
+            put(0x00, &(self.data.as_ptr() as u64).to_le_bytes());
+        }
+        put(0x08, &count.to_le_bytes());
+        put(0x0c, &count.to_le_bytes());
+        let used = ((1u64 << count) - 1) as u32;
+        put(0x10, &used.to_le_bytes());
+        put(0x28, &count.to_le_bytes()); // NumBits
+        put(0x2c, &128u32.to_le_bytes()); // MaxBits
+        put(0x30, &(-1i32).to_le_bytes()); // FirstFreeIndex
+        put(0x38, &(count as i32 - 1).to_le_bytes()); // início da lista
+        put(0x48, &1u32.to_le_bytes()); // HashSize
+        map
     }
 }
 

@@ -487,7 +487,8 @@ impl Hud {
                 .collect()
         };
         let x = 20.0;
-        let bottom = VIRTUAL_HEIGHT - 120.0;
+        // Acima do minimapa do jogo, que ocupa o canto inferior esquerdo.
+        let bottom = VIRTUAL_HEIGHT - 290.0;
         let width = 640.0;
         let rows = lines.len() + usize::from(open);
         if rows == 0 {

@@ -9,7 +9,7 @@
 //! - `AHUD::DrawHUD` chama o evento `Function Engine.HUD.ReceiveDrawHUD(SizeX, SizeY)` por
 //!   ProcessEvent a cada quadro (conferido no dump: `sdk/headers/Engine_classes.h`);
 //! - um observador **pós**-ProcessEvent dessa função roda na game thread, com o canvas válido,
-//!   e chama `HUD.DrawRect`, `HUD.DrawText` (fonte nula = fonte padrão do UE) e `HUD.Project`
+//!   e chama `HUD.DrawRect`, `HUD.DrawText` (fonte Roboto da engine) e `HUD.Project`
 //!   (nomes sobre a cabeça) — tudo por reflexão, com parâmetros resolvidos por nome.
 //!
 //! Nada aqui contorna proteção alguma: são as mesmas funções que um Blueprint de HUD usa.
@@ -22,11 +22,17 @@ use hlmp_sdk::engine::hud;
 use hlmp_sdk::types::{FLinearColor, FVector};
 
 use super::call::{CallFrame, UeString};
-use super::{Engine, hooks};
+use super::{Engine, ObjectPtr, hooks};
 use crate::hud::draw::{DrawCmd, HudFrame, Rgba, text_scale, to_screen};
 
 /// Limite de comandos desenhados por quadro (custo na game thread).
 const MAX_COMMANDS: usize = 400;
+/// Fontes da engine, na ordem de preferência. Sem fonte o jogo não desenha nada (a fonte nula,
+/// que deveria significar "a padrão", não funciona nesta versão).
+const FONTS: [&str; 2] = [
+    "Font Roboto.Roboto",
+    "Font RobotoDistanceField.RobotoDistanceField",
+];
 /// Largura aproximada de um caractere da fonte padrão com escala 1 (px), para centralizar.
 const CHAR_WIDTH: f32 = 7.5;
 
@@ -37,6 +43,7 @@ struct Overlay {
     draw_text: CallFrame,
     draw_rect: CallFrame,
     project: CallFrame,
+    font: ObjectPtr,
 }
 
 static OVERLAY: OnceLock<Overlay> = OnceLock::new();
@@ -48,7 +55,12 @@ pub fn install(engine: Arc<Engine>) -> Result<()> {
         return Ok(());
     }
     let receive = engine.frame(&hud::functions::RECEIVE_DRAW_HUD)?;
+    let font = FONTS
+        .iter()
+        .find_map(|f| engine.find_object(f))
+        .context("fonte da engine não encontrada")?;
     let overlay = Overlay {
+        font,
         size_x: receive.offset_of("SizeX")?,
         size_y: receive.offset_of("SizeY")?,
         draw_text: engine.frame(&hud::functions::DRAW_TEXT)?,
@@ -130,8 +142,10 @@ fn on_draw_hud(hud_actor: usize, params: usize) {
                 draw_text(o, hud_actor, text, sx - half, sy, s, *c)
             }),
         };
-        if result.is_err() {
+        if let Err(e) = result {
             // Um erro aqui significa reflexão inesperada: parar de desenhar neste quadro.
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| tracing::warn!("HUD não desenhado: {e:#}"));
             return;
         }
     }
@@ -164,7 +178,7 @@ fn draw_text(
     f.set("TextColor", color(c))?;
     f.set("ScreenX", x)?;
     f.set("ScreenY", y)?;
-    f.set::<usize>("Font", 0)?;
+    f.set("Font", o.font)?;
     f.set("Scale", scale)?;
     f.set_bool("bScalePosition", false)?;
     // SAFETY: game thread; `s` vive até o fim da chamada (o jogo copia o FString).

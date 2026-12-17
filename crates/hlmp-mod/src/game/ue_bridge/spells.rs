@@ -1,8 +1,7 @@
 //! Feitiços: detecção do lançamento local (#19) e efeito visual dos remotos.
 //!
-//! - Local: `ue::events` observa `Phoenix.SpellTool.OnCastSpell`; aqui filtramos os do
-//!   personagem local (`Owner`/`Instigator` do `SpellTool`) e traduzimos o alvo (boneco de
-//!   jogador, boneco de entidade ou ponto).
+//! - Local: `ue::events` observa `Phoenix.WandTool.OnActiveSpellToolChanged`; a ponte filtra os
+//!   do personagem local e aqui traduzimos o alvo (boneco de jogador ou de entidade).
 //! - Remoto: só **visual**. Pegamos os efeitos `MuzzleFX2`/`ProjectileFiredFX2` do objeto
 //!   padrão da classe do feitiço (`BP_<Nome>Spell_C`, herda de `Phoenix.SpellTool`) e os
 //!   disparamos com `MultiFX2Manager.SpawnFX` no boneco de quem lançou. Não chamamos nada que
@@ -11,6 +10,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use hlmp_protocol::Rot3;
 use hlmp_sdk::phoenix::spell_tool;
 use tracing::{debug, info};
 
@@ -125,38 +125,28 @@ fn resolve(engine: &Engine, effect: &str) -> Vec<ObjectPtr> {
     Vec::new()
 }
 
-/// Traduz um `OnCastSpell` do jogo. `None` se não foi o personagem local que lançou.
+/// Traduz um lançamento do jogo. `target` é o ator em que o jogo travou a mira (0 = nenhum).
 pub(super) fn local_cast(
     engine: &Engine,
     raw: &RawCast,
-    local_player: ObjectPtr,
+    target: ObjectPtr,
+    aim: Option<Rot3>,
     key_of: impl Fn(ObjectPtr) -> Option<PuppetKey>,
 ) -> Option<LocalCast> {
-    if raw.owner != local_player && raw.instigator != local_player {
-        return None;
-    }
     // SAFETY: FName copiado do SpellTool na game thread; o pool foi validado em Engine::init.
     let database = unsafe { engine.names.resolve(raw.database_name) };
     // SAFETY: a classe do SpellTool é um UClass do GObjects (lido no observador).
     let class = unsafe { engine.name_of(raw.tool_class) };
     let game_spell = cast_spell_name(database.as_deref(), class.as_deref())?;
-    let target = match (raw.target, key_of(raw.target)) {
-        (0, _) => point_or_none(raw),
-        (_, Some(PuppetKey::Player(id))) => CastTarget::Player(id),
-        (_, Some(PuppetKey::Entity(id))) => CastTarget::Entity(id),
-        // Alvo que não é nosso (objeto do cenário): vale o ponto mirado.
-        (_, None) => point_or_none(raw),
+    // Alvo que não é nosso (objeto do cenário) não existe para o servidor.
+    let target = match key_of(target).filter(|_| target != 0) {
+        Some(PuppetKey::Player(id)) => CastTarget::Player(id),
+        Some(PuppetKey::Entity(id)) => CastTarget::Entity(id),
+        None => CastTarget::None,
     };
-    Some(LocalCast { game_spell, target })
-}
-
-fn point_or_none(raw: &RawCast) -> CastTarget {
-    let l = raw.location;
-    if l.x == 0.0 && l.y == 0.0 && l.z == 0.0
-        || !(l.x.is_finite() && l.y.is_finite() && l.z.is_finite())
-    {
-        CastTarget::None
-    } else {
-        CastTarget::Point(hlmp_protocol::Vec3::new(l.x, l.y, l.z))
-    }
+    Some(LocalCast {
+        game_spell,
+        target,
+        aim,
+    })
 }

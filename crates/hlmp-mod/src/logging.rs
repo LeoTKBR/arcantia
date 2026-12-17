@@ -1,4 +1,4 @@
-//! Logs em arquivo (`%LOCALAPPDATA%\hlmp\logs\mod.log`): dentro do jogo não há console.
+//! Logs em arquivo (`%LOCALAPPDATA%\hlmp\data\logs\mod.log`): dentro do jogo não há console.
 
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;

@@ -2,7 +2,7 @@
 //!
 //! - [`VerificationReport`]: resultado do autoteste da inicialização (assinaturas, índice do
 //!   ProcessEvent na vtable, hook na game thread, testes de leitura). O mod grava em
-//!   `%LOCALAPPDATA%\hlmp\logs\verificacao.toml` quando `diagnostics = true` no `mod.toml`;
+//!   `%LOCALAPPDATA%\hlmp\data\logs\verificacao.toml` quando `diagnostics = true` no `mod.toml`;
 //!   se tudo passar, o relatório traz o texto sugerido para `verified_on`;
 //! - [`Calibration`]: estatísticas de velocidade por modo de movimento, para calibrar
 //!   `jog_speed`/`sprint_speed` (`calibration_log = true`).

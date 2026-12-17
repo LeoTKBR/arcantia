@@ -2,17 +2,20 @@
 //!
 //! Tudo aqui é `unsafe` por natureza: lemos estruturas da engine sem garantias do
 //! compilador. Regras do módulo (ver `crates/hlmp-mod/CLAUDE.md`):
-//! - valide ponteiros vindos do jogo com [`is_readable`] antes de seguir cadeias longas;
+//! - memória que o jogo pode liberar (objetos, atores) só é lida com [`read_checked`]: fora da
+//!   game thread, uma troca de mapa libera o objeto entre qualquer verificação e a leitura;
 //! - nunca crie `&T`/`&mut T` para memória do jogo: use [`read`] (cópia) e [`write`];
 //! - nunca use `bool`/`enum` Rust para ler bytes do jogo (valores inválidos = UB).
 
 use core::ffi::c_void;
 use core::ops::Range;
 
+use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
 };
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use crate::scan;
 
@@ -179,13 +182,44 @@ pub unsafe fn read<T: Copy>(addr: usize) -> Option<T> {
     Some(unsafe { core::ptr::read_unaligned(addr as *const T) })
 }
 
-/// Como [`read`], mas verifica antes se a memória é legível (mais lento: uma syscall).
+/// Como [`read`], mas nunca falha com violação de acesso: a cópia é feita pelo sistema, que
+/// devolve erro se a página sumir no meio do caminho. Custa uma syscall.
 pub fn read_checked<T: Copy>(addr: usize) -> Option<T> {
-    if !is_readable(addr, core::mem::size_of::<T>()) {
+    if addr == 0 {
         return None;
     }
-    // SAFETY: acabamos de verificar que a região está comprometida e legível.
-    unsafe { read(addr) }
+    let size = core::mem::size_of::<T>();
+    let mut value = core::mem::MaybeUninit::<T>::uninit();
+    let mut copied = 0usize;
+    // SAFETY: o destino é um buffer local de `size` bytes; a origem é validada pelo sistema.
+    let ok = unsafe {
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            addr as *const c_void,
+            value.as_mut_ptr().cast(),
+            size,
+            &mut copied,
+        )
+    };
+    // SAFETY: o sistema confirmou a cópia de todos os bytes; `T: Copy` é dado simples do jogo
+    // (as regras do módulo proíbem `bool`/`enum` aqui).
+    (ok != 0 && copied == size).then(|| unsafe { value.assume_init() })
+}
+
+/// Copia `out.len()` bytes a partir de `addr`. `false` = algum trecho não é legível.
+pub fn read_bytes(addr: usize, out: &mut [u8]) -> bool {
+    let mut copied = 0usize;
+    // SAFETY: o sistema confere a origem; o destino é a fatia inteira.
+    let ok = unsafe {
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            addr as *const _,
+            out.as_mut_ptr().cast(),
+            out.len(),
+            &mut copied,
+        )
+    };
+    ok != 0 && copied == out.len()
 }
 
 /// Escreve `value` em `addr`.

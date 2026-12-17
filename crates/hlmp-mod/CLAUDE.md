@@ -54,12 +54,12 @@ scan.rs (puro)  ← usado por ue/ para achar GObjects/GNames
 
 - Assinaturas em `ue/signatures.rs` estão **não verificadas** até alguém confirmar no binário real. Ao verificar,
   preencha `verified_on` com a versão do jogo e registre em `docs/mod-runtime.md`.
-- O usuário pode sobrescrever endereços em `%LOCALAPPDATA%\hlmp\mod.toml` (`gobjects_rva`, `gnames_rva`,
+- O usuário pode sobrescrever endereços em `%LOCALAPPDATA%\hlmp\data\mod.toml` (`gobjects_rva`, `gnames_rva`,
   `process_event_vtable_index`). Mantenha esse caminho de escape ao mudar a inicialização.
 - `Engine::init` valida que `GObjects[0]` é `/Script/CoreUObject`. Não remova validações; adicione mais.
 
 ## Validação
 
-- Logs do mod: `%LOCALAPPDATA%\hlmp\logs\mod.log` (filtro via variável `HLMP_LOG`).
+- Logs do mod: `%LOCALAPPDATA%\hlmp\data\logs\mod.log` (filtro via variável `HLMP_LOG`).
 - Código que depende do jogo **não está pronto** até ser testado no jogo real. Ao entregar, diga o que foi e o que
   não foi validado.

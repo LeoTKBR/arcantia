@@ -8,8 +8,8 @@
 pub mod ue_bridge;
 
 use hlmp_protocol::{
-    Actor, Character, CharacterLook, EntityId, EntityInfo, EntityState, PlayerId, PlayerInfo,
-    PlayerState, Target, Vec3, Weather,
+    Actor, Character, EntityId, EntityInfo, EntityState, PlayerId, PlayerInfo, PlayerState, Target,
+    Vec3, Vitals, Weather,
 };
 use tracing::info;
 
@@ -17,7 +17,8 @@ pub use crate::diagnostics::MovementThresholds;
 use crate::diagnostics::VerificationReport;
 use crate::hud::InputEvent;
 use crate::hud::draw::HudFrame;
-pub use crate::runtime::bootstrap::WorldPhase;
+pub use crate::runtime::bootstrap::{CreatedCharacter, WorldPhase};
+pub use crate::sync::loadout::Loadout;
 pub use crate::sync::spells::{CastTarget, LocalCast};
 
 /// Efeito visual de um feitiço lançado por outro jogador ou entidade.
@@ -47,11 +48,21 @@ pub trait GameBridge {
         WorldPhase::InWorld
     }
 
-    /// Pede à engine para carregar o mundo sem passar pelo menu. `new_character` abre o
-    /// criador de personagem do jogo (conta nova).
-    fn start_world(&mut self, new_character: bool) -> anyhow::Result<()> {
-        info!(new_character, "start_world (sem efeito nesta ponte)");
+    /// Pede à engine para carregar o mundo sem passar pelo menu nem pela introdução.
+    fn start_world(&mut self) -> anyhow::Result<()> {
+        info!("start_world (sem efeito nesta ponte)");
         Ok(())
+    }
+
+    /// Abre o criador de personagem do jogo (conta nova).
+    fn open_creator(&mut self) -> anyhow::Result<()> {
+        info!("open_creator (sem efeito nesta ponte)");
+        Ok(())
+    }
+
+    /// `true` uma vez, quando o jogador confirma o personagem no criador do jogo.
+    fn creator_finished(&mut self) -> bool {
+        false
     }
 
     /// Aplica o personagem vindo do servidor: visual, casa e posição salva.
@@ -60,8 +71,8 @@ pub trait GameBridge {
         Ok(())
     }
 
-    /// Lê o visual atual do personagem local (depois do criador do jogo).
-    fn capture_look(&mut self) -> Option<CharacterLook> {
+    /// Lê o corpo e o visual do personagem local (depois do criador do jogo).
+    fn capture_look(&mut self) -> Option<CreatedCharacter> {
         None
     }
 
@@ -112,6 +123,34 @@ pub trait GameBridge {
     /// Teleporta o personagem local (reaparecimento decidido pelo servidor, #21).
     fn teleport_local(&mut self, position: Vec3, yaw: f32) -> anyhow::Result<()> {
         info!(?position, yaw, "teleport_local (sem efeito nesta ponte)");
+        Ok(())
+    }
+
+    /// Vida decidida pelo servidor para um boneco. Zero = derrotado (cai no jogo); acima de zero
+    /// depois disso = reapareceu.
+    fn set_vitals(&mut self, actor: Actor, vitals: Vitals) {
+        let _ = (actor, vitals);
+    }
+
+    /// O boneco atacou ou lançou um feitiço: tocar o golpe.
+    fn on_attack(&mut self, actor: Actor) {
+        let _ = actor;
+    }
+
+    /// Vida do jogador local na barra do próprio jogo. O dano do jogo não vale: só o do servidor.
+    fn set_local_vitals(&mut self, vitals: Vitals) {
+        let _ = vitals;
+    }
+
+    /// Ponto logo acima da cabeça do boneco, para o nome.
+    fn head_position(&self, actor: Actor) -> Option<Vec3> {
+        let _ = actor;
+        None
+    }
+
+    /// Abre as travas do jogo e equipa os feitiços que o servidor liberou.
+    fn apply_loadout(&mut self, loadout: &Loadout) -> anyhow::Result<()> {
+        info!(?loadout, "apply_loadout (sem efeito nesta ponte)");
         Ok(())
     }
 
@@ -201,6 +240,15 @@ pub fn game_gender(gender: hlmp_protocol::Gender) -> Option<u8> {
     }
 }
 
+/// Inverso de [`game_gender`].
+pub fn server_gender(gender: u8) -> hlmp_protocol::Gender {
+    match gender {
+        0 => hlmp_protocol::Gender::Male,
+        1 => hlmp_protocol::Gender::Female,
+        _ => hlmp_protocol::Gender::Unknown,
+    }
+}
+
 /// Traduz o `EMovementMode` da engine + velocidade para o modo simplificado do protocolo,
 /// com os limiares padrão.
 pub fn classify_movement(
@@ -280,6 +328,10 @@ mod tests {
         assert_eq!(game_house_id(House::Unknown), None);
         assert_eq!(game_gender(Gender::Female), Some(1));
         assert_eq!(game_gender(Gender::Unknown), None);
+        for g in [Gender::Male, Gender::Female] {
+            assert_eq!(server_gender(game_gender(g).unwrap()), g);
+        }
+        assert_eq!(server_gender(7), Gender::Unknown);
     }
 
     #[test]

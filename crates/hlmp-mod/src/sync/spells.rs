@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use hlmp_protocol::{EntityId, PlayerId, SpellInfo, SpellKind, Target, Vec3};
+use hlmp_protocol::{EntityId, PlayerId, Rot3, SpellInfo, SpellKind, Target, Vec3};
 
 /// Normaliza um nome de feitiço do jogo ou do conteúdo para comparação:
 /// `BP_IncendioSpell_C`, `Default__BP_IncendioSpell_C`, `Incendio`, `SPELL_Incendio` → `incendio`.
@@ -33,6 +33,23 @@ pub fn spell_key(raw: &str) -> String {
         }
     }
     key
+}
+
+fn without_spell_suffix(effect: &str) -> &str {
+    effect
+        .strip_suffix("SpellTool")
+        .or_else(|| effect.strip_suffix("Spell"))
+        .unwrap_or(effect)
+}
+
+/// Nome curto do feitiço no jogo (`Confringo`), usado nas travas e na barra, a partir do `effect`
+/// do servidor (`ConfringoSpellTool`, `BP_ConfringoSpell_C`).
+pub fn game_spell_name(effect: &str) -> Option<&str> {
+    let name = effect.trim();
+    let name = name.strip_prefix("BP_").unwrap_or(name);
+    let name = without_spell_suffix(name.strip_suffix("_C").unwrap_or(name));
+    let valid = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric());
+    valid.then_some(name)
 }
 
 /// Candidatos de nome (formato do dump) para a classe do feitiço no jogo, a partir do
@@ -60,10 +77,7 @@ pub fn effect_class_candidates(effect: &str) -> Vec<String> {
     } else {
         // O conteúdo do servidor usa a classe nativa (`ConfringoSpellTool`); o blueprint
         // instanciado pelo jogo é `BP_ConfringoSpell_C` (ambos no dump).
-        let base = effect
-            .strip_suffix("SpellTool")
-            .or_else(|| effect.strip_suffix("Spell"))
-            .unwrap_or(effect);
+        let base = without_spell_suffix(effect);
         push(format!("BP_{base}Spell_C"));
         push(format!("BP_{base}_C"));
     }
@@ -106,7 +120,57 @@ pub enum CastTarget {
 pub struct LocalCast {
     /// Nome do feitiço no jogo (`DatabaseName` ou classe do `SpellTool`).
     pub game_spell: String,
+    /// Alvo em que o jogo travou a mira.
     pub target: CastTarget,
+    /// Para onde a câmera apontava.
+    pub aim: Option<Rot3>,
+}
+
+/// Escolhe quem está na mira quando o jogo não travou em ninguém (o jogo não mira em bonecos de
+/// jogadores): o mais perto do centro, num cone estreito, até `range` cm. Sem ninguém, devolve o
+/// ponto mirado (só efeito visual).
+pub fn aimed_target(
+    from: Vec3,
+    aim: Rot3,
+    range: f32,
+    candidates: impl Iterator<Item = (CastTarget, Vec3)>,
+) -> CastTarget {
+    /// Desvio horizontal tolerado: um ângulo ou, de perto, a largura de uma pessoa.
+    const MAX_ANGLE_DEG: f32 = 10.0;
+    const MAX_SIDE_CM: f32 = 80.0;
+    /// A câmera fica acima e atrás do personagem: na vertical a folga é maior.
+    const MAX_VERTICAL_DEG: f32 = 35.0;
+
+    let (yaw, pitch) = (aim.yaw.to_radians(), aim.pitch.to_radians());
+    let (dx, dy) = (yaw.cos(), yaw.sin());
+    candidates
+        .filter_map(|(target, at)| {
+            let (x, y, z) = (at.x - from.x, at.y - from.y, at.z - from.z);
+            let flat = x.hypot(y);
+            let ahead = x * dx + y * dy;
+            let side = (x * dy - y * dx).abs();
+            let angle = side.atan2(ahead).to_degrees();
+            let vertical = z.atan2(flat).to_degrees() - aim.pitch;
+            let inside = ahead > 0.0
+                && flat.hypot(z) <= range
+                && (angle <= MAX_ANGLE_DEG || side <= MAX_SIDE_CM)
+                && (vertical.abs() <= MAX_VERTICAL_DEG || flat <= MAX_SIDE_CM * 2.0);
+            inside.then_some((angle, target))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or_else(
+            || {
+                // Um pouco antes do limite: o servidor confere a distância.
+                let reach = range * 0.9;
+                let flat = reach * pitch.cos();
+                CastTarget::Point(Vec3::new(
+                    from.x + dx * flat,
+                    from.y + dy * flat,
+                    from.z + reach * pitch.sin(),
+                ))
+            },
+            |(_, target)| target,
+        )
 }
 
 /// Feitiços do servidor (do `Welcome`).
@@ -123,6 +187,10 @@ impl SpellBook {
             by_key.entry(spell_key(&s.effect)).or_insert(i);
         }
         Self { spells, by_key }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &SpellInfo> + '_ {
+        self.spells.iter()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -183,6 +251,36 @@ impl CastGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_game_names() {
+        for effect in ["ConfringoSpellTool", "BP_ConfringoSpell_C", "Confringo"] {
+            assert_eq!(game_spell_name(effect), Some("Confringo"));
+        }
+        assert_eq!(game_spell_name("../x"), None);
+        assert_eq!(game_spell_name(""), None);
+    }
+
+    #[test]
+    fn aims_at_who_is_in_front() {
+        let from = Vec3::ZERO;
+        let aim = Rot3::new(-10.0, 90.0, 0.0); // olhando para +Y, câmera um pouco para baixo
+        let ana = (CastTarget::Player(1), Vec3::new(60.0, 1000.0, 0.0));
+        let bia = (CastTarget::Player(2), Vec3::new(120.0, 900.0, 0.0));
+        let behind = (CastTarget::Player(3), Vec3::new(0.0, -300.0, 0.0));
+        let far = (CastTarget::Entity(4), Vec3::new(0.0, 5000.0, 0.0));
+        let pick =
+            |list: &[(CastTarget, Vec3)]| aimed_target(from, aim, 2000.0, list.iter().copied());
+        assert_eq!(pick(&[behind, bia, far, ana]), CastTarget::Player(1));
+        assert_eq!(pick(&[bia]), CastTarget::Player(2));
+        let CastTarget::Point(p) = pick(&[behind, far]) else {
+            panic!("sem ninguém na mira deveria ser um ponto");
+        };
+        assert!(
+            p.y > 1700.0 && p.z < 0.0 && p.distance(from) < 2000.0,
+            "{p:?}"
+        );
+    }
 
     fn spell(id: &str, effect: &str, kind: SpellKind) -> SpellInfo {
         SpellInfo {

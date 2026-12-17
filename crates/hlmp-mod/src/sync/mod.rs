@@ -10,9 +10,11 @@
 //! - [`clock`]: hora do dia e clima do servidor.
 
 pub mod anim;
+pub mod clips;
 pub mod clock;
 pub mod entities;
 pub mod interp;
+pub mod loadout;
 pub mod puppets;
 pub mod spells;
 

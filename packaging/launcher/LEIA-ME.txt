@@ -20,7 +20,7 @@ Tudo sobre a sua conta e o seu personagem fica no servidor. A senha nunca é
 gravada neste PC.
 
 PROBLEMAS
-  Registro do mod:  %LOCALAPPDATA%\hlmp\logs\mod.log
+  Registro do mod:  %LOCALAPPDATA%\hlmp\data\logs\mod.log
   Configuração:     %APPDATA%\hlmp\config\launcher.toml
   Antivírus: o launcher injeta hlmp_mod.dll no jogo; alguns antivírus
   alertam sobre isso. Adicione uma exceção para esta pasta se necessário.

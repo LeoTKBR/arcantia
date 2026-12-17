@@ -2,8 +2,8 @@
 //! (`NetClient` + `sync_loop`) com pontes falsas.
 //!
 //! Cobre o fluxo de conta nova: o servidor manda o personagem sem visual → o mod "abre o
-//! criador" → captura o visual → envia → o servidor grava (fonte de verdade) → o mod aplica o
-//! personagem do servidor e só então passa a sincronizar posição.
+//! criador" na tela de título → captura corpo e visual → envia → o servidor grava (fonte de
+//! verdade) → o mod entra no mundo, aplica o personagem do servidor e só então sincroniza.
 
 #![allow(clippy::unwrap_used)] // testes podem usar unwrap
 
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hlmp_mod::game::{GameBridge, WorldPhase};
+use hlmp_mod::game::{CreatedCharacter, GameBridge, WorldPhase};
 use hlmp_mod::handoff::config::ModConfig;
 use hlmp_mod::handoff::status::NullReporter;
 use hlmp_mod::runtime::net::NetClient;
@@ -19,7 +19,8 @@ use hlmp_mod::runtime::sync_loop;
 use hlmp_protocol::accounts::AccountResponse;
 use hlmp_protocol::handoff::LaunchTicket;
 use hlmp_protocol::{
-    AvatarPreset, AvatarSlot, Character, CharacterLook, PlayerId, PlayerInfo, PlayerState, Vec3,
+    AvatarPreset, AvatarSlot, Character, CharacterLook, Gender, PlayerId, PlayerInfo, PlayerState,
+    Vec3,
 };
 use hlmp_server::ServerConfig;
 use hlmp_server::testkit::{PASSWORD, TestServer};
@@ -38,14 +39,17 @@ fn look(hair: &str) -> CharacterLook {
     }
 }
 
-/// Ponte falsa: começa no menu, "carrega o mundo" quando pedido, anda em linha reta e
-/// registra o que recebe do servidor.
+/// Ponte falsa: começa no título, abre o criador ou "carrega o mundo" quando pedido, anda em
+/// linha reta e registra o que recebe do servidor.
 #[derive(Default)]
 struct FakeBridge {
     x: f32,
     in_world: bool,
+    /// O criador foi aberto e o jogador ainda não confirmou.
+    creating: bool,
     hair: &'static str,
-    started_new: Arc<Mutex<Option<bool>>>,
+    /// Pedidos feitos ao jogo, em ordem.
+    requests: Arc<Mutex<Vec<&'static str>>>,
     applied: Arc<Mutex<Vec<Character>>>,
     joined: Arc<Mutex<Vec<String>>>,
     remote: Arc<Mutex<Option<(PlayerId, PlayerState)>>>,
@@ -55,21 +59,34 @@ impl GameBridge for FakeBridge {
     fn world_phase(&mut self) -> WorldPhase {
         if self.in_world {
             WorldPhase::InWorld
+        } else if self.creating {
+            WorldPhase::Creator
         } else {
-            WorldPhase::FrontEnd
+            WorldPhase::Title
         }
     }
-    fn start_world(&mut self, new_character: bool) -> anyhow::Result<()> {
-        *self.started_new.lock().unwrap() = Some(new_character);
+    fn start_world(&mut self) -> anyhow::Result<()> {
+        self.requests.lock().unwrap().push("mundo");
         self.in_world = true;
         Ok(())
+    }
+    fn open_creator(&mut self) -> anyhow::Result<()> {
+        self.requests.lock().unwrap().push("criador");
+        self.creating = true;
+        Ok(())
+    }
+    fn creator_finished(&mut self) -> bool {
+        std::mem::take(&mut self.creating)
     }
     fn apply_character(&mut self, character: &Character) -> anyhow::Result<()> {
         self.applied.lock().unwrap().push(character.clone());
         Ok(())
     }
-    fn capture_look(&mut self) -> Option<CharacterLook> {
-        Some(look(self.hair))
+    fn capture_look(&mut self) -> Option<CreatedCharacter> {
+        Some(CreatedCharacter {
+            gender: Gender::Male,
+            look: look(self.hair),
+        })
     }
     fn local_state(&mut self) -> Option<PlayerState> {
         if !self.in_world {
@@ -142,13 +159,13 @@ async fn new_accounts_create_character_and_see_each_other() {
         })
     };
 
-    let alice_started = Arc::new(Mutex::new(None));
+    let alice_requests = Arc::new(Mutex::new(Vec::new()));
     let alice_applied = Arc::new(Mutex::new(Vec::new()));
     let alice = spawn_mod(
         ticket(&server, "Alice", &alice_grant.session_token),
         FakeBridge {
             hair: "Hair_Long_02",
-            started_new: alice_started.clone(),
+            requests: alice_requests.clone(),
             applied: alice_applied.clone(),
             ..Default::default()
         },
@@ -174,15 +191,20 @@ async fn new_accounts_create_character_and_see_each_other() {
     bob.join().unwrap();
 
     assert_eq!(
-        *alice_started.lock().unwrap(),
-        Some(true),
-        "conta nova deve abrir o criador de personagem"
+        *alice_requests.lock().unwrap(),
+        ["criador", "mundo"],
+        "conta nova: criador do jogo e depois o mundo"
     );
     let applied = alice_applied.lock().unwrap().clone();
     let applied = applied
         .last()
         .expect("Alice não recebeu o personagem aplicado");
     assert_eq!(applied.look, Some(look("Hair_Long_02")));
+    assert_eq!(
+        applied.appearance.gender,
+        Gender::Male,
+        "vale o corpo escolhido no jogo"
+    );
     assert!(bob_joined.lock().unwrap().iter().any(|n| n == "Alice"));
     let (_, state) = remote.expect("Bob não recebeu o estado de Alice");
     assert!(
@@ -194,7 +216,9 @@ async fn new_accounts_create_character_and_see_each_other() {
     // O servidor é a fonte de verdade: um novo login devolve o visual gravado.
     match server.login("Alice", PASSWORD).await {
         AccountResponse::LoggedIn(grant) => {
-            assert_eq!(grant.character.unwrap().look, Some(look("Hair_Long_02")));
+            let character = grant.character.unwrap();
+            assert_eq!(character.look, Some(look("Hair_Long_02")));
+            assert_eq!(character.appearance.gender, Gender::Male);
         }
         other => panic!("login falhou: {other:?}"),
     }
@@ -207,15 +231,20 @@ async fn existing_character_enters_world_without_creator() {
     let grant = server.create_player("Carol").await.unwrap();
     server
         .store
-        .save_look(account_id(&server, "carol").await, &look("Hair_Bun_01"), 0)
+        .save_look(
+            account_id(&server, "carol").await,
+            Gender::Female,
+            &look("Hair_Bun_01"),
+            0,
+        )
         .await
         .unwrap();
 
     let stop = Arc::new(AtomicBool::new(false));
-    let started = Arc::new(Mutex::new(None));
+    let requests = Arc::new(Mutex::new(Vec::new()));
     let applied = Arc::new(Mutex::new(Vec::new()));
     let bridge = FakeBridge {
-        started_new: started.clone(),
+        requests: requests.clone(),
         applied: applied.clone(),
         ..Default::default()
     };
@@ -242,8 +271,8 @@ async fn existing_character_enters_world_without_creator() {
     server.shutdown().await;
 
     assert_eq!(
-        *started.lock().unwrap(),
-        Some(false),
+        *requests.lock().unwrap(),
+        ["mundo"],
         "sem criador de personagem"
     );
     let character = character.expect("personagem do servidor não foi aplicado");

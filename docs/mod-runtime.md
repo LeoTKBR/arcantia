@@ -24,20 +24,24 @@ Layouts (UE 4.27, conferidos com os tamanhos do dump) ficam em `crates/hlmp-sdk/
 
 ## Estado das assinaturas
 
-| Assinatura | Padrão | Verificada em |
-|---|---|---|
-| GObjects | `48 8B 05 ?? ?? ?? ?? 48 8B 0C C8 48 8D 04 D1` | **não verificada** |
-| FNamePool | `48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? C6 05 ?? ?? ?? ?? 01 0F 10` | **não verificada** |
-| ProcessEvent | `vtable[0x44]` | **não verificado** |
+Cada estrutura tem uma lista de padrões em `ue/signatures.rs`, do mais confiável para o menos. Todos foram
+conferidos no executável `pe-6914bcfe-1bcc2000` (conteúdo 1613387, UE 4.27.2):
 
-Ao verificar no jogo real, atualize esta tabela, `ue/signatures.rs` (`verified_on`) e o roadmap.
-O jeito recomendado de verificar é o **autoteste** (próxima seção).
+| Estrutura | Padrões | Como é conferida em tempo de execução |
+|---|---|---|
+| GObjects | 4 | todas as ocorrências precisam apontar para o mesmo alvo; `GObjects[0]` = `/Script/CoreUObject` |
+| FNamePool | 3 | idem, e o pool precisa resolver nomes conhecidos |
+| ProcessEvent | prólogo da função; índice `0x44` na vtable | a vtable de vários objetos aponta para ela |
+| GGameThreadId | 1 | o valor precisa ser o id do thread que chama o ProcessEvent |
+
+Se um patch do jogo mudar os padrões, o `mod.log` mostra "engine ainda não disponível" e os endereços podem
+ser informados em `mod.toml` enquanto as assinaturas não são refeitas.
 
 ## Autoteste e registro de `verified_on`
 
 Ligue `diagnostics = true` no `mod.toml`. O mod roda o autoteste duas vezes: logo depois de localizar a
 engine e de novo na primeira vez que o personagem entra no mundo. O resultado vai para o log e para
-`%LOCALAPPDATA%\hlmp\logs\verificacao.toml` (`diagnostics::VerificationReport`):
+`%LOCALAPPDATA%\hlmp\data\logs\verificacao.toml` (`diagnostics::VerificationReport`):
 
 | Campo | O que confere |
 |---|---|
@@ -52,7 +56,7 @@ engine e de novo na primeira vez que o personagem entra no mundo. O resultado va
 | `problems` / `suggested_verified_on` | lista de falhas; se vazia, o texto a gravar em `verified_on` |
 
 Quando `problems` vier vazio: copie `suggested_verified_on` para o `verified_on` das assinaturas em
-`ue/signatures.rs`, atualize a tabela acima e anexe o `verificacao.toml` ao PR.
+`ue/signatures.rs`, e atualize a tabela acima.
 
 ## Calibração dos limiares de movimento
 
@@ -67,7 +71,7 @@ para cair entre as médias observadas.
 
 Opção prática: rode o [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) uma vez no jogo. O `UE4SS.log` mostra os
 endereços de `GUObjectArray` e do FNamePool encontrados por ele. Converta para RVA (endereço − base do módulo,
-também no log) e informe em `%LOCALAPPDATA%\hlmp\mod.toml`:
+também no log) e informe em `%LOCALAPPDATA%\hlmp\data\mod.toml`:
 
 ```toml
 gobjects_rva = 0x0      # RVA do início de GUObjectArray (o mod soma 0x10 para chegar em ObjObjects)
@@ -112,7 +116,11 @@ reentrância e `catch_unwind`, e só copia valores. Usados por:
 | Observador | Função do jogo | Para quê |
 |---|---|---|
 | `ue::overlay` (pós) | `Engine.HUD.ReceiveDrawHUD(SizeX, SizeY)` | desenhar o HUD do HLMP no canvas do jogo |
-| `ue::events` (pré) | `Phoenix.SpellTool.OnCastSpell(Target, Location, MuzzleLocation)` | detectar feitiço lançado |
+| `ue::events` (pré) | `Phoenix.WandTool.OnActiveSpellToolChanged` | detectar feitiço lançado (`SpellTool.OnCastSpell` existe no dump, mas o jogo nunca o chama) |
+| `ue_bridge::entry` | `RootLevel_C.AvatarFinalized` | o jogador confirmou o personagem no criador |
+
+`hooks::mute(função, tempo)` descarta por um tempo as chamadas de um evento de interface. Serve para os avisos
+"NEW SPELL UNLOCKED" que o jogo enfileira quando o mod abre as travas na entrada.
 
 Buscas no GObjects nunca acontecem dentro da game thread: `UeBridge::new` pré-carrega classes, CDOs e quadros
 de todas as funções usadas (`REQUIRED_FUNCTIONS`), e classes de bonecos/feitiços são resolvidas no thread do
@@ -126,36 +134,40 @@ parâmetro no offset da sua `FProperty`, também achada por nome em tempo de exe
 do dump). Tipos auxiliares: `UeString` (`FString`), `NameArray` (`TArray<FName>`), `make_name`,
 `default_object` (CDO) e `first_instance`.
 
-## Bootstrap: do menu direto para o mundo do servidor
+## Entrada: do launcher direto para o mundo do servidor
 
-Máquina de estados pura em `runtime/bootstrap.rs` (testada sem o jogo). Usa só `GameBridge`:
+Máquina de estados pura em `runtime/bootstrap.rs`; chamadas em `game/ue_bridge/entry.rs`. Sem vídeos, sem
+introdução, sem menu:
 
-| Etapa | O que o mod faz | Função do jogo (`game/ue_bridge/calls.rs`) |
-|---|---|---|
-| Esperar o `Welcome` | nada no jogo antes de o servidor aceitar | — |
-| Menu inicial detectado | pula a tela inicial | `PhoenixGameInstance.HasLoadSaveData`, depois `NewGame(bInIsIntro)` ou `ContinueGame` |
-| Conta nova (sem visual) | deixa o jogador no criador de personagem do jogo; ao terminar, captura o visual e envia `SubmitLook` | `AvatarPresetsManager.LoadAvatarPresetDefinitionsFromSaveGameDB` + `GetAvatarPresetNames` |
-| Conta com visual | aplica o visual e a posição que vieram do servidor | `AvatarPresetsManager.LoadLookFromArrays` + `Actor.K2_SetActorLocationAndRotation` |
-| No mundo | começa a sincronização | — |
+| Etapa | O que o mod faz |
+|---|---|
+| O mapa de abertura (`RootLevel`) existe e o servidor aceitou (`Welcome`) | já dá para viajar: não espera logos nem título |
+| Conta com visual | `SaveManager.AddBlockRequest` → `PhoenixGameInstance.NewGame(false)` → `SetPlayingFromFrontend` → `PhoenixOpenLevel(RootLevel_C, "Overland")` |
+| Conta nova | espera a tela de título, abre o criador (`RootLevel_C.TransitionToAvatarCreator`); ao confirmar, captura o visual, envia `SubmitLook` e viaja como acima. A introdução não roda |
+| No mundo | aplica nome, casa, visual e posição do servidor, tira o modo de cutscene, libera travas e feitiços |
 
-O menu inicial é reconhecido pela classe `UI_BP_FrontEnd_Menu_C`. Toda chamada roda na game thread
-(`on_game_thread`, com tempo limite de 5 s).
+Cuidados que custaram a descobrir:
 
-> **Estado:** compila, mas **não foi validado no jogo**. Limitações conhecidas: o mundo é carregado a
-> partir do save local do jogador (`ContinueGame`) ou de um jogo novo (`NewGame`), então o progresso da
-> história continua sendo o do save local. O servidor controla visual, posição, XP e regras.
+- O `NewGame` devolve `true` sem ter viajado; quem viaja é o `PhoenixOpenLevel`.
+- Um `Biped_Player` já existe no `RootLevel`, antes do título. Ter personagem local **não** quer dizer estar no
+  mundo: a fase é decidida pelo mapa (`WorldPhase`).
+- Abrir o criador antes de a tela de título ficar pronta trava o jogo.
+- Se o jogo nunca foi aberto neste computador (`PersistentData.HasEverLaunchedGame`), o mod espera o fluxo
+  inicial do jogo terminar (idioma, termos). Nada é aceito no lugar do jogador.
+- `NewGame` registra um personagem na lista local do jogo: o mod retira o que ele criou ao entrar.
 
-**Casa.** Com `apply_house = true`, `LoadLookFromArrays` recebe `HouseIDOverride` = FName devolvido por
-`Phoenix.SocialEnumsBlueprintLibrary.GetHouseIDNameFromID(HouseIds)` (enum `Phoenix.HouseIds`: Grifinória 0,
-Lufa-Lufa 1, Corvinal 2, Sonserina 3; os FNames `Gryffindor`/`Hufflepuff`/`Ravenclaw`/`Slytherin` existem no
-`NamesDump`). Se a função falhar, o visual é aplicado sem forçar a casa.
+**Provado no jogo (2026-12):** conta nova vai do launcher ao criador e, confirmado, ao mundo; conta existente
+cai direto no mundo em cerca de 1 min, sem menu. Funciona sem nenhum save no computador.
+
+**Casa.** Com `apply_house = true`, `Phoenix.UIManager.SetPlayerHouseEnum` recebe a casa do servidor (enum
+`Phoenix.HouseIds`: Grifinória 0, Lufa-Lufa 1, Corvinal 2, Sonserina 3). O nome vai por
+`UIManager.SetPlayerFirstAndLastName`; sem ele, as legendas mostram "FirstName LastName".
 
 **Save local.** Com `block_local_saves = true`, a cada 30 s (fora do carregamento) o mod chama
 `Phoenix.SaveManager.IsSaveGameBlocked()` e, se o save não estiver bloqueado, `AddBlockRequest(BLOCK_SAVE_UNKNOWN)`
-(funções estáticas no CDO). Assim nada do que acontece na sessão multiplayer é gravado no save do jogador; o
-save só serve de "palco" para carregar o mundo. O bloqueio é refeito a cada troca de mapa e **não** é removido
-ao desconectar (o estado do mundo nessa hora não é confiável para gravar). Carregar um mundo sem save algum
-(`PhoenixGameInstance.LoadGame`) existe no dump, mas exige um save válido: fica para depois da validação.
+(funções estáticas no CDO). Assim nada do que acontece na sessão multiplayer é gravado no save do jogador, e o
+mundo nem usa um save para abrir (é sempre um jogo novo, sem introdução). O bloqueio é refeito a cada troca de
+mapa e **não** é removido ao desconectar (o estado do mundo nessa hora não é confiável para gravar).
 
 ## Reconexão (#28)
 
@@ -175,28 +187,40 @@ fica em `game/ue_bridge/puppets.rs` e manda **um lote por tick** para a game thr
 criar → efeitos → mover), com orçamento de 1 ms (movimentos excedentes ficam para o próximo tick) e sem
 acumular lotes enquanto a game thread está parada.
 
-| Etapa | Função/campo do jogo (conferidos no dump) |
+| Etapa | Função/campo do jogo |
 |---|---|
-| Criar | `GameplayStatics.BeginDeferredActorSpawnFromClass(..., AlwaysSpawn)` → se for `Pawn`: `AutoPossessAI = Disabled` (0x259) e `AIControllerClass = nullptr` (0x260) → `FinishSpawningActor` → `Actor.SetActorEnableCollision(puppet_collision)` |
-| Classe | jogadores: `puppet_class` (padrão `BlueprintGeneratedClass BP_Student.BP_Student_C`); entidades: `EntityInfo.archetype` (nome curto, ex. `BP_Enemy_Character_C`, resolvido por `Engine::find_class_named`) e `scale` |
-| Visual | `AvatarPresetsManager.LoadLookFromArrays` com o `PlayerInfo.look` e a casa do servidor; reaplicado quando o `PlayerUpdated` muda o visual |
-| Mover | `Actor.K2_SetActorLocationAndRotation` (sem varredura) com o estado interpolado |
-| Animação | escreve `MovementComponent.Velocity` (0xdc) e `CharacterMovementComponent.MovementMode` (0x181) do boneco: o Animation Blueprint escolhe parado/andar/correr/cair/nadar/voar. Entidades estimam a velocidade pelas posições (`VelocityEstimator`) |
-| Destruir | `Actor.K2_DestroyActor` ao sair, ao desconectar (`clear_remotes`) e quando a entidade some |
-| Troca de mapa | `runtime::world::WorldTracker` detecta o personagem sumindo por 3 ticks → `on_world_unloaded`: os ponteiros são esquecidos sem destruir (o mapa já os levou) e os bonecos são recriados no mapa novo |
-| Nome sobre a cabeça | `HUD.Project` da posição + 110 cm, até `nameplate_distance` cm; inimigos em vermelho |
+| Classe | jogadores: `puppet_class` (padrão `BP_Student_C`); entidades: `EntityInfo.archetype` (`Classe` ou `Classe:Personagem`). Classe que o jogo ainda não carregou é achada pelo caminho no pool de nomes e carregada com `KismetSystemLibrary.LoadClassAsset_Blocking` |
+| Criar | `GameplayStatics.BeginDeferredActorSpawnFromClass(..., AlwaysSpawn)`, sem IA (`AutoPossessAI`, `AIControllerClass`) → `FinishSpawningActor` → `SetActorEnableCollision(puppet_collision)` |
+| Visibilidade | NPC criado assim nasce escondido: `ManagedStateComponent.BP_StartSettingHiddenPrioritized` com prioridade 15 o mostra |
+| Visual | `AvatarPresetsManager` com o `PlayerInfo.look`, sempre com `bShowDefaultAvatarGear = true`; NPC com personagem: `CustomizableCharacterComponent.SetCharacterId` + `ReloadCharacter` |
+| Mover | `Actor.K2_SetActorLocationAndRotation` com o estado interpolado; criaturas são apoiadas no chão (`LineTraceSingle`). Pose igual à anterior não é reenviada |
+| Animação | `SkeletalMeshComponent.PlayAnimation` + `SetPlayRate`. O Animation Blueprint não serve: sem a IA do jogo ele fica parado. Pessoas usam 7 animações achadas por nome; criaturas, ver abaixo |
+| Vida | `ObjectStateInfo.SetHealth` acompanha o servidor (mínimo 1); o dano do próprio jogo fica desligado no boneco |
+| Derrota | `NPC_Character.Kill`: criaturas têm a morte delas e o jogo retira o corpo; pessoas caem pela física (`Ragdoll`) e o mod retira o corpo em 8 s. Reaparecer cria outro boneco |
+| Destruir | `Actor.K2_DestroyActor` ao sair, ao desconectar e quando a entidade some |
+| Troca de mapa | `runtime::world::WorldTracker` → `on_world_unloaded`: os ponteiros são esquecidos e os bonecos recriados |
+| Nome sobre a cabeça | `HUD.Project` acima da cabeça, até `nameplate_distance` cm; inimigos em vermelho |
+
+**Animação das criaturas (`sync/clips.rs`).** O jogo carrega as animações da espécie junto com a classe. Cerca de
+2 s depois de criar o boneco, o mod lista os `AnimSequence` do mesmo esqueleto e escolhe pelo nome parado, andar,
+correr e atacar (`SPD_BM_Idle_anm`, `Trl_BM_Walk_Loop_Fwd_anm`...). Vale para qualquer criatura que o dono usar,
+sem tabela por espécie. O ataque toca quando chega `SpellCast` ou `Damaged` daquela entidade.
 
 Todo ator é conferido com `Engine::is_live` (índice do GObjects + flags `PendingKill`/`Unreachable`) na game
 thread antes de qualquer chamada; ator morto pelo jogo vira "recriar".
 
 ## Feitiços (#19)
 
-- **Local → servidor.** O observador pré-`SpellTool.OnCastSpell` copia `DatabaseName` (0x450), a classe,
-  `Owner`/`Instigator` do `SpellTool` e os parâmetros `Target`/`Location`. Só valem lançamentos cujo
-  `Owner` ou `Instigator` é o personagem local. O nome (ou a classe `BP_<X>Spell_C`) é normalizado
-  (`sync::spells::spell_key`) e casado com `Welcome.spells[].effect`; o alvo vira boneco de jogador, boneco de
-  entidade ou ponto mirado. Feitiço de dano sem alvo não é enviado; cura sem alvo vira `Target::Caster`.
-  `CastGate` evita repetir o mesmo feitiço antes do cooldown. O servidor valida tudo.
+- **O que o jogador pode usar.** Um jogo novo tem tudo trancado. Na entrada e a cada nível, `sync::loadout` monta o
+  pacote: travas de `Welcome.game_unlocks` (`[gameplay] game_unlocks` do servidor), feitiços do nível e a barra de
+  4 espaços. Ordem que funciona: `LockManagerInterface.Unlock` → `WandTool.LoadAllSlottedSpells`/
+  `LoadAllAccessibleSpells` → `QuickActionManager.SlotSpellFromCode`. Feitiços com botão próprio (Stupefy,
+  Protego, ataque básico) não vão para a barra, nem Episkey, que o jogo não deixa lançar.
+- **Local → servidor.** O observador de `WandTool.OnActiveSpellToolChanged` copia a ferramenta ativa; na game
+  thread, `SpellTool.GetActiveTarget` dá o alvo e, sem ele, vale a mira (`sync::spells::aimed_target`). O nome é
+  normalizado (`spell_key`) e casado com `Welcome.spells[].effect`. Feitiço de dano sem alvo não é enviado; cura
+  sem alvo vira `Target::Caster`. Os 2 s seguintes à carga dos feitiços são ignorados: carregar dispara o mesmo
+  evento. `CastGate` evita repetir antes da recarga. O servidor valida tudo.
 - **Remoto → visual.** `ServerMessage::SpellCast` de outro jogador/entidade dispara só o efeito: os
   `UMultiFX2_Base*` de `MuzzleFX2` (0x370) e `ProjectileFiredFX2` (0x390) do CDO da classe do feitiço
   (`BP_<X>Spell_C`, conferida como `SpellTool`) via `MultiFX2.MultiFX2Manager.SpawnFX` no boneco de quem lançou,
@@ -246,37 +270,50 @@ recebidos, compras e recusas, avisos do servidor e mudança de clima.
 nova, visual, posição) e `tests/gameplay_e2e.rs` (criatura replicada para o mod; feitiço "lançado" por um mod
 chega ao servidor e vira efeito visual no outro). A parte `ue/` + `game/ue_bridge/` só se valida no jogo.
 
-## Roteiro de validação no jogo
+## O que já foi provado no jogo
 
-Ordem sugerida (cada passo depende do anterior). Registre o resultado em `docs/roadmap.md` e, para os
-endereços, em `ue/signatures.rs`.
+Conferido no jogo real em dezembro de 2026 (conteúdo 1613387), com o servidor de console e `hlmp-bot`:
 
-1. **Endereços:** `diagnostics = true`; abrir o jogo pelo launcher; conferir `verificacao.toml` sem
-   `problems` (assinaturas com 1 ocorrência, vtable concordando, detour chamado, game thread < 100 ms).
-2. **Personagem local:** no mundo, o segundo relatório deve trazer `K2_GetActorLocation` ok; `calibration_log =
-   true` e ajustar `idle/jog/sprint_speed`.
-3. **Bootstrap:** conta nova (criador do jogo → `SubmitLook`) e conta existente (visual, casa e posição
-   aplicados). Conferir no log `IsSaveGameBlocked` verdadeiro e que o save do jogo não muda ao sair.
-4. **HUD:** HUD aparece; `Enter` abre o chat e o personagem não anda enquanto digita; avisos.
-5. **Bonecos:** com `hlmp-bot` (`--count 3`): bonecos aparecem, andam com animação, têm nome, somem
-   ao sair do bot e são recriados após viagem rápida/troca de mapa. Testar `puppet_class` alternativa se o
-   estudante não aparecer.
-6. **Feitiços (#19):** lançar Incendio/Confringo num bot e num inimigo do servidor; conferir
-   `CastSpell` no log do servidor e o efeito visual no outro cliente.
-7. **Entidades (#26):** criaturas/NPCs do `content/` aparecem com a classe certa; `F4` abre diálogo e
-   loja; compra chega ao inventário (`F3`).
-8. **Morte e reaparecimento (#21):** ser derrotado, `F6`, teleporte para o ponto do servidor.
-9. **Hora e clima (#27):** hora do jogo segue a do servidor; trocar clima no painel.
-10. **Reconexão (#28):** derrubar a rede/servidor por 10 s; o mod reconecta e os bonecos voltam.
+| Recurso | Estado |
+|---|---|
+| Entrada sem menu, conta nova (criador) e conta existente | provado |
+| Visual, casa, nome e posição do servidor | provado |
+| HUD, avisos, chat nos dois sentidos, teclado | provado |
+| Bonecos de jogadores: visual, corrida, nome, derrota, volta | provado |
+| Criaturas e NPCs: modelo, chão, animação, perseguição e ataque | provado com troll, aranha e pessoas |
+| Feitiço da barra → servidor → dano, recusa exibida, vida nas barras do jogo | provado |
+| Derrota do jogador local e `F6` | provado |
+| Hora e clima do servidor | provado |
+| Servidor fora do ar: aviso, novas tentativas, recusa de sessão vencida | provado |
+| Criatura derrotada pelo servidor (morte do jogo), XP, renascimento | provado |
+| Subida de nível: feitiços novos liberados e postos na barra, com o aviso do jogo | provado |
+| PvP pela mira contra um bot | provado |
+| Loja (`F4`): compra e recusa por falta de ouro; inventário (`F3`) | provado |
+| Sair para o menu principal no meio da sessão: o mod volta sozinho ao mundo (cerca de 40 s) | provado |
+| Criaturas atrás do mesmo jogador se espalham em volta dele | provado |
+
+Ainda **não** conferido: ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem
+rápida pelo mapa, montaria, carregar um save do jogo pelo menu durante a sessão, outros modelos de criatura e
+outras versões do jogo.
+
+### Como testar
+
+1. Servidor à parte, com porta própria e `[database] mode = "memory"`, sem tocar no banco de ninguém.
+2. `cargo build --release -p hlmp-mod --features dev-console`: a DLL ganha um console por arquivo em
+   `%LOCALAPPDATA%\hlmp\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
+   `names`. É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
+3. Entrada sem cliques: `hlmp-launcher --play --server <endereço> --user <conta> --password-stdin`.
+4. Bots perto do personagem: `hlmp-bot --center=x,y,z --radius 300`.
+5. Guarde uma cópia de `%LOCALAPPDATA%\Phoenix\Saved` antes e devolva depois.
 
 ## Logs e configuração
 
 | Arquivo | Conteúdo |
 |---|---|
-| `%LOCALAPPDATA%\hlmp\session.json` | ticket do launcher (apagado pelo mod ao ler) |
-| `%LOCALAPPDATA%\hlmp\mod.toml` | overrides opcionais (`ModConfig`) |
-| `%LOCALAPPDATA%\hlmp\logs\mod.log` | log do mod; nível via variável de ambiente `HLMP_LOG` |
-| `%LOCALAPPDATA%\hlmp\logs\verificacao.toml` | relatório do autoteste (`diagnostics = true`) |
+| `%LOCALAPPDATA%\hlmp\data\session.json` | ticket do launcher (apagado pelo mod ao ler) |
+| `%LOCALAPPDATA%\hlmp\data\mod.toml` | overrides opcionais (`ModConfig`) |
+| `%LOCALAPPDATA%\hlmp\data\logs\mod.log` | log do mod; nível via variável de ambiente `HLMP_LOG` |
+| `%LOCALAPPDATA%\hlmp\data\logs\verificacao.toml` | relatório do autoteste (`diagnostics = true`) |
 
 Opções do `mod.toml` (todas opcionais; valores inválidos impedem o mod de iniciar, com o erro no log):
 

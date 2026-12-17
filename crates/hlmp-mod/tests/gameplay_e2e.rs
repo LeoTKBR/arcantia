@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hlmp_mod::game::{CastTarget, GameBridge, LocalCast, SpellVisual, WorldPhase};
+use hlmp_mod::game::{CastTarget, GameBridge, Loadout, LocalCast, SpellVisual, WorldPhase};
 use hlmp_mod::handoff::config::ModConfig;
 use hlmp_mod::handoff::status::NullReporter;
 use hlmp_mod::runtime::net::NetClient;
@@ -16,7 +16,7 @@ use hlmp_mod::runtime::sync_loop;
 use hlmp_protocol::handoff::LaunchTicket;
 use hlmp_protocol::{
     Actor, AvatarPreset, AvatarSlot, CharacterLook, EntityId, EntityInfo, EntityState, PlayerId,
-    PlayerInfo, PlayerState, Target, Vec3,
+    PlayerInfo, PlayerState, Rot3, Target, Vec3, Vitals,
 };
 use hlmp_server::ServerConfig;
 use hlmp_server::content::ContentPack;
@@ -62,6 +62,8 @@ struct Seen {
     entity_updates: usize,
     visuals: Vec<SpellVisual>,
     remotes: Vec<PlayerId>,
+    loadouts: Vec<Loadout>,
+    vitals: Vec<(Actor, Vitals)>,
 }
 
 /// Ponte falsa: já no mundo, parada perto da criatura. Se `caster`, "lança" Confringo na
@@ -102,12 +104,21 @@ impl GameBridge for FakeBridge {
         let seen = self.seen.lock().unwrap();
         // Só depois de ver o outro jogador: assim ele já está na área de interesse.
         match (seen.entities.first(), seen.remotes.is_empty()) {
-            (Some(e), false) => vec![LocalCast {
+            (Some(_), false) => vec![LocalCast {
                 game_spell: "BP_ConfringoSpell_C".into(),
-                target: CastTarget::Entity(e.entity),
+                // O jogo não travou em ninguém: vale quem está na mira (a criatura, em +X).
+                target: CastTarget::None,
+                aim: Some(Rot3::default()),
             }],
             _ => Vec::new(),
         }
+    }
+    fn apply_loadout(&mut self, loadout: &Loadout) -> anyhow::Result<()> {
+        self.seen.lock().unwrap().loadouts.push(loadout.clone());
+        Ok(())
+    }
+    fn set_vitals(&mut self, actor: Actor, vitals: Vitals) {
+        self.seen.lock().unwrap().vitals.push((actor, vitals));
     }
     fn play_spell_effect(&mut self, visual: &SpellVisual) {
         self.seen.lock().unwrap().visuals.push(visual.clone());
@@ -149,7 +160,11 @@ async fn player_with_look(server: &TestServer, name: &str) -> String {
         .unwrap()
         .unwrap()
         .id;
-    server.store.save_look(account, &look(), 0).await.unwrap();
+    server
+        .store
+        .save_look(account, hlmp_protocol::Gender::Female, &look(), 0)
+        .await
+        .unwrap();
     grant.session_token
 }
 
@@ -203,6 +218,12 @@ async fn entities_and_spells_reach_the_mods() {
     })
     .await;
     let visual = wait_for(|| !enzo_seen.lock().unwrap().visuals.is_empty()).await;
+    // O dano chega a quem lançou quase junto com o efeito no outro mod: espera os dois.
+    wait_for(|| {
+        let s = dora_seen.lock().unwrap();
+        s.vitals.iter().any(|(_, v)| v.health < v.max_health)
+    })
+    .await;
 
     stop.store(true, Ordering::Relaxed);
     dora_thread.join().unwrap();
@@ -213,6 +234,19 @@ async fn entities_and_spells_reach_the_mods() {
     let dora_seen = dora_seen.lock().unwrap();
     let wolf = &dora_seen.entities[0];
     assert_eq!(wolf.archetype, "BP_Wolf_C");
+
+    assert_eq!(dora_seen.loadouts.len(), 1, "aplicado uma vez por entrada");
+    let loadout = &dora_seen.loadouts[0];
+    assert!(loadout.unlocks.contains(&"Menu_SpellSelection".to_owned()));
+    assert!(loadout.unlocks.contains(&"Spell_Confringo".to_owned()));
+    assert_eq!(loadout.slots[0].spell, "Confringo");
+    assert!(
+        dora_seen
+            .vitals
+            .iter()
+            .any(|(a, v)| *a == Actor::Entity(wolf.entity) && v.health < v.max_health),
+        "a vida da criatura não chegou à ponte"
+    );
 
     assert!(visual, "o efeito do feitiço não chegou ao outro mod");
     let enzo_seen = enzo_seen.lock().unwrap();

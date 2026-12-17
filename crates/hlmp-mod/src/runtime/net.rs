@@ -16,8 +16,8 @@ use std::time::Duration;
 use hlmp_net::{CertVerification, ClientSession, NetError};
 use hlmp_protocol::handoff::LaunchTicket;
 use hlmp_protocol::{
-    CharacterLook, ClientMessage, EntityId, EntitySnapshot, Hello, PROTOCOL_VERSION, PlayerState,
-    ServerDatagram, ServerMessage, Snapshot, Target, Welcome, validate,
+    CharacterLook, ClientMessage, EntityId, EntitySnapshot, Gender, Hello, PROTOCOL_VERSION,
+    PlayerState, ServerDatagram, ServerMessage, Snapshot, Target, Welcome, validate,
 };
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -121,9 +121,9 @@ impl NetClient {
         }
     }
 
-    /// Envia o visual criado no jogo para o servidor gravar.
-    pub fn submit_look(&self, look: CharacterLook) {
-        self.control(ClientMessage::SubmitLook(look));
+    /// Envia o corpo e o visual criados no jogo para o servidor gravar.
+    pub fn submit_look(&self, gender: Gender, look: CharacterLook) {
+        self.control(ClientMessage::SubmitLook { gender, look });
     }
 
     /// Relata um feitiço lançado (o servidor valida tudo).

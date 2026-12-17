@@ -1,4 +1,4 @@
-//! Configuração opcional do mod (`%LOCALAPPDATA%\hlmp\mod.toml`).
+//! Configuração opcional do mod (`%LOCALAPPDATA%\hlmp\data\mod.toml`).
 //!
 //! Serve para **sobrescrever endereços** quando as assinaturas (padrões de bytes) não forem
 //! encontradas após um patch do jogo (RVAs: offset a partir da base do `HogwartsLegacy.exe`),
@@ -52,7 +52,7 @@ pub struct ModConfig {
     pub reconnect_max_attempts: u32,
 
     // --- Personagem e mundo ---
-    /// Força a casa do servidor no visual aplicado (`HouseIDOverride`).
+    /// Aplica a casa do servidor ao personagem.
     pub apply_house: bool,
     /// Bloqueia o save local do jogo enquanto conectado (`SaveManager.AddBlockRequest`).
     pub block_local_saves: bool,
@@ -86,8 +86,10 @@ pub struct ModConfig {
 }
 
 /// Classe padrão dos bonecos de jogadores: estudante (NPC humano), conferida no dump
-/// (`sdk/headers/BP_Student_classes.h`: `BlueprintGeneratedClass BP_Student.BP_Student_C`).
-pub const DEFAULT_PUPPET_CLASS: &str = "BlueprintGeneratedClass BP_Student.BP_Student_C";
+/// (`BP_Student_classes.h`). Pelo caminho: a classe nem sempre está carregada (depende do lugar do
+/// mapa), e assim o mod a carrega quando precisa.
+pub const DEFAULT_PUPPET_CLASS: &str =
+    "/Game/Pawn/NPC/Enemy/Character/Student/BP_Student.BP_Student_C";
 
 impl Default for ModConfig {
     fn default() -> Self {
@@ -175,9 +177,11 @@ impl ModConfig {
                 bail!("{what} inválido: {v}");
             }
         }
-        if !self.puppet_class.contains(' ') || !self.puppet_class.contains('.') {
+        let known_format = self.puppet_class.starts_with('/') || self.puppet_class.contains(' ');
+        if !known_format || !self.puppet_class.contains('.') {
             bail!(
-                "puppet_class precisa estar no formato do dump (ex.: \"{DEFAULT_PUPPET_CLASS}\")"
+                "puppet_class precisa ser o caminho da classe no jogo (ex.: \"{DEFAULT_PUPPET_CLASS}\") \
+                 ou o nome no formato do dump (\"BlueprintGeneratedClass X.X_C\")"
             );
         }
         for key in self.weather_presets.keys() {

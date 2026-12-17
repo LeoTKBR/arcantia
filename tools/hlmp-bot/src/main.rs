@@ -24,8 +24,9 @@ use hlmp_protocol::accounts::{
     AccountAction, AccountError, AccountResponse, CharacterCreation, Credentials, Registration,
 };
 use hlmp_protocol::{
-    Actor, ClientMessage, EntityId, Gender, Hello, House, MovementMode, PROTOCOL_VERSION, PlayerId,
-    PlayerState, Rot3, ServerDatagram, ServerMessage, SpellKind, Target, Vec3,
+    Actor, AvatarPreset, AvatarSlot, CharacterLook, ClientMessage, EntityId, Gender, Hello, House,
+    MovementMode, PROTOCOL_VERSION, PlayerId, PlayerState, Rot3, ServerDatagram, ServerMessage,
+    SpellKind, Target, Vec3,
 };
 use tracing::{debug, info, warn};
 
@@ -178,7 +179,7 @@ async fn account(
         match accounts(AccountAction::CreateCharacter(CharacterCreation {
             session_token: grant.session_token.clone(),
             house,
-            gender: Gender::Male,
+            gender: body_of(name),
         }))
         .await?
         .response
@@ -193,6 +194,47 @@ async fn account(
 async fn futures_join(tasks: Vec<tokio::task::JoinHandle<()>>) {
     for t in tasks {
         let _ = t.await;
+    }
+}
+
+/// Metade dos bots usa cada corpo.
+fn body_of(name: &str) -> Gender {
+    match name.bytes().last() {
+        Some(b) if b % 2 == 0 => Gender::Female,
+        _ => Gender::Male,
+    }
+}
+
+/// Visual como o criador do jogo devolve (nomes conferidos no jogo).
+fn look_of(gender: Gender) -> CharacterLook {
+    let presets: &[(AvatarSlot, &str)] = match gender {
+        Gender::Female => &[
+            (AvatarSlot::EyebrowColor, "EyebrowColorFemale001"),
+            (AvatarSlot::EyebrowShape, "EyebrowFemale001"),
+            (AvatarSlot::EyeColor, "EyeColorFemale009"),
+            (AvatarSlot::HairColor, "HairColorFemale001"),
+            (AvatarSlot::HairStyle, "HairFemale036"),
+            (AvatarSlot::HeadStyle, "FaceFemale014"),
+            (AvatarSlot::SkinColor, "SkinColorFemale013"),
+        ],
+        _ => &[
+            (AvatarSlot::EyebrowColor, "EyebrowColorMale006"),
+            (AvatarSlot::EyebrowShape, "EyebrowMale001"),
+            (AvatarSlot::EyeColor, "EyeColorMale005"),
+            (AvatarSlot::HairColor, "HairColorMale006"),
+            (AvatarSlot::HairStyle, "HairMale010"),
+            (AvatarSlot::HeadStyle, "FaceMale010"),
+            (AvatarSlot::SkinColor, "SkinColorMale008"),
+        ],
+    };
+    CharacterLook {
+        presets: presets
+            .iter()
+            .map(|&(slot, name)| AvatarPreset {
+                slot,
+                name: name.into(),
+            })
+            .collect(),
     }
 }
 
@@ -243,6 +285,10 @@ async fn run_bot(
         ..
     } = session;
     let (mut send, recv) = control.split();
+    let gender = body_of(nickname);
+    let look = look_of(gender);
+    send.send(&ClientMessage::SubmitLook { gender, look })
+        .await?;
     let mut messages = recv.spawn_reader::<ServerMessage>();
     let mut ticker = tokio::time::interval(Duration::from_millis(50));
     let mut caster = tokio::time::interval(behavior.cast_every);

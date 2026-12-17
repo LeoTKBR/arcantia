@@ -143,6 +143,17 @@ fn run(engine: &Arc<Engine>, line: &str) -> Result<String> {
                 }
             }
         }
+        // Nomes do FNamePool (inclui os caminhos de todos os assets do jogo).
+        "names" => {
+            let mut n = 0;
+            engine.names.for_each(|name| {
+                if args[1..].iter().all(|a| name.contains(a.as_str())) {
+                    let _ = writeln!(out, "{name}");
+                    n += 1;
+                }
+                n < 8000
+            });
+        }
         "inst" => {
             for obj in instances(engine, arg(1).context("classe")?)
                 .into_iter()

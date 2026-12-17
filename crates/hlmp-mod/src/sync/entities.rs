@@ -95,6 +95,10 @@ impl RemoteEntities {
         self.entities.keys().copied().collect()
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &RemoteEntity> + '_ {
+        self.entities.values()
+    }
+
     pub fn infos(&self) -> impl Iterator<Item = &EntityInfo> + '_ {
         self.entities.values().map(|e| &e.info)
     }

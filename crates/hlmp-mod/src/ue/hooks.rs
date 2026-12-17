@@ -19,8 +19,8 @@
 
 use core::ffi::c_void;
 use std::cell::Cell;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -97,6 +97,45 @@ thread_local! {
     static IN_HANDLER: Cell<bool> = const { Cell::new(false) };
     /// Chamada que `AActor::ProcessEvent` está para repassar, já entregue aos observadores.
     static FORWARDING: Cell<Option<Call>> = const { Cell::new(None) };
+}
+
+/// Evento sem efeito por um tempo, e até quando (ms desde [`mute_clock`]; 0 = nenhum).
+static MUTED: Watch = Watch::new();
+static MUTED_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+fn mute_clock() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Descarta por `time` as chamadas do evento `function` (e dos overrides em Blueprint). Só serve
+/// para eventos de interface, sem retorno.
+pub fn mute(function: usize, time: Duration) {
+    // SAFETY: leitura conferida do cabeçalho da UFunction, que o chamador tirou do GObjects.
+    let Some(header) = super::memory::read_checked::<UObjectBase>(function) else {
+        return;
+    };
+    MUTED
+        .name
+        .store(header.name_private.comparison_index, Ordering::Release);
+    MUTED.function.store(function, Ordering::Release);
+    let until = mute_clock() + time.as_millis() as u64;
+    MUTED_UNTIL.store(until.max(1), Ordering::Release);
+}
+
+/// # Safety
+/// `function` deve ser nula ou uma `UFunction` viva.
+unsafe fn is_muted(function: usize) -> bool {
+    let until = MUTED_UNTIL.load(Ordering::Acquire);
+    if until == 0 || function == 0 {
+        return false;
+    }
+    if mute_clock() > until {
+        MUTED_UNTIL.store(0, Ordering::Release);
+        return false;
+    }
+    // SAFETY: garantido pelo chamador.
+    unsafe { is_watched(&MUTED, MUTED.function.load(Ordering::Acquire), function) }
 }
 
 /// Agenda `task` para rodar na game thread (na próxima chamada de ProcessEvent).
@@ -210,6 +249,13 @@ pub fn watch(function: usize, handler: Handler, phase: Phase) -> Result<()> {
     for slot in slots.iter() {
         if slot.function.load(Ordering::Acquire) == function {
             slot.handler.store(handler as usize, Ordering::Release);
+            return Ok(());
+        }
+        // Função de Blueprint recarregada com o mapa: mesmo observador, endereço novo.
+        if slot.handler.load(Ordering::Acquire) == handler as usize {
+            slot.function.store(0, Ordering::Release);
+            slot.name.store(name, Ordering::Release);
+            slot.function.store(function, Ordering::Release);
             return Ok(());
         }
     }
@@ -368,6 +414,10 @@ unsafe extern "C" fn detour(this: *mut c_void, function: *mut c_void, params: *m
     #[cfg(feature = "dev-console")]
     super::console::trace(call.0, call.1);
     drain_tasks();
+    // SAFETY: a engine garante que `function` está viva durante a chamada.
+    if unsafe { is_muted(call.1) } {
+        return;
+    }
     // SAFETY: `original` é o trampolim criado pelo MinHook para a função real; a engine garante
     // que `function` está viva durante a chamada.
     unsafe {

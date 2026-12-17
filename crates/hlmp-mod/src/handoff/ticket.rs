@@ -1,4 +1,4 @@
-//! Ticket de sessão gravado pelo launcher (`%LOCALAPPDATA%\hlmp\session.json`).
+//! Ticket de sessão gravado pelo launcher (`%LOCALAPPDATA%\hlmp\data\session.json`).
 //!
 //! O ticket só é **apagado depois que o servidor aceita a entrada** ([`consume`]): se a
 //! conexão falhar, o jogador pode tentar de novo sem voltar ao launcher (dentro da validade).

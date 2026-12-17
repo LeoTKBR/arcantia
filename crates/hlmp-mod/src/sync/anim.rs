@@ -1,10 +1,9 @@
-//! Locomoção dos bonecos: o que aplicar no `CharacterMovementComponent` do boneco
-//! para que o Animation Blueprint do jogo escolha andar/correr/pular/nadar/voar.
+//! Locomoção dos bonecos: qual animação tocar e em que ritmo.
 //!
-//! Os Animation Blueprints de personagem do UE costumam ler a velocidade e o modo de
-//! movimento do `CharacterMovementComponent`. Como o boneco é teleportado a cada quadro
-//! (sem física própria), escrevemos nele a velocidade e o modo vindos do estado
-//! interpolado. Tudo aqui é puro; a escrita fica em `game::ue_bridge`.
+//! Os NPCs do jogo não se animam pela velocidade (conferido no jogo: sem a IA dona deles, ficam
+//! em pose fixa). Para bonecos humanos tocamos a animação direto na malha ([`Clip`]). Para os
+//! demais (criaturas) escrevemos velocidade e modo no `CharacterMovementComponent`, que alguns
+//! Animation Blueprints leem. Tudo aqui é puro; a escrita fica em `game::ue_bridge`.
 
 use std::time::Instant;
 
@@ -19,6 +18,44 @@ pub mod movement_mode {
     pub const FLYING: u8 = 5;
 }
 
+/// Animação de corpo inteiro de um boneco humano.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Clip {
+    Idle,
+    Walk,
+    Jog,
+    Sprint,
+    Fall,
+    Swim,
+    Cast,
+}
+
+impl Clip {
+    pub const ALL: [Self; 7] = [
+        Self::Idle,
+        Self::Walk,
+        Self::Jog,
+        Self::Sprint,
+        Self::Fall,
+        Self::Swim,
+        Self::Cast,
+    ];
+
+    /// Nome do asset (conferido no jogo: estas animações do personagem do jogador ficam sempre
+    /// carregadas).
+    pub fn asset(self) -> &'static str {
+        match self {
+            Self::Idle => "Hu_BM_RF_Idle_anm",
+            Self::Walk => "Hu_BM_Walk_Loop_Fwd_anm",
+            Self::Jog => "Hu_BM_Jog_Loop_Fwd_anm",
+            Self::Sprint => "Hu_BM_Sprint_Loop_Fwd_anm",
+            Self::Fall => "Hu_BM_Jump_Fall_anm",
+            Self::Swim => "Hu_Swim_Idle_anm",
+            Self::Cast => "Hu_Cmbt_Atk_Cast_Fwd_Lht_03_anm",
+        }
+    }
+}
+
 /// O que aplicar no boneco neste quadro.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PuppetMotion {
@@ -26,6 +63,28 @@ pub struct PuppetMotion {
     pub velocity: Vec3,
     /// Valor de `EMovementMode` escrito em `CharacterMovementComponent.MovementMode`.
     pub movement_mode: u8,
+    /// Animação (bonecos humanos) e ritmo dela (1 = normal).
+    pub clip: Clip,
+    pub rate: f32,
+}
+
+impl PuppetMotion {
+    /// De pé, parado.
+    pub const STILL: Self = Self {
+        velocity: Vec3::ZERO,
+        movement_mode: movement_mode::WALKING,
+        clip: Clip::Idle,
+        rate: 1.0,
+    };
+}
+
+/// Ritmo da animação para os pés acompanharem a velocidade real.
+fn rate_for(speed: f32, nominal: f32) -> f32 {
+    if speed < 1.0 {
+        1.0
+    } else {
+        (speed / nominal).clamp(0.6, 1.6)
+    }
 }
 
 /// Velocidades nominais (cm/s) quando o estado não traz velocidade (ex.: entidades).
@@ -74,9 +133,20 @@ pub fn player_motion(state: &PlayerState, speeds: &NominalSpeeds) -> PuppetMotio
         let yaw = state.rotation.yaw.to_radians();
         velocity = Vec3::new(yaw.cos() * nominal, yaw.sin() * nominal, 0.0);
     }
+    let speed = velocity.x.hypot(velocity.y);
+    let (clip, nominal) = match state.movement {
+        MovementMode::Walk => (Clip::Walk, speeds.walk),
+        MovementMode::Jog => (Clip::Jog, speeds.jog),
+        MovementMode::Sprint => (Clip::Sprint, speeds.sprint),
+        MovementMode::Jump | MovementMode::Fall => (Clip::Fall, speed),
+        MovementMode::Swim => (Clip::Swim, speed),
+        MovementMode::Idle | MovementMode::Fly | MovementMode::Mounted => (Clip::Idle, speed),
+    };
     PuppetMotion {
         velocity,
         movement_mode: mode_for(state.movement),
+        clip,
+        rate: rate_for(speed, nominal),
     }
 }
 
@@ -117,17 +187,31 @@ impl VelocityEstimator {
 /// Locomoção de uma entidade (criatura/NPC).
 pub fn entity_motion(action: EntityAction, estimated_velocity: Vec3) -> PuppetMotion {
     match action {
-        EntityAction::Move | EntityAction::Return => PuppetMotion {
-            velocity: estimated_velocity,
-            movement_mode: movement_mode::WALKING,
+        EntityAction::Move | EntityAction::Return => {
+            let speeds = NominalSpeeds::default();
+            let speed = estimated_velocity.x.hypot(estimated_velocity.y);
+            let (clip, nominal) = if speed > (speeds.walk + speeds.jog) / 2.0 {
+                (Clip::Jog, speeds.jog)
+            } else {
+                (Clip::Walk, speeds.walk)
+            };
+            PuppetMotion {
+                velocity: estimated_velocity,
+                movement_mode: movement_mode::WALKING,
+                clip,
+                rate: rate_for(speed, nominal),
+            }
+        }
+        EntityAction::Idle => PuppetMotion::STILL,
+        EntityAction::Attack => PuppetMotion {
+            clip: Clip::Cast,
+            ..PuppetMotion::STILL
         },
-        EntityAction::Idle | EntityAction::Attack => PuppetMotion {
-            velocity: Vec3::ZERO,
-            movement_mode: movement_mode::WALKING,
-        },
+        // Parado no lugar (a animação congela) até o servidor retirar o corpo.
         EntityAction::Dead => PuppetMotion {
-            velocity: Vec3::ZERO,
             movement_mode: movement_mode::NONE,
+            rate: 0.0,
+            ..PuppetMotion::STILL
         },
     }
 }
@@ -244,5 +328,25 @@ mod tests {
         assert!(q[2] > 0.999 && q[3].abs() < 1e-3);
         let q = yaw_quat(0.0);
         assert_eq!(q, [0.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn clip_follows_movement_and_speed() {
+        let state = |movement, speed| PlayerState {
+            velocity: Vec3::new(speed, 0.0, 0.0),
+            movement,
+            ..Default::default()
+        };
+        let speeds = NominalSpeeds::default();
+        let jog = player_motion(&state(MovementMode::Jog, speeds.jog), &speeds);
+        assert_eq!((jog.clip, jog.rate), (Clip::Jog, 1.0));
+        let slow = player_motion(&state(MovementMode::Walk, 10.0), &speeds);
+        assert_eq!((slow.clip, slow.rate), (Clip::Walk, 0.6));
+        let idle = player_motion(&state(MovementMode::Idle, 300.0), &speeds);
+        assert_eq!((idle.clip, idle.rate), (Clip::Idle, 1.0));
+
+        let chase = entity_motion(EntityAction::Move, Vec3::new(400.0, 0.0, 0.0));
+        assert_eq!(chase.clip, Clip::Jog);
+        assert_eq!(entity_motion(EntityAction::Dead, Vec3::ZERO).rate, 0.0);
     }
 }

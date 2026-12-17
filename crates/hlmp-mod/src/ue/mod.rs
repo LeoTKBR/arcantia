@@ -98,6 +98,9 @@ impl Names {
     /// Com `CHECKED = false`, ver [`Names::entry`].
     unsafe fn entry_with<const CHECKED: bool>(&self, entry_id: u32) -> Option<String> {
         let (block, offset) = name_pool::locate(entry_id);
+        if block >= name_pool::MAX_BLOCKS {
+            return None; // lixo lido de um objeto que está sendo destruído
+        }
         // SAFETY: leitura dentro do array `Blocks[]` do pool; blocos inexistentes são nulos.
         unsafe {
             let block_ptr: usize =
@@ -127,6 +130,62 @@ impl Names {
                 )
             }
         }
+    }
+
+    /// Percorre todas as entradas do pool até `visit` devolver `false`. Copia um bloco por vez:
+    /// são milhões de nomes, então chame fora da game thread.
+    pub fn for_each(&self, mut visit: impl FnMut(&str) -> bool) {
+        const BLOCK: usize = name_pool::STRIDE << name_pool::BLOCK_OFFSET_BITS;
+        let mut bytes = vec![0u8; BLOCK];
+        for block in 0..name_pool::MAX_BLOCKS {
+            let Some(base) =
+                read_checked::<usize>(self.pool + name_pool::BLOCKS_OFFSET + block * 8)
+                    .filter(|b| *b != 0)
+            else {
+                return;
+            };
+            if !memory::read_bytes(base, &mut bytes) {
+                continue;
+            }
+            let mut at = 0usize;
+            while let Some(&[low, high]) = bytes.get(at..at + name_pool::ENTRY_HEADER_SIZE) {
+                let (wide, len) = name_pool::decode_header(u16::from_le_bytes([low, high]));
+                let start = at + name_pool::ENTRY_HEADER_SIZE;
+                let size = if wide { len * 2 } else { len };
+                // Entrada vazia = resto do bloco não usado.
+                let Some(text) = bytes.get(start..start + size).filter(|t| !t.is_empty()) else {
+                    break;
+                };
+                // Caminhos de asset são sempre ASCII: o resto não interessa aqui.
+                if !wide
+                    && let Ok(text) = std::str::from_utf8(text)
+                    && !visit(text)
+                {
+                    return;
+                }
+                at = (start + size).next_multiple_of(name_pool::STRIDE);
+            }
+        }
+    }
+
+    /// Caminho (`/Game/.../BP_X.BP_X_C`) da classe de blueprint `short` (`BP_X_C`), mesmo que ela
+    /// ainda não esteja carregada: o registro de assets do jogo mantém o nome de todos.
+    pub fn blueprint_path(&self, short: &str) -> Option<String> {
+        let asset = short.strip_suffix("_C")?;
+        let ending = format!("/{asset}.{asset}");
+        let mut found = None;
+        self.for_each(|name| {
+            if name.starts_with("/Game/")
+                && name.len() >= ending.len()
+                && name
+                    .get(name.len() - ending.len()..)
+                    .is_some_and(|end| end.eq_ignore_ascii_case(&ending))
+            {
+                found = Some(format!("{name}_C"));
+            }
+            found.is_none()
+        });
+        found
     }
 
     /// Texto completo de um `FName` (com sufixo `_N` quando `number > 0`).
@@ -390,8 +449,9 @@ impl Engine {
     /// # Safety
     /// `obj` deve ser um `UObject` válido.
     pub unsafe fn header(&self, obj: ObjectPtr) -> Option<UObjectBase> {
-        // SAFETY: repassado ao chamador.
-        unsafe { read(obj) }
+        // Conferida mesmo com o contrato: as varreduras rodam fora da game thread, e a coleta de
+        // lixo do jogo pode liberar o objeto a qualquer momento.
+        read_checked(obj)
     }
 
     /// # Safety
@@ -427,22 +487,43 @@ impl Engine {
         }
     }
 
-    /// Procura um objeto pelo nome no formato do dump (com cache).
+    /// Nome do mundo (mapa) de um ator do nível persistente: `RootLevel`, `Overland`...
+    pub fn world_name(&self, actor: ObjectPtr) -> Option<String> {
+        // SAFETY: `header` confere cada leitura; ator → ULevel → UWorld pela cadeia de outers.
+        unsafe {
+            let level = self.header(actor)?.outer_private as usize;
+            let world = self.header(level)?.outer_private as usize;
+            self.name_of(world)
+        }
+    }
+
+    /// Procura um objeto pelo nome no formato do dump (com cache). Como na engine, maiúsculas
+    /// não contam: o `FName` guarda a grafia de quem registrou o nome primeiro, e isso muda
+    /// conforme a ordem de carregamento (`Font` aparece como `font`).
     pub fn find_object(&self, full_name: &str) -> Option<ObjectPtr> {
         // O ponteiro guardado pode ter morrido numa troca de mapa (classe de blueprint
         // descarregada): só vale se o objeto ainda existir com o mesmo nome.
         if let Some(&ptr) = self.cache.lock().ok()?.get(full_name)
             && self.is_live(ptr)
             // SAFETY: `is_live` confirmou que o objeto ainda está no GObjects.
-            && unsafe { self.full_name(ptr) }.as_deref() == Some(full_name)
+            && unsafe { self.full_name(ptr) }.is_some_and(|n| n.eq_ignore_ascii_case(full_name))
         {
             return Some(ptr);
         }
+        // O nome curto descarta quase todos os objetos sem montar o caminho completo.
+        // Sem ponto é um pacote, cujo nome curto tem o caminho (`/Script/...`).
+        let short = full_name.rsplit_once('.').map(|(_, short)| short);
         let found = (0..self.objects.len()).find_map(|i| {
             // SAFETY: índices dentro de `len`; objetos vêm do próprio GObjects.
             unsafe {
                 let obj = self.objects.get(i)?;
-                (self.full_name(obj)?.as_str() == full_name).then_some(obj)
+                let name = self.name_of(obj)?;
+                if short.is_some_and(|short| !name.eq_ignore_ascii_case(short)) {
+                    return None;
+                }
+                self.full_name(obj)?
+                    .eq_ignore_ascii_case(full_name)
+                    .then_some(obj)
             }
         })?;
         debug!(
@@ -478,7 +559,7 @@ impl Engine {
                 if current == class {
                     return true;
                 }
-                match read::<usize>(current + reflection::USTRUCT_SUPER) {
+                match read_checked::<usize>(current + reflection::USTRUCT_SUPER) {
                     Some(next) if next != 0 => current = next,
                     _ => return false,
                 }
@@ -512,7 +593,7 @@ impl Engine {
         if let Some(&ptr) = self.cache.lock().ok()?.get(&key)
             && self.is_live(ptr)
             // SAFETY: `is_live` confirmou que o objeto ainda está no GObjects.
-            && unsafe { self.name_of(ptr) }.as_deref() == Some(short)
+            && unsafe { self.name_of(ptr) }.is_some_and(|n| n.eq_ignore_ascii_case(short))
         {
             return Some(ptr);
         }
@@ -520,7 +601,7 @@ impl Engine {
             // SAFETY: índices dentro de `len`; objetos vêm do próprio GObjects.
             unsafe {
                 let obj = self.objects.get(i)?;
-                if self.name_of(obj)? != short {
+                if !self.name_of(obj)?.eq_ignore_ascii_case(short) {
                     return None;
                 }
                 let class = self.header(obj)?.class_private as usize;
@@ -607,10 +688,13 @@ impl Engine {
             }
             // SAFETY: percorre `SuperStruct` da cadeia de UClass.
             unsafe {
-                if self.name_of(current).as_deref() == Some(short) {
+                if self
+                    .name_of(current)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(short))
+                {
                     return true;
                 }
-                current = read(current + reflection::USTRUCT_SUPER).unwrap_or(0);
+                current = read_checked(current + reflection::USTRUCT_SUPER).unwrap_or(0);
             }
         }
         false

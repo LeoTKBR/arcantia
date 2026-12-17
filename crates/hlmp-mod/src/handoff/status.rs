@@ -1,4 +1,4 @@
-//! Status do mod para o launcher (`%LOCALAPPDATA%\hlmp\mod-status.json`).
+//! Status do mod para o launcher (`%LOCALAPPDATA%\hlmp\data\mod-status.json`).
 //!
 //! Dentro do jogo não há console: é por este arquivo que o launcher mostra ao jogador em que
 //! etapa o mod está (conectando, criando personagem, erro...).

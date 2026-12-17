@@ -34,7 +34,7 @@ pub mod sync;
 #[cfg(windows)]
 pub mod ue;
 
-/// Diretórios locais do HLMP (`%LOCALAPPDATA%\hlmp\...` no Windows).
+/// Diretórios locais do HLMP (`%LOCALAPPDATA%\hlmp\data\...` no Windows).
 pub fn data_dir() -> Option<std::path::PathBuf> {
     directories::ProjectDirs::from("", "", "hlmp").map(|d| d.data_local_dir().to_path_buf())
 }

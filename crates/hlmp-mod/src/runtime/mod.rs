@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use hlmp_protocol::handoff::ModStage;
 use hlmp_protocol::{
-    Actor, EntityKind, MovementMode, PlayerId, PlayerState, ServerMessage, Target, Vec3, Weather,
-    Welcome,
+    Actor, EntityKind, MovementMode, PlayerId, PlayerState, SavedTransform, ServerMessage,
+    SpellInfo, SpellKind, Target, Vec3, Vitals, Weather, Welcome,
 };
 use tracing::{debug, error, info, warn};
 
@@ -36,12 +36,19 @@ use crate::hud::{ConnectionState, Hud, HudCommand, Nameplate, NoticeKind};
 use crate::sync::RemotePlayers;
 use crate::sync::clock::{self, WorldClock};
 use crate::sync::entities::RemoteEntities;
-use crate::sync::spells::{CastGate, SpellBook, protocol_target};
+use crate::sync::loadout;
+use crate::sync::spells::{
+    CastGate, CastTarget, LocalCast, SpellBook, aimed_target, protocol_target,
+};
 
 /// Altura (cm) do nome acima da posição do personagem (a posição é a do centro da cápsula).
 const NAMEPLATE_HEIGHT: f32 = 110.0;
 /// Intervalo entre tentativas de bloquear o save local / conferir o bloqueio.
 const SAVE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+/// Quanto o jogo leva para carregar os feitiços na varinha.
+const LOADOUT_SETTLE: Duration = Duration::from_secs(2);
+/// Intervalo entre tentativas de aplicar travas e feitiços.
+const LOADOUT_RETRY: Duration = Duration::from_secs(5);
 /// Intervalo entre tentativas de aplicar o clima depois de uma falha.
 const WEATHER_RETRY: Duration = Duration::from_secs(30);
 
@@ -196,13 +203,17 @@ fn perform(
         let mut next = Vec::new();
         for action in queue {
             match action {
-                Action::StartWorld { new_character } => {
-                    if let Err(e) = bridge.start_world(new_character) {
-                        warn!("não foi possível carregar o mundo: {e:#}");
-                        reporter.stage(
-                            ModStage::Error,
-                            &format!("não foi possível carregar o mundo ({e}); use o menu do jogo"),
-                        );
+                Action::StartWorld => {
+                    if let Err(e) = bridge.start_world() {
+                        warn!("não foi possível carregar o mundo (nova tentativa a seguir): {e:#}");
+                        reporter.stage(ModStage::EnteringWorld, &format!("Aguardando o jogo: {e}"));
+                        boot.on_request_failed(Instant::now());
+                    }
+                }
+                Action::OpenCreator => {
+                    if let Err(e) = bridge.open_creator() {
+                        warn!("não foi possível abrir o criador (nova tentativa a seguir): {e:#}");
+                        boot.on_request_failed(Instant::now());
                     }
                 }
                 Action::ApplyCharacter(character) => {
@@ -214,7 +225,7 @@ fn perform(
                     let look = bridge.capture_look();
                     next.extend(boot.on_captured(look, Instant::now()));
                 }
-                Action::SubmitLook(look) => net.submit_look(look),
+                Action::SubmitLook(c) => net.submit_look(c.gender, c.look),
                 Action::Status(stage, message) => reporter.stage(stage, &message),
             }
         }
@@ -237,6 +248,19 @@ struct Client<'a> {
     clock: WorldClock,
     world: WorldTracker,
     seq: u32,
+    /// Travas do jogo que o servidor libera.
+    game_unlocks: Vec<String>,
+    /// Travas e feitiços a aplicar (entrada, mapa novo, nível novo) e desde quando tentar.
+    loadout_at: Option<Instant>,
+    /// Espaços da barra de feitiços que o mod já preencheu.
+    equipped: usize,
+    /// O próximo pacote vem de um nível novo: deixar o jogo avisar.
+    announce: bool,
+    /// Carregar os feitiços dispara os mesmos eventos de um lançamento: ignorar até aqui.
+    ignore_casts_until: Option<Instant>,
+    pvp: bool,
+    /// Vida do jogador local segundo o servidor.
+    vitals: Option<Vitals>,
     local_id: Option<PlayerId>,
     nickname: String,
     level: u32,
@@ -276,6 +300,13 @@ impl<'a> Client<'a> {
             clock: WorldClock::default(),
             world: WorldTracker::default(),
             seq: 0,
+            game_unlocks: Vec::new(),
+            loadout_at: None,
+            equipped: 0,
+            announce: false,
+            ignore_casts_until: None,
+            pvp: false,
+            vitals: None,
             local_id: None,
             nickname: String::new(),
             level: 0,
@@ -390,6 +421,10 @@ impl<'a> Client<'a> {
         self.hud.set_inventory(welcome.inventory.clone());
         self.spells = SpellBook::new(welcome.spells.clone());
         self.gate.clear();
+        self.game_unlocks = welcome.game_unlocks;
+        self.loadout_at = Some(now);
+        self.pvp = welcome.rules.pvp.allows_player_damage();
+        self.vitals = Some(welcome.vitals);
         self.clock.update(welcome.world_time, now);
         self.last_clock_check = None;
         self.applied_weather = None;
@@ -439,7 +474,9 @@ impl<'a> Client<'a> {
                 self.hud.system(&text, now);
                 self.hud.notify(text, NoticeKind::Bad, now);
             }
-            ServerMessage::LookSaved(look) => actions.extend(self.boot.on_look_saved(look)),
+            ServerMessage::LookSaved { gender, look } => {
+                actions.extend(self.boot.on_look_saved(gender, look));
+            }
             ServerMessage::LookRejected { reason } => {
                 actions.extend(self.boot.on_look_rejected(&reason, now));
             }
@@ -459,6 +496,8 @@ impl<'a> Client<'a> {
                         NoticeKind::Good,
                         now,
                     );
+                    self.loadout_at = Some(now);
+                    self.announce = true;
                 }
                 self.level = level;
                 self.hud.set_progress(level, total);
@@ -476,6 +515,9 @@ impl<'a> Client<'a> {
             }
             ServerMessage::Damaged(event) => {
                 self.apply_vitals(event.target, event.vitals);
+                if let Some(source @ Actor::Entity(_)) = event.source {
+                    self.bridge.on_attack(source);
+                }
                 let amount = event.amount.round();
                 if self.is_local(event.target) {
                     let by = event
@@ -503,15 +545,22 @@ impl<'a> Client<'a> {
                     if let Actor::Entity(id) = actor
                         && let Some(e) = self.entities.get(id)
                     {
-                        let max = e.info.vitals.max_health;
+                        let max_health = e.info.vitals.max_health;
                         self.entities.set_vitals(
                             id,
-                            hlmp_protocol::Vitals {
+                            Vitals {
                                 health: 0.0,
-                                max_health: max,
+                                max_health,
                             },
                         );
                     }
+                    self.bridge.set_vitals(
+                        actor,
+                        Vitals {
+                            health: 0.0,
+                            max_health: 1.0,
+                        },
+                    );
                     let name = self.actor_name(actor);
                     let kind = if killer.is_some_and(|k| self.is_local(k)) {
                         NoticeKind::Good
@@ -532,11 +581,11 @@ impl<'a> Client<'a> {
                     if let Err(e) = self.bridge.teleport_local(position, yaw) {
                         warn!("não foi possível reaparecer no ponto do servidor: {e:#}");
                     }
-                    self.hud.set_vitals(vitals);
+                    self.apply_vitals(Actor::Player(player_id), vitals);
                     self.hud.set_dead(false);
                     self.hud.notify("Você reapareceu", NoticeKind::Good, now);
                 } else {
-                    debug!(player_id, "jogador remoto reapareceu");
+                    self.bridge.set_vitals(Actor::Player(player_id), vitals);
                 }
             }
             ServerMessage::EntitiesSpawned(list) => {
@@ -582,8 +631,9 @@ impl<'a> Client<'a> {
                 quantity,
                 total_price,
             } => {
+                let name = self.hud.item_name(&item);
                 self.hud.notify(
-                    format!("Comprado: {quantity}× {item} por {total_price} ouro"),
+                    format!("Comprado: {quantity}× {name} por {total_price} ouro"),
                     NoticeKind::Good,
                     now,
                 );
@@ -607,12 +657,63 @@ impl<'a> Client<'a> {
         }
     }
 
-    fn apply_vitals(&mut self, actor: Actor, vitals: hlmp_protocol::Vitals) {
-        match actor {
-            Actor::Player(id) if Some(id) == self.local_id => self.hud.set_vitals(vitals),
-            Actor::Player(_) => {}
-            Actor::Entity(id) => self.entities.set_vitals(id, vitals),
+    fn apply_vitals(&mut self, actor: Actor, vitals: Vitals) {
+        if self.is_local(actor) {
+            self.vitals = Some(vitals);
+            self.hud.set_vitals(vitals);
+            self.bridge.set_local_vitals(vitals);
+            return;
         }
+        if let Actor::Entity(id) = actor {
+            self.entities.set_vitals(id, vitals);
+        }
+        self.bridge.set_vitals(actor, vitals);
+    }
+
+    /// Abre no jogo o que o servidor liberou e equipa os feitiços do nível do personagem.
+    fn sync_loadout(&mut self, now: Instant) {
+        if self.loadout_at.is_none_or(|at| now < at) {
+            return;
+        }
+        let mut loadout =
+            loadout::build(&self.spells, self.level, &self.game_unlocks, self.equipped);
+        loadout.announce = std::mem::take(&mut self.announce);
+        self.ignore_casts_until = Some(now + LOADOUT_SETTLE);
+        match self.bridge.apply_loadout(&loadout) {
+            Ok(()) => {
+                self.equipped += loadout.slots.len();
+                self.loadout_at = None;
+                if let Some(vitals) = self.vitals {
+                    self.bridge.set_local_vitals(vitals);
+                }
+            }
+            Err(e) => {
+                warn!("travas e feitiços não aplicados (nova tentativa a seguir): {e:#}");
+                self.loadout_at = Some(now + LOADOUT_RETRY);
+            }
+        }
+    }
+
+    /// Alvo do feitiço: o que o jogo travou ou, sem isso, quem está na mira.
+    fn cast_target(&self, spell: &SpellInfo, cast: &LocalCast) -> CastTarget {
+        let locked = matches!(cast.target, CastTarget::Player(_) | CastTarget::Entity(_));
+        let (false, SpellKind::Damage, Some(aim), Some(local)) =
+            (locked, spell.kind, cast.aim, self.last_local)
+        else {
+            return cast.target;
+        };
+        let players = self
+            .remotes
+            .ids()
+            .into_iter()
+            .filter(|_| self.pvp)
+            .filter_map(|id| Some((CastTarget::Player(id), self.remotes.position(id)?)));
+        let entities = self
+            .entities
+            .iter()
+            .filter(|e| e.info.attackable && !e.is_dead())
+            .map(|e| (CastTarget::Entity(e.info.entity), e.position()));
+        aimed_target(local.position, aim, spell.range, players.chain(entities))
     }
 
     /// Feitiço lançado por alguém por perto: só o efeito visual.
@@ -620,6 +721,7 @@ impl<'a> Client<'a> {
         if self.is_local(caster) || !self.config.spell_effects {
             return; // o jogo já desenhou o nosso
         }
+        self.bridge.on_attack(caster);
         let Some(info) = self.spells.by_id(spell) else {
             debug!(spell, "feitiço desconhecido no SpellCast");
             return;
@@ -641,15 +743,16 @@ impl<'a> Client<'a> {
 
     /// Feitiços do jogador local → servidor (#19).
     fn report_local_casts(&mut self, now: Instant) {
+        let loading = self.ignore_casts_until.is_some_and(|until| now < until);
         for cast in self.bridge.poll_local_casts() {
-            if !self.config.report_spells {
+            if !self.config.report_spells || loading {
                 continue;
             }
             let Some(spell) = self.spells.resolve(&cast.game_spell) else {
                 debug!(game_spell = %cast.game_spell, "feitiço do jogo sem correspondente no servidor");
                 continue;
             };
-            let Some(target) = protocol_target(spell, cast.target) else {
+            let Some(target) = protocol_target(spell, self.cast_target(spell, &cast)) else {
                 debug!(spell = %spell.id, "feitiço de dano sem alvo: não relatado");
                 continue;
             };
@@ -740,9 +843,14 @@ impl<'a> Client<'a> {
                 self.applied_weather = None;
                 self.applied_frozen = None;
                 self.last_clock_check = None;
+                // Voltar ao menu zera o jogo: a barra de feitiços precisa ser montada de novo.
+                self.equipped = 0;
             }
             WorldTransition::Loaded => {
                 info!("personagem local no mundo");
+                // O jogo zera o bloqueio de save a cada mapa: reaplicar já.
+                self.last_save_check = None;
+                self.loadout_at = Some(Instant::now());
                 if self.config.diagnostics
                     && !self.diagnosed_in_world
                     && let Some(dir) = crate::data_dir()
@@ -763,6 +871,10 @@ impl<'a> Client<'a> {
             state.seq = self.seq;
             self.net.send_state(state);
             self.last_local = Some(state);
+            self.boot.set_position(SavedTransform {
+                position: state.position,
+                yaw: state.rotation.yaw,
+            });
         } else {
             self.last_local = None;
         }
@@ -788,6 +900,7 @@ impl<'a> Client<'a> {
         for (id, state) in &entity_states {
             self.bridge.apply_entity(*id, state);
         }
+        self.sync_loadout(now);
         self.report_local_casts(now);
         self.sync_world_time(now);
 
@@ -805,7 +918,7 @@ impl<'a> Client<'a> {
             for (id, state) in &remote_states {
                 if state.position.distance(local) <= max {
                     plates.push(Nameplate {
-                        world: above(state.position),
+                        world: self.above_head(Actor::Player(*id), state.position),
                         text: self.player_name(*id),
                         hostile: false,
                     });
@@ -815,13 +928,13 @@ impl<'a> Client<'a> {
                 if state.position.distance(local) > max {
                     continue;
                 }
-                if let Some(e) = self.entities.get(*id) {
+                if let Some(e) = self.entities.get(*id).filter(|e| !e.is_dead()) {
                     let text = match e.info.kind {
                         EntityKind::Npc => e.info.name.clone(),
                         EntityKind::Creature => format!("{} (nv {})", e.info.name, e.info.level),
                     };
                     plates.push(Nameplate {
-                        world: above(state.position),
+                        world: self.above_head(Actor::Entity(*id), state.position),
                         text,
                         hostile: e.info.disposition == hlmp_protocol::Disposition::Hostile,
                     });
@@ -829,6 +942,13 @@ impl<'a> Client<'a> {
             }
         }
         self.hud.set_nameplates(plates);
+    }
+
+    /// Onde escrever o nome: acima da cabeça do boneco ou, sem boneco ainda, da posição dele.
+    fn above_head(&self, actor: Actor, position: Vec3) -> Vec3 {
+        self.bridge
+            .head_position(actor)
+            .unwrap_or_else(|| Vec3::new(position.x, position.y, position.z + NAMEPLATE_HEIGHT))
     }
 
     fn on_hud_commands(&mut self, commands: Vec<HudCommand>) {
@@ -890,10 +1010,6 @@ impl<'a> Client<'a> {
     }
 }
 
-fn above(p: Vec3) -> Vec3 {
-    Vec3::new(p.x, p.y, p.z + NAMEPLATE_HEIGHT)
-}
-
 /// Loop de sincronização. Retorna o motivo do fim (desconexão ou `stop`).
 pub fn sync_loop(
     bridge: &mut dyn GameBridge,
@@ -948,6 +1064,10 @@ pub fn sync_loop(
         let phase = client.bridge.world_phase();
         if let Some(t) = client.world.update(phase) {
             client.on_world_transition(t);
+        }
+        if client.bridge.creator_finished() {
+            info!("personagem confirmado no criador do jogo");
+            client.boot.on_creator_finished();
         }
         actions.extend(client.boot.step(phase, now));
         perform(
