@@ -44,3 +44,6 @@ Thumbs.db
 
 # Claude Code — configurações pessoais
 .claude/settings.local.json
+
+# Cópias de trabalho dos agentes
+.claude/worktrees/
