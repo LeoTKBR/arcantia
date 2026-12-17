@@ -39,17 +39,30 @@ pub fn is_installed() -> bool {
     ORIGINAL.load(Ordering::Acquire) != 0
 }
 
+/// Janela visível do jogo (classe `UnrealWindow` deste processo), se já existir.
+fn game_window() -> Option<HWND> {
+    let mut found: HWND = core::ptr::null_mut();
+    // SAFETY: `enum_proc` só escreve em `found` (passado como LPARAM) durante a chamada.
+    unsafe { EnumWindows(Some(enum_proc), (&raw mut found) as LPARAM) };
+    (!found.is_null()).then_some(found)
+}
+
+/// Thread dona da janela do jogo: no UE, é a game thread que cria a janela.
+pub fn game_window_thread() -> Option<u32> {
+    let window = game_window()?;
+    // SAFETY: consulta sobre um HWND deste processo; o ponteiro de PID é opcional.
+    let thread = unsafe { GetWindowThreadProcessId(window, core::ptr::null_mut()) };
+    (thread != 0).then_some(thread)
+}
+
 /// Procura a janela do jogo e instala o `WndProc`. Pode falhar enquanto a janela não existe.
 pub fn install() -> Result<()> {
     if is_installed() {
         return Ok(());
     }
-    let mut found: HWND = core::ptr::null_mut();
-    // SAFETY: `enum_proc` só escreve em `found` (passado como LPARAM) durante a chamada.
-    unsafe { EnumWindows(Some(enum_proc), (&raw mut found) as LPARAM) };
-    if found.is_null() {
+    let Some(found) = game_window() else {
         bail!("janela do jogo ({UNREAL_WINDOW_CLASS}) não encontrada");
-    }
+    };
     // SAFETY: janela deste processo; `wndproc` tem a assinatura de WNDPROC e repassa tudo ao
     // procedimento original.
     let previous =

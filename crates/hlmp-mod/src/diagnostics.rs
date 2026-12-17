@@ -7,7 +7,7 @@
 //! - [`Calibration`]: estatísticas de velocidade por modo de movimento, para calibrar
 //!   `jog_speed`/`sprint_speed` (`calibration_log = true`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -22,9 +22,11 @@ pub const REPORT_FILE_NAME: &str = "verificacao.toml";
 pub struct SignatureCheck {
     pub name: String,
     pub pattern: String,
-    /// Quantas vezes o padrão casou (o ideal é 1).
+    /// Quantas vezes o padrão casou (várias é normal: o global é usado em muitos lugares).
     pub matches: usize,
-    /// RVA resolvido a partir da primeira ocorrência.
+    /// Para quantos alvos **diferentes** as ocorrências apontam (o certo é 1).
+    pub targets: usize,
+    /// RVA resolvido (o alvo com mais ocorrências).
     pub rva: Option<u64>,
     /// `verified_on` gravado no código.
     pub verified_on: Option<String>,
@@ -36,10 +38,12 @@ pub struct VtableCheck {
     pub index: usize,
     /// RVA da entrada `vtable[index]` do primeiro objeto.
     pub rva: Option<u64>,
+    /// RVA do override legítimo `AActor::ProcessEvent` (mesma posição da vtable), se houver.
+    pub actor_override_rva: Option<u64>,
     pub in_image: bool,
     /// Objetos de classes diferentes amostrados.
     pub sampled: usize,
-    /// Quantos deles têm a mesma entrada (o ProcessEvent não é sobrescrito pelas classes).
+    /// Quantos deles têm a mesma entrada ou o override de `AActor`.
     pub agreeing: usize,
 }
 
@@ -78,18 +82,7 @@ impl VerificationReport {
     /// Preenche `problems` e `suggested_verified_on` a partir dos dados coletados.
     pub fn finish(mut self) -> Self {
         let mut problems = Vec::new();
-        for s in &self.signatures {
-            match s.matches {
-                0 if self.address_source == "assinatura" => {
-                    problems.push(format!("assinatura {} não encontrada", s.name));
-                }
-                0 | 1 => {}
-                n => problems.push(format!(
-                    "assinatura {} ambígua ({n} ocorrências): confirme o RVA no UE4SS",
-                    s.name
-                )),
-            }
-        }
+        problems.extend(self.signature_problems());
         if !(1_000..50_000_000).contains(&self.object_count) {
             problems.push(format!("GObjects com {} objetos", self.object_count));
         }
@@ -121,6 +114,43 @@ impl VerificationReport {
         self.suggested_verified_on = problems.is_empty().then(|| self.game_build.clone());
         self.problems = problems;
         self
+    }
+
+    /// Cada estrutura (`Estrutura/variante`) tem assinaturas alternativas: basta uma casar, mas
+    /// todas as que casam precisam apontar para o mesmo alvo.
+    fn signature_problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut structures: BTreeMap<&str, Vec<&SignatureCheck>> = BTreeMap::new();
+        for s in &self.signatures {
+            let structure = s.name.split('/').next().unwrap_or(&s.name);
+            structures.entry(structure).or_default().push(s);
+            if s.targets > 1 {
+                problems.push(format!(
+                    "assinatura {} ambígua ({} alvos diferentes em {} ocorrências): confirme o \
+                     RVA no UE4SS",
+                    s.name, s.targets, s.matches
+                ));
+            }
+        }
+        for (structure, checks) in structures {
+            if checks.iter().all(|s| s.matches == 0) {
+                if self.address_source == "assinatura" {
+                    problems.push(format!("nenhuma assinatura de {structure} encontrada"));
+                }
+                continue;
+            }
+            let rvas: BTreeSet<u64> = checks
+                .iter()
+                .filter(|s| s.targets == 1)
+                .filter_map(|s| s.rva)
+                .collect();
+            if rvas.len() > 1 {
+                problems.push(format!(
+                    "assinaturas de {structure} apontam para alvos diferentes: {rvas:x?}"
+                ));
+            }
+        }
+        problems
     }
 
     pub fn is_ok(&self) -> bool {
@@ -304,7 +334,8 @@ mod tests {
             signatures: vec![SignatureCheck {
                 name: "GObjects/mov-rax".into(),
                 pattern: "48 8B 05".into(),
-                matches: 1,
+                matches: 1_346,
+                targets: 1,
                 rva: Some(0x1234),
                 verified_on: None,
             }],
@@ -313,6 +344,7 @@ mod tests {
             process_event: VtableCheck {
                 index: 0x44,
                 rva: Some(0x100),
+                actor_override_rva: Some(0x200),
                 in_image: true,
                 sampled: 10,
                 agreeing: 10,
@@ -345,7 +377,7 @@ mod tests {
     #[test]
     fn problems_are_detected() {
         let mut r = good_report();
-        r.signatures[0].matches = 3;
+        r.signatures[0].targets = 3;
         r.process_event.agreeing = 2;
         r.detour_calls = 0;
         r.game_thread_ms = None;
@@ -354,6 +386,26 @@ mod tests {
         let r = r.finish();
         assert_eq!(r.problems.len(), 6, "{:?}", r.problems);
         assert!(r.suggested_verified_on.is_none());
+    }
+
+    #[test]
+    fn alternative_signatures_must_agree() {
+        let mut r = good_report();
+        let mut alternative = r.signatures[0].clone();
+        alternative.name = "GObjects/outra".into();
+        r.signatures.push(alternative);
+        assert!(r.clone().finish().is_ok(), "mesmo alvo");
+
+        r.signatures[1].rva = Some(0x9999);
+        assert_eq!(r.clone().finish().problems.len(), 1, "alvos diferentes");
+
+        r.signatures[1] = SignatureCheck {
+            matches: 0,
+            targets: 0,
+            rva: None,
+            ..r.signatures[1].clone()
+        };
+        assert!(r.finish().is_ok(), "basta uma alternativa casar");
     }
 
     #[test]

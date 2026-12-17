@@ -59,6 +59,7 @@ pub fn install_cast_capture(engine: &Engine) -> Result<()> {
         anyhow::bail!("OnCastSpell com parâmetros de tamanho inesperado");
     }
     let _ = OFFSETS.set(offsets);
+    engine.ensure_actor_hook();
     hooks::watch(frame.function, on_cast_spell, hooks::Phase::Pre)
         .context("observar SpellTool.OnCastSpell")
 }

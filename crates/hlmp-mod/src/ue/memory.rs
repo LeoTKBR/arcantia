@@ -7,11 +7,14 @@
 //! - nunca use `bool`/`enum` Rust para ler bytes do jogo (valores inválidos = UB).
 
 use core::ffi::c_void;
+use core::ops::Range;
 
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
+    MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
 };
+
+use crate::scan;
 
 /// Imagem do executável principal carregada na memória.
 #[derive(Debug, Clone, Copy)]
@@ -37,13 +40,41 @@ impl ModuleImage {
         }
     }
 
-    /// Bytes da imagem inteira (para varredura de assinaturas).
+    /// Cópia dos cabeçalhos DOS/PE e da tabela de seções (vazia se ilegíveis).
+    fn headers(&self) -> Vec<u8> {
+        const MAX_HEADERS: usize = 0x1_0000;
+        let size = read_checked::<u32>(self.base + 0x3C)
+            // OptionalHeader (NT + 0x18) + SizeOfHeaders (0x3C).
+            .and_then(|e_lfanew| read_checked::<u32>(self.base + e_lfanew as usize + 0x18 + 0x3C))
+            .map_or(0, |size| (size as usize).min(MAX_HEADERS));
+        if size == 0 || !is_readable(self.base, size) {
+            return Vec::new();
+        }
+        // SAFETY: páginas legíveis conferidas acima; os bytes são copiados na hora.
+        unsafe { core::slice::from_raw_parts(self.base as *const u8, size) }.to_vec()
+    }
+
+    /// Trechos legíveis das seções de código (executáveis e não graváveis pelas flags do
+    /// cabeçalho PE; ver [`scan::Section::is_code`]), para a varredura de assinaturas.
     ///
-    /// # Safety
-    /// A imagem precisa estar mapeada (sempre verdadeiro para o módulo principal).
-    pub unsafe fn bytes(&self) -> &'static [u8] {
-        // SAFETY: garantido pelo chamador; a imagem do exe vive até o fim do processo.
-        unsafe { core::slice::from_raw_parts(self.base as *const u8, self.size) }
+    /// Os trechos são fatias da imagem, que vive até o fim do processo. O código do jogo não
+    /// muda de lugar nem é descarregado; hooks (nossos ou de outro mod) trocam poucos bytes.
+    pub fn readable_code(&self) -> Vec<&'static [u8]> {
+        let headers = self.headers();
+        scan::parse_sections(&headers)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| s.is_code() && s.rva < self.size)
+            .flat_map(|s| {
+                let start = self.base + s.rva;
+                readable_ranges(start, start + s.size.min(self.size - s.rva))
+            })
+            .map(|r| {
+                // SAFETY: `readable_ranges` acabou de conferir que as páginas estão
+                // comprometidas e legíveis; são da imagem do exe, mapeada até o fim.
+                unsafe { core::slice::from_raw_parts(r.start as *const u8, r.len()) }
+            })
+            .collect()
     }
 
     /// `TimeDateStamp` (data de compilação) do cabeçalho PE: identifica o build do jogo.
@@ -61,6 +92,36 @@ impl ModuleImage {
     }
 }
 
+/// Região de páginas que contém `addr`: (fim da região, legível). `None` se a consulta falhar.
+fn query(addr: usize) -> Option<(usize, bool)> {
+    let mut info = MEMORY_BASIC_INFORMATION {
+        BaseAddress: core::ptr::null_mut(),
+        AllocationBase: core::ptr::null_mut(),
+        AllocationProtect: 0,
+        PartitionId: 0,
+        RegionSize: 0,
+        State: 0,
+        Protect: 0,
+        Type: 0,
+    };
+    // SAFETY: VirtualQuery apenas consulta; `info` é um buffer local válido.
+    let ok = unsafe {
+        VirtualQuery(
+            addr as *const c_void,
+            &mut info,
+            core::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    // PAGE_EXECUTE puro executa, mas não garante leitura.
+    let readable = info.State == MEM_COMMIT
+        && info.Protect != 0
+        && info.Protect & (PAGE_NOACCESS | PAGE_GUARD | PAGE_EXECUTE) == 0;
+    Some((info.BaseAddress as usize + info.RegionSize, readable))
+}
+
 /// `true` se `[addr, addr+len)` está em páginas comprometidas e legíveis.
 pub fn is_readable(addr: usize, len: usize) -> bool {
     if addr == 0 {
@@ -69,34 +130,32 @@ pub fn is_readable(addr: usize, len: usize) -> bool {
     let mut cursor = addr;
     let end = addr.saturating_add(len);
     while cursor < end {
-        let mut info = MEMORY_BASIC_INFORMATION {
-            BaseAddress: core::ptr::null_mut(),
-            AllocationBase: core::ptr::null_mut(),
-            AllocationProtect: 0,
-            PartitionId: 0,
-            RegionSize: 0,
-            State: 0,
-            Protect: 0,
-            Type: 0,
-        };
-        // SAFETY: VirtualQuery apenas consulta; `info` é um buffer local válido.
-        let ok = unsafe {
-            VirtualQuery(
-                cursor as *const c_void,
-                &mut info,
-                core::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
-            )
-        };
-        if ok == 0
-            || info.State != MEM_COMMIT
-            || info.Protect & (PAGE_NOACCESS | PAGE_GUARD) != 0
-            || info.Protect == 0
-        {
-            return false;
+        match query(cursor) {
+            Some((next, true)) => cursor = next,
+            _ => return false,
         }
-        cursor = info.BaseAddress as usize + info.RegionSize;
     }
     true
+}
+
+/// Partes legíveis de `[start, end)`, juntando regiões vizinhas.
+fn readable_ranges(start: usize, end: usize) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut cursor = start;
+    while cursor < end {
+        let Some((next, readable)) = query(cursor) else {
+            break;
+        };
+        let next = next.min(end);
+        if readable {
+            match out.last_mut() {
+                Some(last) if last.end == cursor => last.end = next,
+                _ => out.push(cursor..next),
+            }
+        }
+        cursor = next;
+    }
+    out
 }
 
 /// Lê um `T` (cópia) de `addr`. Retorna `None` para ponteiro nulo.
@@ -128,4 +187,38 @@ pub fn read_checked<T: Copy>(addr: usize) -> Option<T> {
 pub unsafe fn write<T: Copy>(addr: usize, value: T) {
     // SAFETY: garantido pelo chamador.
     unsafe { core::ptr::write_unaligned(addr as *mut T, value) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O próprio executável de teste serve de imagem PE real.
+    #[test]
+    fn readable_code_covers_our_own_functions() {
+        let image = ModuleImage::main().unwrap();
+        let code = image.readable_code();
+        let here = is_readable as fn(usize, usize) -> bool as usize;
+        assert!(
+            code.iter()
+                .any(|c| c.as_ptr_range().contains(&(here as *const u8)))
+        );
+        let data = &raw const VERSION as usize;
+        assert!(
+            !code
+                .iter()
+                .any(|c| c.as_ptr_range().contains(&(data as *const u8)))
+        );
+    }
+
+    static VERSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+    #[test]
+    fn checked_reads_reject_unmapped_memory() {
+        assert_eq!(read_checked::<u32>(0), None);
+        assert_eq!(read_checked::<u32>(0x10), None);
+        assert_eq!(read_checked::<u64>(usize::MAX - 3), None);
+        let value = 7u32;
+        assert_eq!(read_checked::<u32>(&raw const value as usize), Some(7));
+    }
 }

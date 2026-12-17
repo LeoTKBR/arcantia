@@ -1,10 +1,9 @@
 //! Autoteste no jogo real: coleta os dados do [`VerificationReport`].
 //!
-//! - assinaturas: quantas vezes cada padrão casa no executável (o ideal é exatamente 1) e o
-//!   RVA resolvido;
+//! - assinaturas: quantas vezes cada padrão casa no código do jogo, para quantos alvos
+//!   diferentes (o certo é exatamente 1) e o RVA resolvido;
 //! - ProcessEvent: a entrada `vtable[índice]` de objetos de classes diferentes deve ser a
-//!   mesma função (UObject::ProcessEvent quase nunca é sobrescrito) e o detour precisa ser
-//!   chamado;
+//!   mesma função ou o override de `AActor`, e o detour precisa ser chamado;
 //! - game thread: ida e volta de uma tarefa pela fila de `run_on_game_thread`;
 //! - funções do jogo usadas pelo mod existem no GObjects;
 //! - com o personagem no mundo: `K2_GetActorLocation` (ProcessEvent) bate com a posição lida
@@ -19,12 +18,11 @@ use hlmp_sdk::FunctionRef;
 use hlmp_sdk::types::FVector;
 
 use super::memory::{read, read_checked};
-use super::signatures::{GNAMES, GOBJECTS};
+use super::signatures::{GAME_THREAD_ID, GNAMES, GOBJECTS, PROCESS_EVENT, resolve};
 use super::{Engine, ObjectPtr, hooks};
 use crate::diagnostics::{
     SelfTest, SignatureCheck, VerificationReport, VtableCheck, game_build_id,
 };
-use crate::scan::{Pattern, rip_target};
 
 /// Quantos objetos de classes distintas amostrar na conferência da vtable.
 const VTABLE_SAMPLES: usize = 16;
@@ -42,26 +40,20 @@ pub fn verify(
         u32::try_from(image.size).unwrap_or(u32::MAX),
     );
 
-    // SAFETY: a imagem do executável fica mapeada durante toda a vida do processo.
-    let bytes = unsafe { image.bytes() };
-    let signatures = GOBJECTS
-        .iter()
-        .chain(GNAMES)
+    let signatures = [GOBJECTS, GNAMES, PROCESS_EVENT, GAME_THREAD_ID]
+        .into_iter()
+        .flatten()
         .map(|sig| {
-            let positions = Pattern::parse(sig.pattern)
-                .map(|p| p.find_all(bytes, 8))
-                .unwrap_or_default();
-            let rva = positions.first().and_then(|pos| {
-                let instr = image.base + pos + sig.instruction_offset;
-                let disp: i32 = read_checked(instr + sig.displacement_offset)?;
-                let target = rip_target(instr, sig.instruction_len, disp);
-                Some(target.wrapping_sub(image.base) as u64)
-            });
+            let targets = resolve(&image, sig).unwrap_or_default();
             SignatureCheck {
                 name: sig.name.to_owned(),
                 pattern: sig.pattern.to_owned(),
-                matches: positions.len(),
-                rva,
+                matches: targets.hits(),
+                targets: targets.distinct(),
+                rva: targets
+                    .most_voted()
+                    .or_else(|| targets.iter().next())
+                    .map(|rva| rva as u64),
                 verified_on: sig.verified_on.map(str::to_owned),
             }
         })
@@ -122,6 +114,7 @@ pub fn verify(
 /// Compara `vtable[índice]` entre objetos de classes diferentes.
 fn vtable_check(engine: &Engine) -> VtableCheck {
     let index = engine.process_event_index;
+    let actor_override = engine.actor_process_event();
     let total = engine.objects.len();
     let mut seen = HashSet::new();
     let (mut sampled, mut agreeing) = (0, 0);
@@ -141,7 +134,7 @@ fn vtable_check(engine: &Engine) -> VtableCheck {
         };
         if let Some(entry) = entry {
             sampled += 1;
-            if entry == engine.process_event {
+            if entry == engine.process_event || Some(entry) == actor_override {
                 agreeing += 1;
             }
         }
@@ -150,6 +143,7 @@ fn vtable_check(engine: &Engine) -> VtableCheck {
     VtableCheck {
         index,
         rva: Some(engine.process_event.wrapping_sub(engine.image.base) as u64),
+        actor_override_rva: actor_override.map(|a| a.wrapping_sub(engine.image.base) as u64),
         in_image: engine.image.contains(engine.process_event),
         sampled,
         agreeing,

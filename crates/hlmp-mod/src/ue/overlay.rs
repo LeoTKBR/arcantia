@@ -57,6 +57,7 @@ pub fn install(engine: Arc<Engine>) -> Result<()> {
         engine,
     };
     let function = receive.function;
+    overlay.engine.ensure_actor_hook();
     let _ = OVERLAY.set(overlay);
     hooks::watch(function, on_draw_hud, hooks::Phase::Post).context("observar HUD.ReceiveDrawHUD")
 }
