@@ -12,6 +12,10 @@ name = "hlmp_mod"
 # cdylib: a DLL injetada. rlib: permite testes unitários da lógica pura.
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Console de investigação do jogo ao vivo (ver `ue/console.rs`). Nunca ligue em pacotes.
+dev-console = []
+
 [dependencies]
 hlmp-protocol.workspace = true
 hlmp-net.workspace = true

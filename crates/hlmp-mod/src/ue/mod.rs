@@ -13,6 +13,10 @@
 //! Layouts usados: `hlmp_sdk::ue` (núcleo UE 4.27) e `hlmp_sdk::<pacote>` (gerados).
 
 pub mod call;
+#[cfg(feature = "dev-console")]
+pub mod console;
+#[cfg(feature = "dev-console")]
+pub mod dump;
 pub mod diagnostics;
 pub mod events;
 pub mod hooks;
@@ -286,7 +290,13 @@ impl Engine {
 
     /// Procura um objeto pelo nome no formato do dump (com cache).
     pub fn find_object(&self, full_name: &str) -> Option<ObjectPtr> {
-        if let Some(&ptr) = self.cache.lock().ok()?.get(full_name) {
+        // O ponteiro guardado pode ter morrido numa troca de mapa (classe de blueprint
+        // descarregada): só vale se o objeto ainda existir com o mesmo nome.
+        if let Some(&ptr) = self.cache.lock().ok()?.get(full_name)
+            && self.is_live(ptr)
+            // SAFETY: `is_live` confirmou que o objeto ainda está no GObjects.
+            && unsafe { self.full_name(ptr) }.as_deref() == Some(full_name)
+        {
             return Some(ptr);
         }
         let found = (0..self.objects.len()).find_map(|i| {
@@ -360,7 +370,11 @@ impl Engine {
     /// thread e guarde o resultado (há cache).
     pub fn find_class_named(&self, short: &str) -> Option<ObjectPtr> {
         let key = format!("#class:{short}");
-        if let Some(&ptr) = self.cache.lock().ok()?.get(&key) {
+        if let Some(&ptr) = self.cache.lock().ok()?.get(&key)
+            && self.is_live(ptr)
+            // SAFETY: `is_live` confirmou que o objeto ainda está no GObjects.
+            && unsafe { self.name_of(ptr) }.as_deref() == Some(short)
+        {
             return Some(ptr);
         }
         let found = (0..self.objects.len()).find_map(|i| {

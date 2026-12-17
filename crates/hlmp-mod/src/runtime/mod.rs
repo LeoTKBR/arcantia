@@ -49,6 +49,8 @@ const WEATHER_RETRY: Duration = Duration::from_secs(30);
 pub fn run_guarded() {
     let _guard = crate::logging::init();
     info!(version = env!("CARGO_PKG_VERSION"), "hlmp-mod carregado");
+    #[cfg(all(windows, feature = "dev-console"))]
+    crate::ue::console::spawn();
     let reporter = crate::data_dir().map(|d| FileReporter::new(&d));
     if let Some(r) = &reporter {
         r.stage(ModStage::Loaded, "Mod carregado no jogo");

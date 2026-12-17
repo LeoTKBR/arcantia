@@ -182,6 +182,8 @@ unsafe extern "C" fn detour(this: *mut c_void, function: *mut c_void, params: *m
         DRAINING.set(false);
     }
     let (this_u, function_u, params_u) = (this as usize, function as usize, params as usize);
+    #[cfg(feature = "dev-console")]
+    super::console::trace(this_u, function_u);
     dispatch(&PRE, this_u, function_u, params_u);
     let original = ORIGINAL.load(Ordering::Acquire);
     // SAFETY: `original` é o trampolim criado pelo MinHook para a função real.
