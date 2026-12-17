@@ -46,6 +46,16 @@ impl ModuleImage {
         unsafe { core::slice::from_raw_parts(self.base as *const u8, self.size) }
     }
 
+    /// `TimeDateStamp` (data de compilação) do cabeçalho PE: identifica o build do jogo.
+    pub fn time_date_stamp(&self) -> Option<u32> {
+        // SAFETY: cabeçalhos DOS/PE do módulo principal, sempre mapeados.
+        unsafe {
+            let e_lfanew = read::<u32>(self.base + 0x3C)? as usize;
+            // IMAGE_NT_HEADERS: Signature (4) + FileHeader.Machine (2) + NumberOfSections (2).
+            read::<u32>(self.base + e_lfanew + 8)
+        }
+    }
+
     pub fn contains(&self, addr: usize) -> bool {
         (self.base..self.base + self.size).contains(&addr)
     }

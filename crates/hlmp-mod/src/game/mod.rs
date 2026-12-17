@@ -1,42 +1,220 @@
 //! Ponte entre a lógica de sincronização e o jogo.
 //!
 //! [`GameBridge`] isola **todo** acesso ao jogo atrás de um trait. Assim:
-//! - `runtime`/`sync` são testáveis com uma implementação falsa ([`LogOnlyBridge`]);
+//! - `runtime`/`sync`/`hud` são testáveis com uma implementação falsa ([`LogOnlyBridge`]);
 //! - a implementação real (`ue_bridge`, só Windows) concentra o código `unsafe`.
 
 #[cfg(windows)]
 pub mod ue_bridge;
 
-use hlmp_protocol::{PlayerId, PlayerInfo, PlayerState};
+use hlmp_protocol::{
+    Actor, Character, CharacterLook, EntityId, EntityInfo, EntityState, PlayerId, PlayerInfo,
+    PlayerState, Target, Vec3, Weather,
+};
 use tracing::info;
 
+pub use crate::diagnostics::MovementThresholds;
+use crate::diagnostics::VerificationReport;
+use crate::hud::InputEvent;
+use crate::hud::draw::HudFrame;
+pub use crate::runtime::bootstrap::WorldPhase;
+pub use crate::sync::spells::{CastTarget, LocalCast};
+
+/// Efeito visual de um feitiço lançado por outro jogador ou entidade (#22).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpellVisual {
+    pub caster: Actor,
+    /// Nome do feitiço no jogo (`SpellInfo.effect`).
+    pub effect: String,
+    pub target: Target,
+    /// Ponto do alvo, quando conhecido (jogador/entidade/ponto).
+    pub target_position: Option<Vec3>,
+}
+
+/// Leitura bruta do movimento local para calibração (#6).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MovementSample {
+    /// `EMovementMode` da engine (valor cru).
+    pub engine_mode: u8,
+    pub velocity: Vec3,
+}
+
+/// Acesso ao jogo. Tudo que é novo tem implementação padrão "sem efeito" para as pontes
+/// de teste; a ponte real (`ue_bridge`) sobrescreve.
 pub trait GameBridge {
+    /// Em que fase o jogo está (menu, mundo...).
+    fn world_phase(&mut self) -> WorldPhase {
+        WorldPhase::InWorld
+    }
+
+    /// Pede à engine para carregar o mundo sem passar pelo menu. `new_character` abre o
+    /// criador de personagem do jogo (conta nova).
+    fn start_world(&mut self, new_character: bool) -> anyhow::Result<()> {
+        info!(new_character, "start_world (sem efeito nesta ponte)");
+        Ok(())
+    }
+
+    /// Aplica o personagem vindo do servidor: visual, casa e posição salva.
+    fn apply_character(&mut self, character: &Character) -> anyhow::Result<()> {
+        info!(name = %character.name, "apply_character (sem efeito nesta ponte)");
+        Ok(())
+    }
+
+    /// Lê o visual atual do personagem local (depois do criador do jogo).
+    fn capture_look(&mut self) -> Option<CharacterLook> {
+        None
+    }
+
     /// Estado do personagem local, ou `None` se o jogador não estiver no mundo (menu,
     /// tela de carregamento, cutscene...). O campo `seq` é preenchido pelo runtime.
     fn local_state(&mut self) -> Option<PlayerState>;
 
-    /// Um jogador remoto entrou: criar o "boneco" (puppet) que o representa.
+    /// Um jogador remoto entrou ou mudou (visual): criar/atualizar o boneco que o representa.
     fn on_player_joined(&mut self, info: &PlayerInfo);
 
-    /// Um jogador remoto saiu: destruir o puppet.
+    /// Um jogador remoto saiu: destruir o boneco.
     fn on_player_left(&mut self, player_id: PlayerId);
 
-    /// Posiciona/anima o puppet de `player_id` com o estado interpolado.
+    /// Posiciona/anima o boneco de `player_id` com o estado interpolado.
     fn apply_remote(&mut self, player_id: PlayerId, state: &PlayerState);
 
-    /// Mostra uma mensagem ao jogador (chat, avisos). Inicialmente só log.
+    /// Mostra uma mensagem ao jogador (log; o HUD tem o próprio modelo).
     fn show_message(&mut self, text: &str);
+
+    // ----- v3: bonecos, entidades e mundo -----
+
+    /// Fim do tick do runtime: a ponte pode enviar à game thread o que acumulou.
+    fn end_tick(&mut self) {}
+
+    /// O mundo foi descarregado (troca de mapa / tela de carregamento): os ponteiros dos
+    /// bonecos ficaram inválidos. A ponte esquece os atores sem destruí-los e os recria
+    /// quando o mundo voltar (#13).
+    fn on_world_unloaded(&mut self) {}
+
+    /// Sessão encerrada: destruir todos os bonecos e entidades.
+    fn clear_remotes(&mut self) {}
+
+    /// Uma criatura/NPC do servidor entrou na área de interesse (#25).
+    fn on_entity_spawned(&mut self, info: &EntityInfo) {
+        let _ = info;
+    }
+
+    /// A entidade saiu da área de interesse ou sumiu do mundo.
+    fn on_entity_despawned(&mut self, entity: EntityId) {
+        let _ = entity;
+    }
+
+    /// Posiciona/anima o boneco da entidade com o estado interpolado.
+    fn apply_entity(&mut self, entity: EntityId, state: &EntityState) {
+        let _ = (entity, state);
+    }
+
+    /// Teleporta o personagem local (reaparecimento decidido pelo servidor, #21).
+    fn teleport_local(&mut self, position: Vec3, yaw: f32) -> anyhow::Result<()> {
+        info!(?position, yaw, "teleport_local (sem efeito nesta ponte)");
+        Ok(())
+    }
+
+    /// Feitiços lançados pelo jogador local desde a última chamada (#19).
+    fn poll_local_casts(&mut self) -> Vec<LocalCast> {
+        Vec::new()
+    }
+
+    /// Reproduz o efeito visual de um feitiço remoto (sem dano: o servidor decide) (#22).
+    fn play_spell_effect(&mut self, visual: &SpellVisual) {
+        let _ = visual;
+    }
+
+    /// Hora do jogo (0–24), se disponível (#27).
+    fn game_hour(&mut self) -> Option<f32> {
+        None
+    }
+
+    /// Ajusta a hora do jogo. `frozen` = relógio parado no servidor.
+    fn set_game_time(&mut self, hour: f32, frozen: bool) -> anyhow::Result<()> {
+        let _ = (hour, frozen);
+        Ok(())
+    }
+
+    /// Aplica o clima do servidor.
+    fn set_weather(&mut self, weather: Weather) -> anyhow::Result<()> {
+        let _ = weather;
+        Ok(())
+    }
+
+    /// Impede que o jogo grave o save local enquanto conectado (#8). Devolve se o bloqueio
+    /// está ativo.
+    fn protect_local_save(&mut self) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
+    // ----- HUD e teclado (#15–#17) -----
+
+    /// Entrega o quadro do HUD para a camada gráfica.
+    fn render_hud(&mut self, frame: &HudFrame) {
+        let _ = frame;
+    }
+
+    /// Teclas desde a última chamada.
+    fn poll_input(&mut self) -> Vec<InputEvent> {
+        Vec::new()
+    }
+
+    /// Liga/desliga a captura de texto (o jogo para de receber o teclado).
+    fn set_text_capture(&mut self, capture: bool) {
+        let _ = capture;
+    }
+
+    // ----- diagnóstico (#1, #2, #6) -----
+
+    /// Autoteste da inicialização (assinaturas, vtable, game thread).
+    fn run_diagnostics(&mut self) -> Option<VerificationReport> {
+        None
+    }
+
+    /// Leitura crua do movimento local, para calibração.
+    fn movement_sample(&mut self) -> Option<MovementSample> {
+        None
+    }
 }
 
-/// Velocidade horizontal (cm/s) a partir da qual o jogador está correndo / em sprint.
-/// Valores provisórios: calibrar com as curvas `JogModeSpeedCurve`/`SprintModeSpeedCurve`.
-pub const JOG_SPEED: f32 = 250.0;
-pub const SPRINT_SPEED: f32 = 550.0;
+/// `Phoenix.HouseIds` do jogo para a casa do servidor (conferido no dump:
+/// `HOUSE_GRYFFINDOR = 0` … `HOUSE_SLYTHERIN = 3`). `None` = sem casa (não força nada).
+pub fn game_house_id(house: hlmp_protocol::House) -> Option<u8> {
+    use hlmp_protocol::House;
+    use hlmp_sdk::types::HouseIds;
+    match house {
+        House::Gryffindor => Some(HouseIds::HOUSE_GRYFFINDOR.0),
+        House::Hufflepuff => Some(HouseIds::HOUSE_HUFFLEPUFF.0),
+        House::Ravenclaw => Some(HouseIds::HOUSE_RAVENCLAW.0),
+        House::Slytherin => Some(HouseIds::HOUSE_SLYTHERIN.0),
+        House::Unknown => None,
+    }
+}
 
-/// Traduz o `EMovementMode` da engine + velocidade para o modo simplificado do protocolo.
+/// `EGenderEnum` do jogo: MALE = 0, FEMALE = 1.
+pub fn game_gender(gender: hlmp_protocol::Gender) -> Option<u8> {
+    match gender {
+        hlmp_protocol::Gender::Male => Some(0),
+        hlmp_protocol::Gender::Female => Some(1),
+        hlmp_protocol::Gender::Unknown => None,
+    }
+}
+
+/// Traduz o `EMovementMode` da engine + velocidade para o modo simplificado do protocolo,
+/// com os limiares padrão.
 pub fn classify_movement(
     mode: hlmp_sdk::types::EMovementMode,
     velocity: hlmp_protocol::Vec3,
+) -> hlmp_protocol::MovementMode {
+    classify_movement_with(mode, velocity, &MovementThresholds::default())
+}
+
+/// Como [`classify_movement`], com limiares configuráveis (`mod.toml`, #6).
+pub fn classify_movement_with(
+    mode: hlmp_sdk::types::EMovementMode,
+    velocity: hlmp_protocol::Vec3,
+    t: &MovementThresholds,
 ) -> hlmp_protocol::MovementMode {
     use hlmp_protocol::MovementMode as M;
     use hlmp_sdk::types::EMovementMode as E;
@@ -48,9 +226,9 @@ pub fn classify_movement(
         E::MOVE_Swimming => M::Swim,
         E::MOVE_Flying => M::Fly,
         E::MOVE_Walking | E::MOVE_NavWalking => match horizontal {
-            s if s < 10.0 => M::Idle,
-            s if s < JOG_SPEED => M::Walk,
-            s if s < SPRINT_SPEED => M::Jog,
+            s if s < t.idle => M::Idle,
+            s if s < t.jog => M::Walk,
+            s if s < t.sprint => M::Jog,
             _ => M::Sprint,
         },
         _ => M::Idle,
@@ -93,6 +271,34 @@ mod tests {
             MovementMode::Idle
         );
     }
+
+    #[test]
+    fn house_and_gender_mapping() {
+        use hlmp_protocol::{Gender, House};
+        assert_eq!(game_house_id(House::Gryffindor), Some(0));
+        assert_eq!(game_house_id(House::Slytherin), Some(3));
+        assert_eq!(game_house_id(House::Unknown), None);
+        assert_eq!(game_gender(Gender::Female), Some(1));
+        assert_eq!(game_gender(Gender::Unknown), None);
+    }
+
+    #[test]
+    fn custom_thresholds() {
+        let t = MovementThresholds {
+            idle: 5.0,
+            jog: 500.0,
+            sprint: 800.0,
+        };
+        let walk = EMovementMode::MOVE_Walking;
+        assert_eq!(
+            classify_movement_with(walk, Vec3::new(400.0, 0.0, 0.0), &t),
+            MovementMode::Walk
+        );
+        assert_eq!(
+            classify_movement_with(walk, Vec3::new(700.0, 0.0, 0.0), &t),
+            MovementMode::Jog
+        );
+    }
 }
 
 /// Implementação que só registra em log. Usada antes da engine estar pronta, em testes
@@ -113,5 +319,11 @@ impl GameBridge for LogOnlyBridge {
     fn apply_remote(&mut self, _player_id: PlayerId, _state: &PlayerState) {}
     fn show_message(&mut self, text: &str) {
         info!("[mensagem] {text}");
+    }
+    fn on_entity_spawned(&mut self, info: &EntityInfo) {
+        info!(entity = info.entity, name = %info.name, archetype = %info.archetype, "entidade entrou");
+    }
+    fn on_entity_despawned(&mut self, entity: EntityId) {
+        info!(entity, "entidade saiu");
     }
 }

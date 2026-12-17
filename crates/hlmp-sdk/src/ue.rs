@@ -127,6 +127,19 @@ pub mod reflection {
     pub const FPROPERTY_OFFSET: usize = 0x4C;
 }
 
+/// Layout de contêineres UE 4.27 (`TMap`/`TSet`/`TSparseArray`) — só cálculos, sem memória.
+pub mod containers {
+    /// Tamanho de um `TMap`/`TSet`.
+    pub const TMAP_SIZE: usize = 0x50;
+    /// Offset de `TSparseArray::AllocationFlags` (logo após o `TArray Data`).
+    pub const SPARSE_FLAGS_OFFSET: usize = 0x10;
+
+    /// O índice `i` do `TSparseArray` está ocupado? (`words` = dados do `TBitArray`).
+    pub fn sparse_is_allocated(words: &[u32], i: usize) -> bool {
+        words.get(i / 32).is_some_and(|w| (w >> (i % 32)) & 1 == 1)
+    }
+}
+
 const _: () = {
     assert!(core::mem::size_of::<FName>() == 0x08);
     assert!(core::mem::size_of::<TArray<u8>>() == 0x10);
@@ -145,6 +158,19 @@ mod tests {
     #[test]
     fn name_pool_locate() {
         assert_eq!(name_pool::locate(0x0002_0010), (2, 0x20));
+    }
+
+    #[test]
+    fn sparse_bits() {
+        let words = [0b1010u32, 1];
+        assert!(!containers::sparse_is_allocated(&words, 0));
+        assert!(containers::sparse_is_allocated(&words, 1));
+        assert!(containers::sparse_is_allocated(&words, 3));
+        assert!(containers::sparse_is_allocated(&words, 32));
+        assert!(
+            !containers::sparse_is_allocated(&words, 64),
+            "fora do vetor"
+        );
     }
 
     #[test]

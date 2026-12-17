@@ -19,6 +19,7 @@ classes = [
     "Engine.Player",
     "Engine.LocalPlayer",
     "Engine.GameplayStatics",       # SpawnActor, GetPlayerPawn etc. (via ProcessEvent)
+    "Engine.KismetStringLibrary",   # Conv_StringToName: FName a partir de texto (presets do servidor)
 
     # --- Atores e componentes (posição, rotação, malha) ---
     "Engine.Actor",
@@ -47,6 +48,21 @@ classes = [
     "Phoenix.PhoenixGameMode",
     "Phoenix.Biped_MovementComponent",
     "Phoenix.BipedStateComponent",
+    # --- Personagem (o servidor é a fonte de verdade do visual) ---
+    "Phoenix.AvatarPresetsManager", # LoadLookFromArrays (aplicar) e LoadAvatarPresetDefinitionsFromSaveGameDB (ler)
+    "Phoenix.SocialEnumsBlueprintLibrary", # GetHouseIDNameFromID: FName da casa para o HouseIDOverride
+    "Phoenix.SaveManager",          # AddBlockRequest/IsSaveGameBlocked: não gravar o save local durante a sessão
+
+    # --- HUD do HLMP desenhado no canvas do próprio jogo ---
+    "Engine.HUD",                   # ReceiveDrawHUD (gancho), DrawText, DrawRect, Project (nomes sobre a cabeça)
+
+    # --- Feitiços ---
+    "Phoenix.SpellTool",            # OnCastSpell (detectar o lançamento), DatabaseName, MuzzleFX2/ProjectileFiredFX2
+    "MultiFX2.MultiFX2Manager",     # SpawnFX: efeito visual (sem dano) do feitiço nos bonecos
+
+    # --- Hora do dia e clima do servidor ---
+    "GameScheduler.Scheduler",      # Get, GetSimulatedHourBP/MinuteBP, AdvanceTimeTo, StopTime
+    "Weather.WeatherMasterComponent", # GetValidWeatherPresets, SetOverrideWeather
 ]
 
 structs = [
@@ -65,4 +81,8 @@ enums = [
     "Engine.EMovementMode",
     "Phoenix.EEdgeState",
     "Phoenix.EGearHouseID",
+    "Phoenix.HouseIds",             # parâmetro de GetHouseIDNameFromID
+    "Phoenix.ESaveBlockReason",     # parâmetro de SaveManager.AddBlockRequest
+    "Engine.EAutoPossessAI",        # bonecos sem controlador de IA (Pawn.AutoPossessAI)
+    "Engine.ESpawnActorCollisionHandlingMethod", # spawn dos bonecos (AlwaysSpawn)
 ]

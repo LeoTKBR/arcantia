@@ -1,0 +1,970 @@
+//! Orquestração do mod: logs → ticket → rede → engine → bootstrap → sincronização.
+//!
+//! - [`bootstrap`]: máquina de estados (pura) que leva o jogador do menu ao mundo do servidor;
+//! - [`net`]: cliente QUIC (stream de controle + datagramas) em uma thread tokio própria,
+//!   com reconexão automática ([`reconnect`]);
+//! - [`world`]: detecção de troca de mapa (bonecos recriados no mundo novo).
+//!
+//! Toda mensagem do servidor é tratada no `match` de [`Client::on_message`]. O runtime nunca
+//! chama `ue::*`: tudo passa por [`GameBridge`].
+
+pub mod bootstrap;
+pub mod net;
+pub mod reconnect;
+pub mod world;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use hlmp_protocol::handoff::ModStage;
+use hlmp_protocol::{
+    Actor, EntityKind, MovementMode, PlayerId, PlayerState, ServerMessage, Target, Vec3, Weather,
+    Welcome,
+};
+use tracing::{debug, error, info, warn};
+
+use self::bootstrap::{Action, Bootstrap, WorldPhase};
+use self::net::{NetClient, NetEvent, NetOptions};
+use self::reconnect::Backoff;
+use self::world::{WorldTracker, WorldTransition};
+use crate::diagnostics::Calibration;
+use crate::game::{GameBridge, SpellVisual};
+use crate::handoff::config::ModConfig;
+use crate::handoff::status::{FileReporter, Reporter};
+use crate::hud::{ConnectionState, Hud, HudCommand, Nameplate, NoticeKind};
+use crate::sync::RemotePlayers;
+use crate::sync::clock::{self, WorldClock};
+use crate::sync::entities::RemoteEntities;
+use crate::sync::spells::{CastGate, SpellBook, protocol_target};
+
+/// Altura (cm) do nome acima da posição do personagem (a posição é a do centro da cápsula).
+const NAMEPLATE_HEIGHT: f32 = 110.0;
+/// Intervalo entre tentativas de bloquear o save local / conferir o bloqueio.
+const SAVE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+/// Intervalo entre tentativas de aplicar o clima depois de uma falha.
+const WEATHER_RETRY: Duration = Duration::from_secs(30);
+
+/// Ponto de entrada da thread do mod: nunca deixa um pânico escapar.
+pub fn run_guarded() {
+    let _guard = crate::logging::init();
+    info!(version = env!("CARGO_PKG_VERSION"), "hlmp-mod carregado");
+    let reporter = crate::data_dir().map(|d| FileReporter::new(&d));
+    if let Some(r) = &reporter {
+        r.stage(ModStage::Loaded, "Mod carregado no jogo");
+    }
+    let result = std::panic::catch_unwind(|| run(reporter.as_ref()));
+    let (stage, message) = match result {
+        Ok(Ok(())) => (ModStage::Finished, "Sessão encerrada".to_owned()),
+        Ok(Err(e)) => {
+            error!("hlmp-mod finalizado com erro: {e:#}");
+            (ModStage::Error, format!("{e:#}"))
+        }
+        Err(_) => {
+            error!("hlmp-mod entrou em pânico");
+            (
+                ModStage::Error,
+                "erro interno do mod (veja mod.log)".to_owned(),
+            )
+        }
+    };
+    if let Some(r) = &reporter {
+        r.stage(stage, &message);
+    }
+}
+
+fn run(reporter: Option<&FileReporter>) -> Result<()> {
+    let dir = crate::data_dir().context("diretório de dados indisponível")?;
+    let reporter: &dyn Reporter = match reporter {
+        Some(r) => r,
+        None => &crate::handoff::status::NullReporter,
+    };
+    let config = ModConfig::load(&dir)?;
+    let ticket = crate::handoff::ticket::read(&dir)?;
+    reporter.stage(
+        ModStage::Connecting,
+        &format!(
+            "Conectando a {} como {}",
+            ticket.server_address, ticket.username
+        ),
+    );
+    let net = NetClient::start_with(ticket, net_options(&config));
+    reporter.stage(ModStage::WaitingEngine, "Aguardando a engine do jogo");
+    let mut bridge = make_bridge(&config);
+    if config.diagnostics {
+        run_diagnostics(bridge.as_mut(), &dir);
+    }
+    let reason = sync_loop(
+        bridge.as_mut(),
+        &net,
+        &config,
+        reporter,
+        &AtomicBool::new(false),
+    );
+    info!(%reason, "sessão encerrada");
+    net.shutdown();
+    anyhow::ensure!(reason == "interrompido", "desconectado: {reason}");
+    Ok(())
+}
+
+/// Opções de rede a partir do `mod.toml`.
+pub fn net_options(config: &ModConfig) -> NetOptions {
+    NetOptions {
+        reconnect: config.reconnect,
+        backoff: Backoff::new(
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+            config.reconnect_max_attempts,
+        ),
+    }
+}
+
+/// Autoteste (#1, #2): grava `logs/verificacao.toml`.
+fn run_diagnostics(bridge: &mut dyn GameBridge, dir: &std::path::Path) {
+    let Some(report) = bridge.run_diagnostics() else {
+        warn!("diagnóstico indisponível (engine não localizada)");
+        return;
+    };
+    if report.is_ok() {
+        info!(build = %report.game_build, "verificação passou: endereços conferidos");
+    } else {
+        for p in &report.problems {
+            warn!(problema = %p, "verificação");
+        }
+    }
+    let path = dir.join("logs").join(crate::diagnostics::REPORT_FILE_NAME);
+    match report.to_toml() {
+        Ok(text) => {
+            if let Err(e) = std::fs::write(&path, text) {
+                warn!("não foi possível gravar {}: {e}", path.display());
+            } else {
+                info!(path = %path.display(), "relatório de verificação gravado");
+            }
+        }
+        Err(e) => warn!("relatório de verificação: {e}"),
+    }
+}
+
+#[cfg(windows)]
+fn make_bridge(config: &ModConfig) -> Box<dyn GameBridge> {
+    use std::sync::Arc;
+
+    // O GObjects só fica completo depois que o jogo carrega (a primeira execução ainda compila
+    // shaders); tentamos por até 5 minutos.
+    let deadline = Instant::now() + Duration::from_secs(300);
+    loop {
+        match crate::ue::Engine::init(config) {
+            Ok(engine) => {
+                // SAFETY: endereço validado em `Engine::init`.
+                if let Err(e) = unsafe { crate::ue::hooks::install(engine.process_event) } {
+                    warn!("hook de ProcessEvent falhou (sem tarefas na game thread): {e:#}");
+                }
+                return Box::new(crate::game::ue_bridge::UeBridge::new(
+                    Arc::new(engine),
+                    config.clone(),
+                ));
+            }
+            Err(e) if Instant::now() < deadline => {
+                warn!("engine ainda não disponível: {e:#}");
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            Err(e) => {
+                error!("engine não localizada; modo somente-log: {e:#}");
+                return Box::new(crate::game::LogOnlyBridge);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn make_bridge(_config: &ModConfig) -> Box<dyn GameBridge> {
+    Box::new(crate::game::LogOnlyBridge)
+}
+
+/// Executa as ações pedidas pelo bootstrap.
+fn perform(
+    actions: Vec<Action>,
+    bridge: &mut dyn GameBridge,
+    net: &NetClient,
+    boot: &mut Bootstrap,
+    reporter: &dyn Reporter,
+) {
+    let mut queue = actions;
+    while !queue.is_empty() {
+        let mut next = Vec::new();
+        for action in queue {
+            match action {
+                Action::StartWorld { new_character } => {
+                    if let Err(e) = bridge.start_world(new_character) {
+                        warn!("não foi possível carregar o mundo: {e:#}");
+                        reporter.stage(
+                            ModStage::Error,
+                            &format!("não foi possível carregar o mundo ({e}); use o menu do jogo"),
+                        );
+                    }
+                }
+                Action::ApplyCharacter(character) => {
+                    if let Err(e) = bridge.apply_character(&character) {
+                        warn!("falha ao aplicar o personagem do servidor: {e:#}");
+                    }
+                }
+                Action::CaptureLook => {
+                    let look = bridge.capture_look();
+                    next.extend(boot.on_captured(look, Instant::now()));
+                }
+                Action::SubmitLook(look) => net.submit_look(look),
+                Action::Status(stage, message) => reporter.stage(stage, &message),
+            }
+        }
+        queue = next;
+    }
+}
+
+/// Estado do cliente durante a sessão.
+struct Client<'a> {
+    bridge: &'a mut dyn GameBridge,
+    net: &'a NetClient,
+    config: &'a ModConfig,
+    reporter: &'a dyn Reporter,
+    remotes: RemotePlayers,
+    entities: RemoteEntities,
+    boot: Bootstrap,
+    hud: Hud,
+    spells: SpellBook,
+    gate: CastGate,
+    clock: WorldClock,
+    world: WorldTracker,
+    seq: u32,
+    local_id: Option<PlayerId>,
+    nickname: String,
+    level: u32,
+    last_local: Option<PlayerState>,
+    capture: bool,
+    connected_once: bool,
+    calibration: Option<Calibration>,
+    save_protected: bool,
+    last_save_check: Option<Instant>,
+    last_clock_check: Option<Instant>,
+    applied_weather: Option<Weather>,
+    last_weather_attempt: Option<Instant>,
+    applied_frozen: Option<bool>,
+    /// O autoteste já rodou com o personagem no mundo (testa também `K2_GetActorLocation`).
+    diagnosed_in_world: bool,
+}
+
+impl<'a> Client<'a> {
+    fn new(
+        bridge: &'a mut dyn GameBridge,
+        net: &'a NetClient,
+        config: &'a ModConfig,
+        reporter: &'a dyn Reporter,
+    ) -> Self {
+        let delay = Duration::from_millis(config.interpolation_delay_ms);
+        Self {
+            bridge,
+            net,
+            config,
+            reporter,
+            remotes: RemotePlayers::new(delay),
+            entities: RemoteEntities::new(delay),
+            boot: Bootstrap::new(config.auto_enter_world),
+            hud: Hud::new(config.key_bindings()),
+            spells: SpellBook::default(),
+            gate: CastGate::default(),
+            clock: WorldClock::default(),
+            world: WorldTracker::default(),
+            seq: 0,
+            local_id: None,
+            nickname: String::new(),
+            level: 0,
+            last_local: None,
+            capture: false,
+            connected_once: false,
+            calibration: config.calibration_log.then(Calibration::default),
+            save_protected: false,
+            last_save_check: None,
+            last_clock_check: None,
+            applied_weather: None,
+            last_weather_attempt: None,
+            applied_frozen: None,
+            diagnosed_in_world: false,
+        }
+    }
+
+    /// Nome legível de um jogador.
+    fn player_name(&self, id: PlayerId) -> String {
+        if Some(id) == self.local_id {
+            return self.nickname.clone();
+        }
+        self.remotes
+            .get(id)
+            .map(|p| p.info.nickname.clone())
+            .unwrap_or_else(|| format!("#{id}"))
+    }
+
+    fn actor_name(&self, actor: Actor) -> String {
+        match actor {
+            Actor::Player(id) if Some(id) == self.local_id => "você".into(),
+            Actor::Player(id) => self.player_name(id),
+            Actor::Entity(id) => self
+                .entities
+                .get(id)
+                .map(|e| e.info.name.clone())
+                .unwrap_or_else(|| format!("criatura #{id}")),
+        }
+    }
+
+    fn is_local(&self, actor: Actor) -> bool {
+        matches!(actor, Actor::Player(id) if Some(id) == self.local_id)
+    }
+
+    fn actor_position(&self, actor: Actor) -> Option<Vec3> {
+        match actor {
+            Actor::Player(id) if Some(id) == self.local_id => self.last_local.map(|s| s.position),
+            Actor::Player(id) => self.remotes.position(id),
+            Actor::Entity(id) => self.entities.get(id).map(|e| e.position()),
+        }
+    }
+
+    fn spell_label(&self, spell: &str) -> String {
+        self.spells
+            .by_id(spell)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| spell.to_owned())
+    }
+
+    /// Entrou (ou reentrou) no servidor.
+    fn on_connected(&mut self, welcome: Welcome, now: Instant) {
+        self.reporter.connected();
+        self.reporter.stage(
+            ModStage::Connected,
+            &format!(
+                "Conectado a {} como {}",
+                welcome.server_name, welcome.nickname
+            ),
+        );
+        let reconnect = self.connected_once;
+        self.connected_once = true;
+        self.local_id = Some(welcome.player_id);
+        self.nickname = welcome.nickname.clone();
+        self.level = welcome.level;
+
+        if reconnect {
+            // Reconciliação (#28): quem sumiu perde o boneco; entidades serão reenviadas.
+            for id in self.remotes.reconcile(&welcome.players) {
+                self.bridge.on_player_left(id);
+            }
+            for id in self.entities.ids() {
+                self.bridge.on_entity_despawned(id);
+            }
+            self.entities.clear();
+            self.hud.system("Reconectado ao servidor", now);
+            self.hud.notify("Reconectado", NoticeKind::Good, now);
+        } else {
+            for p in &welcome.players {
+                self.remotes.upsert(p.clone());
+            }
+            self.hud
+                .system(&format!("{} — {}", welcome.server_name, welcome.motd), now);
+            self.bridge
+                .show_message(&format!("{} — {}", welcome.server_name, welcome.motd));
+        }
+        for p in &welcome.players {
+            self.bridge.on_player_joined(p);
+        }
+        let pvp = format!(
+            "Modo de combate: {} — {}",
+            welcome.rules.pvp.label(),
+            welcome.rules.pvp.description()
+        );
+        self.bridge.show_message(&pvp);
+        self.hud.system(&pvp, now);
+        self.hud
+            .set_server(&welcome.server_name, welcome.rules.pvp.label());
+        self.hud.set_connection(ConnectionState::Connected);
+        self.hud.set_vitals(welcome.vitals);
+        self.hud.set_progress(welcome.level, welcome.experience);
+        self.hud.set_item_names(&welcome.items);
+        self.hud.set_inventory(welcome.inventory.clone());
+        self.spells = SpellBook::new(welcome.spells.clone());
+        self.gate.clear();
+        self.clock.update(welcome.world_time, now);
+        self.last_clock_check = None;
+        self.applied_weather = None;
+        self.applied_frozen = None;
+        self.boot.on_welcome(welcome.character);
+    }
+
+    /// Trata uma mensagem do servidor. **Toda variante nova entra aqui.**
+    fn on_message(&mut self, msg: ServerMessage, actions: &mut Vec<Action>, now: Instant) {
+        match msg {
+            ServerMessage::PlayerJoined(info) => {
+                self.hud.system(&format!("{} entrou", info.nickname), now);
+                self.hud
+                    .notify(format!("{} entrou", info.nickname), NoticeKind::Info, now);
+                self.bridge
+                    .show_message(&format!("{} entrou", info.nickname));
+                self.bridge.on_player_joined(&info);
+                self.remotes.upsert(info);
+            }
+            ServerMessage::PlayerLeft { player_id } => {
+                let name = self.player_name(player_id);
+                self.remotes.remove(player_id);
+                self.bridge.on_player_left(player_id);
+                self.bridge.show_message(&format!("{name} saiu"));
+                self.hud.system(&format!("{name} saiu"), now);
+                self.hud
+                    .notify(format!("{name} saiu"), NoticeKind::Info, now);
+            }
+            ServerMessage::PlayerUpdated(info) => {
+                self.bridge.on_player_joined(&info);
+                self.remotes.upsert(info);
+            }
+            ServerMessage::Chat { from, text } => {
+                let name = self.player_name(from);
+                self.bridge.show_message(&format!("{name}: {text}"));
+                self.hud.chat(&name, &text, now);
+            }
+            ServerMessage::Notice { text } => {
+                self.bridge.show_message(&text);
+                self.hud.system(&text, now);
+                self.hud.notify(text, NoticeKind::Warn, now);
+            }
+            ServerMessage::Kicked { reason } => {
+                let text = format!("Removido do servidor: {reason}");
+                self.bridge.show_message(&text);
+                self.hud.system(&text, now);
+                self.hud.notify(text, NoticeKind::Bad, now);
+            }
+            ServerMessage::LookSaved(look) => actions.extend(self.boot.on_look_saved(look)),
+            ServerMessage::LookRejected { reason } => {
+                actions.extend(self.boot.on_look_rejected(&reason, now));
+            }
+            ServerMessage::ExperienceGained {
+                amount,
+                total,
+                level,
+                reason,
+            } => {
+                let text = format!("+{amount} XP ({reason})");
+                self.bridge
+                    .show_message(&format!("{text} — nível {level}, total {total}"));
+                self.hud.notify(text, NoticeKind::Good, now);
+                if level > self.level {
+                    self.hud.notify(
+                        format!("Você subiu para o nível {level}!"),
+                        NoticeKind::Good,
+                        now,
+                    );
+                }
+                self.level = level;
+                self.hud.set_progress(level, total);
+            }
+            // --- v3 ---
+            ServerMessage::SpellCast {
+                caster,
+                spell,
+                target,
+            } => self.on_spell_cast(caster, &spell, target),
+            ServerMessage::SpellRejected { spell, reason } => {
+                let name = self.spell_label(&spell);
+                self.hud
+                    .notify(format!("{name}: {reason}"), NoticeKind::Warn, now);
+            }
+            ServerMessage::Damaged(event) => {
+                self.apply_vitals(event.target, event.vitals);
+                let amount = event.amount.round();
+                if self.is_local(event.target) {
+                    let by = event
+                        .source
+                        .map(|s| format!(" ({})", self.actor_name(s)))
+                        .unwrap_or_default();
+                    self.hud
+                        .notify(format!("-{amount} de vida{by}"), NoticeKind::Bad, now);
+                } else if event.source.is_some_and(|s| self.is_local(s)) {
+                    let name = self.actor_name(event.target);
+                    self.hud
+                        .notify(format!("{amount} de dano em {name}"), NoticeKind::Good, now);
+                }
+            }
+            ServerMessage::VitalsChanged { actor, vitals } => self.apply_vitals(actor, vitals),
+            ServerMessage::Died { actor, killer } => {
+                let by = killer
+                    .map(|k| format!(" por {}", self.actor_name(k)))
+                    .unwrap_or_default();
+                if self.is_local(actor) {
+                    self.hud.set_dead(true);
+                    self.hud
+                        .notify(format!("Você foi derrotado{by}"), NoticeKind::Bad, now);
+                } else {
+                    if let Actor::Entity(id) = actor
+                        && let Some(e) = self.entities.get(id)
+                    {
+                        let max = e.info.vitals.max_health;
+                        self.entities.set_vitals(
+                            id,
+                            hlmp_protocol::Vitals {
+                                health: 0.0,
+                                max_health: max,
+                            },
+                        );
+                    }
+                    let name = self.actor_name(actor);
+                    let kind = if killer.is_some_and(|k| self.is_local(k)) {
+                        NoticeKind::Good
+                    } else {
+                        NoticeKind::Info
+                    };
+                    self.hud
+                        .notify(format!("{name} foi derrotado{by}"), kind, now);
+                }
+            }
+            ServerMessage::Respawned {
+                player_id,
+                position,
+                yaw,
+                vitals,
+            } => {
+                if Some(player_id) == self.local_id {
+                    if let Err(e) = self.bridge.teleport_local(position, yaw) {
+                        warn!("não foi possível reaparecer no ponto do servidor: {e:#}");
+                    }
+                    self.hud.set_vitals(vitals);
+                    self.hud.set_dead(false);
+                    self.hud.notify("Você reapareceu", NoticeKind::Good, now);
+                } else {
+                    debug!(player_id, "jogador remoto reapareceu");
+                }
+            }
+            ServerMessage::EntitiesSpawned(list) => {
+                for info in list {
+                    if self.entities.spawn(info.clone(), now) {
+                        self.bridge.on_entity_spawned(&info);
+                    } else {
+                        warn!(entity = info.entity, "limite de entidades atingido");
+                    }
+                }
+            }
+            ServerMessage::EntitiesDespawned(ids) => {
+                for id in ids {
+                    if self.entities.despawn(id).is_some() {
+                        self.bridge.on_entity_despawned(id);
+                    }
+                }
+            }
+            ServerMessage::Inventory(inventory) => self.hud.set_inventory(inventory),
+            ServerMessage::ItemsReceived {
+                items,
+                gold,
+                reason,
+            } => {
+                let mut parts: Vec<String> = items
+                    .iter()
+                    .map(|s| format!("{}× {}", s.quantity, self.hud.item_name(&s.item)))
+                    .collect();
+                if gold > 0 {
+                    parts.push(format!("{gold} ouro"));
+                }
+                if !parts.is_empty() {
+                    self.hud.notify(
+                        format!("Recebido: {} ({reason})", parts.join(", ")),
+                        NoticeKind::Good,
+                        now,
+                    );
+                }
+            }
+            ServerMessage::Dialogue(dialogue) => self.hud.open_dialogue(dialogue),
+            ServerMessage::PurchaseCompleted {
+                item,
+                quantity,
+                total_price,
+            } => {
+                self.hud.notify(
+                    format!("Comprado: {quantity}× {item} por {total_price} ouro"),
+                    NoticeKind::Good,
+                    now,
+                );
+            }
+            ServerMessage::PurchaseRejected { reason } => {
+                self.hud
+                    .notify(format!("Compra recusada: {reason}"), NoticeKind::Bad, now);
+            }
+            ServerMessage::WorldTime(time) => {
+                if self.clock.weather() != Some(time.weather) {
+                    self.hud.notify(
+                        format!("Clima: {}", time.weather.label()),
+                        NoticeKind::Info,
+                        now,
+                    );
+                }
+                self.clock.update(time, now);
+                self.last_clock_check = None;
+            }
+            ServerMessage::Welcome(_) | ServerMessage::Rejected(_) | ServerMessage::Status(_) => {}
+        }
+    }
+
+    fn apply_vitals(&mut self, actor: Actor, vitals: hlmp_protocol::Vitals) {
+        match actor {
+            Actor::Player(id) if Some(id) == self.local_id => self.hud.set_vitals(vitals),
+            Actor::Player(_) => {}
+            Actor::Entity(id) => self.entities.set_vitals(id, vitals),
+        }
+    }
+
+    /// Feitiço lançado por alguém por perto (#22): só o efeito visual.
+    fn on_spell_cast(&mut self, caster: Actor, spell: &str, target: Target) {
+        if self.is_local(caster) || !self.config.spell_effects {
+            return; // o jogo já desenhou o nosso
+        }
+        let Some(info) = self.spells.by_id(spell) else {
+            debug!(spell, "feitiço desconhecido no SpellCast");
+            return;
+        };
+        let target_position = match target {
+            Target::Caster => self.actor_position(caster),
+            Target::Player(id) => self.actor_position(Actor::Player(id)),
+            Target::Entity(id) => self.actor_position(Actor::Entity(id)),
+            Target::Point(p) => Some(p),
+        };
+        let visual = SpellVisual {
+            caster,
+            effect: info.effect.clone(),
+            target,
+            target_position,
+        };
+        self.bridge.play_spell_effect(&visual);
+    }
+
+    /// Feitiços do jogador local → servidor (#19).
+    fn report_local_casts(&mut self, now: Instant) {
+        for cast in self.bridge.poll_local_casts() {
+            if !self.config.report_spells {
+                continue;
+            }
+            let Some(spell) = self.spells.resolve(&cast.game_spell) else {
+                debug!(game_spell = %cast.game_spell, "feitiço do jogo sem correspondente no servidor");
+                continue;
+            };
+            let Some(target) = protocol_target(spell, cast.target) else {
+                debug!(spell = %spell.id, "feitiço de dano sem alvo: não relatado");
+                continue;
+            };
+            if !self.gate.allow(spell, now) {
+                continue;
+            }
+            self.net.cast_spell(spell.id.clone(), target);
+        }
+    }
+
+    /// Hora do dia e clima do servidor (#27).
+    fn sync_world_time(&mut self, now: Instant) {
+        if !self.config.sync_world_time {
+            return;
+        }
+        if let Some(weather) = self.clock.weather()
+            && self.applied_weather != Some(weather)
+            && self
+                .last_weather_attempt
+                .is_none_or(|t| now.saturating_duration_since(t) >= WEATHER_RETRY)
+        {
+            self.last_weather_attempt = Some(now);
+            match self.bridge.set_weather(weather) {
+                Ok(()) => self.applied_weather = Some(weather),
+                Err(e) => warn!("clima do servidor não aplicado: {e:#}"),
+            }
+        }
+        if self
+            .last_clock_check
+            .is_some_and(|t| now.saturating_duration_since(t) < clock::CHECK_INTERVAL)
+        {
+            return;
+        }
+        self.last_clock_check = Some(now);
+        let Some(server_hour) = self.clock.hour_at(now) else {
+            return;
+        };
+        let frozen = self.clock.frozen();
+        let frozen_changed = self.applied_frozen != Some(frozen);
+        let target = match self.bridge.game_hour() {
+            Some(game_hour) => clock::correction(server_hour, game_hour),
+            None => return,
+        };
+        if target.is_some() || frozen_changed {
+            match self.bridge.set_game_time(server_hour, frozen) {
+                Ok(()) => self.applied_frozen = Some(frozen),
+                Err(e) => warn!("hora do servidor não aplicada: {e:#}"),
+            }
+        }
+    }
+
+    /// Bloqueia o save local (#8) e confere periodicamente.
+    fn protect_save(&mut self, phase: WorldPhase, now: Instant) {
+        if !self.config.block_local_saves || phase == WorldPhase::NotReady {
+            return;
+        }
+        if self
+            .last_save_check
+            .is_some_and(|t| now.saturating_duration_since(t) < SAVE_CHECK_INTERVAL)
+        {
+            return;
+        }
+        self.last_save_check = Some(now);
+        match self.bridge.protect_local_save() {
+            Ok(true) => {
+                if !self.save_protected {
+                    info!("save local bloqueado durante a sessão");
+                }
+                self.save_protected = true;
+            }
+            Ok(false) => {
+                if self.save_protected {
+                    warn!("o bloqueio do save local foi removido pelo jogo; reaplicando");
+                }
+                self.save_protected = false;
+            }
+            Err(e) => debug!("bloqueio do save local ainda indisponível: {e:#}"),
+        }
+    }
+
+    fn on_world_transition(&mut self, transition: WorldTransition) {
+        match transition {
+            WorldTransition::Unloaded => {
+                info!("mundo descarregado: bonecos serão recriados no próximo mapa");
+                self.bridge.on_world_unloaded();
+                self.save_protected = false;
+                self.last_save_check = None;
+                self.applied_weather = None;
+                self.applied_frozen = None;
+                self.last_clock_check = None;
+            }
+            WorldTransition::Loaded => {
+                info!("personagem local no mundo");
+                if self.config.diagnostics
+                    && !self.diagnosed_in_world
+                    && let Some(dir) = crate::data_dir()
+                {
+                    // Segunda rodada, agora com o personagem: inclui o teste de ProcessEvent
+                    // real (`K2_GetActorLocation` × memória).
+                    self.diagnosed_in_world = true;
+                    run_diagnostics(&mut *self.bridge, &dir);
+                }
+            }
+        }
+    }
+
+    /// Sincronização por tick, depois que o personagem do servidor foi aplicado.
+    fn sync_playing(&mut self, now: Instant) {
+        if let Some(mut state) = self.bridge.local_state() {
+            self.seq = self.seq.wrapping_add(1);
+            state.seq = self.seq;
+            self.net.send_state(state);
+            self.last_local = Some(state);
+        } else {
+            self.last_local = None;
+        }
+        if let Some(cal) = self.calibration.as_mut()
+            && let Some(sample) = self.bridge.movement_sample()
+        {
+            let v = sample.velocity;
+            let horizontal = (v.x * v.x + v.y * v.y).sqrt();
+            let class = self
+                .last_local
+                .map(|s| s.movement)
+                .unwrap_or(MovementMode::Idle);
+            cal.record(sample.engine_mode, class, horizontal, v.z);
+            if cal.due(now) {
+                info!("{}", cal.report());
+            }
+        }
+        let remote_states: Vec<(PlayerId, PlayerState)> = self.remotes.sample(now).collect();
+        for (id, state) in &remote_states {
+            self.bridge.apply_remote(*id, state);
+        }
+        let entity_states: Vec<_> = self.entities.sample(now).collect();
+        for (id, state) in &entity_states {
+            self.bridge.apply_entity(*id, state);
+        }
+        self.report_local_casts(now);
+        self.sync_world_time(now);
+
+        // HUD: NPC ao alcance e nomes sobre a cabeça (#14).
+        let local = self.last_local.map(|s| s.position);
+        let target = local.and_then(|p| {
+            self.entities
+                .nearest_interactive(p, self.config.interact_distance)
+                .map(|e| (e.entity, e.name.clone()))
+        });
+        self.hud.set_interact_target(target);
+        let mut plates = Vec::new();
+        if let Some(local) = local {
+            let max = self.config.nameplate_distance;
+            for (id, state) in &remote_states {
+                if state.position.distance(local) <= max {
+                    plates.push(Nameplate {
+                        world: above(state.position),
+                        text: self.player_name(*id),
+                        hostile: false,
+                    });
+                }
+            }
+            for (id, state) in &entity_states {
+                if state.position.distance(local) > max {
+                    continue;
+                }
+                if let Some(e) = self.entities.get(*id) {
+                    let text = match e.info.kind {
+                        EntityKind::Npc => e.info.name.clone(),
+                        EntityKind::Creature => format!("{} (nv {})", e.info.name, e.info.level),
+                    };
+                    plates.push(Nameplate {
+                        world: above(state.position),
+                        text,
+                        hostile: e.info.disposition == hlmp_protocol::Disposition::Hostile,
+                    });
+                }
+            }
+        }
+        self.hud.set_nameplates(plates);
+    }
+
+    fn on_hud_commands(&mut self, commands: Vec<HudCommand>) {
+        for cmd in commands {
+            match cmd {
+                HudCommand::SendChat(text) => self.net.chat(text),
+                HudCommand::Interact(entity) => self.net.interact(entity),
+                HudCommand::Buy { npc, item } => self.net.buy(npc, item, 1),
+                HudCommand::Respawn => self.net.respawn(),
+            }
+        }
+    }
+
+    fn update_hud(&mut self, now: Instant) {
+        for event in self.bridge.poll_input() {
+            let cmds = self.hud.on_input(event, now);
+            self.on_hud_commands(cmds);
+        }
+        let capture = self.hud.wants_capture();
+        if capture != self.capture {
+            self.capture = capture;
+            self.bridge.set_text_capture(capture);
+        }
+        self.hud.prune(now);
+        self.hud
+            .set_players(self.remotes.infos().map(|p| p.nickname.clone()).collect());
+        self.hud
+            .set_clock(self.clock.hour_at(now).zip(self.clock.weather()));
+        if self.config.hud {
+            let frame = self.hud.frame(now);
+            self.bridge.render_hud(&frame);
+        }
+    }
+
+    /// Sessão encerrada de vez: limpa tudo.
+    fn on_disconnected(&mut self, reason: &str) {
+        for id in self.remotes.ids() {
+            self.bridge.on_player_left(id);
+        }
+        for id in self.entities.ids() {
+            self.bridge.on_entity_despawned(id);
+        }
+        self.remotes.clear();
+        self.entities.clear();
+        self.bridge.clear_remotes();
+        self.bridge.show_message(&format!("Desconectado: {reason}"));
+        self.hud
+            .set_connection(ConnectionState::Disconnected(reason.to_owned()));
+        if self.capture {
+            self.capture = false;
+            self.bridge.set_text_capture(false);
+        }
+        if self.config.hud {
+            let frame = self.hud.frame(Instant::now());
+            self.bridge.render_hud(&frame);
+        }
+        self.reporter
+            .stage(ModStage::Error, &format!("Desconectado: {reason}"));
+    }
+}
+
+fn above(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z + NAMEPLATE_HEIGHT)
+}
+
+/// Loop de sincronização. Retorna o motivo do fim (desconexão ou `stop`).
+pub fn sync_loop(
+    bridge: &mut dyn GameBridge,
+    net: &NetClient,
+    config: &ModConfig,
+    reporter: &dyn Reporter,
+    stop: &AtomicBool,
+) -> String {
+    let period = Duration::from_secs_f64(1.0 / f64::from(config.sync_rate.max(1)));
+    let mut client = Client::new(bridge, net, config, reporter);
+
+    loop {
+        let tick_start = Instant::now();
+        if stop.load(Ordering::Relaxed) {
+            client.bridge.clear_remotes();
+            return "interrompido".into();
+        }
+        let now = Instant::now();
+
+        let mut actions = Vec::new();
+        for event in net.poll() {
+            match event {
+                NetEvent::Connected(welcome) => client.on_connected(*welcome, now),
+                NetEvent::Message(msg) => client.on_message(*msg, &mut actions, now),
+                NetEvent::Snapshot(snapshot) => client.remotes.apply_snapshot(&snapshot, now),
+                NetEvent::Entities(snapshot) => client.entities.apply_snapshot(&snapshot, now),
+                NetEvent::ConnectionLost {
+                    reason,
+                    retry_in,
+                    attempt,
+                } => {
+                    warn!(%reason, attempt, "conexão perdida; tentando de novo");
+                    client.hud.set_connection(ConnectionState::Reconnecting {
+                        attempt,
+                        retry_at: now + retry_in,
+                    });
+                    client
+                        .hud
+                        .notify(format!("Conexão perdida: {reason}"), NoticeKind::Warn, now);
+                    client.reporter.stage(
+                        ModStage::Connecting,
+                        &format!("Conexão perdida ({reason}); reconectando..."),
+                    );
+                }
+                NetEvent::Disconnected(reason) => {
+                    client.on_disconnected(&reason);
+                    return reason;
+                }
+            }
+        }
+
+        let phase = client.bridge.world_phase();
+        if let Some(t) = client.world.update(phase) {
+            client.on_world_transition(t);
+        }
+        actions.extend(client.boot.step(phase, now));
+        perform(
+            actions,
+            client.bridge,
+            net,
+            &mut client.boot,
+            client.reporter,
+        );
+        client.protect_save(phase, now);
+
+        // Só sincroniza depois que o personagem do servidor foi aplicado.
+        if client.boot.is_playing() {
+            client.sync_playing(now);
+        }
+        client.update_hud(now);
+        client.bridge.end_tick();
+
+        if let Some(rest) = period.checked_sub(tick_start.elapsed()) {
+            std::thread::sleep(rest);
+        }
+    }
+}

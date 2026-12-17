@@ -37,13 +37,25 @@ impl Pattern {
 
     /// Posição da primeira ocorrência em `haystack`.
     pub fn find(&self, haystack: &[u8]) -> Option<usize> {
-        let first = self.0[0]?; // parse garante que o primeiro byte não é curinga
+        self.positions(haystack).next()
+    }
+
+    /// Até `limit` ocorrências (para conferir se a assinatura é única, #1).
+    pub fn find_all(&self, haystack: &[u8], limit: usize) -> Vec<usize> {
+        self.positions(haystack).take(limit).collect()
+    }
+
+    fn positions<'a>(&'a self, haystack: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+        // `parse` garante que o primeiro byte não é curinga.
+        let first = self.0.first().copied().flatten();
         let n = self.0.len();
-        if haystack.len() < n {
-            return None;
-        }
-        (0..=haystack.len() - n).find(|&i| {
-            haystack[i] == first
+        let end = if first.is_some() && haystack.len() >= n {
+            haystack.len() - n + 1
+        } else {
+            0
+        };
+        (0..end).filter(move |&i| {
+            Some(haystack[i]) == first
                 && self
                     .0
                     .iter()
@@ -69,6 +81,15 @@ mod tests {
         let hay = [0x90, 0x48, 0x8B, 0x05, 1, 2, 3, 4, 0x48, 0xC3];
         assert_eq!(p.find(&hay), Some(1));
         assert_eq!(Pattern::parse("48 8B 06").unwrap().find(&hay), None);
+    }
+
+    #[test]
+    fn finds_all_occurrences() {
+        let p = Pattern::parse("AA ?? CC").unwrap();
+        let hay = [0xAA, 0x01, 0xCC, 0xAA, 0x02, 0xCC, 0xAA];
+        assert_eq!(p.find_all(&hay, 10), vec![0, 3]);
+        assert_eq!(p.find_all(&hay, 1), vec![0]);
+        assert!(p.find_all(&[0xAA], 10).is_empty());
     }
 
     #[test]

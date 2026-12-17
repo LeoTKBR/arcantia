@@ -3,12 +3,22 @@
 //! - [`memory`]: leitura/escrita de memória e imagem do executável;
 //! - [`signatures`]: padrões de bytes para achar GObjects e FNamePool;
 //! - [`hooks`]: hook de `UObject::ProcessEvent` e fila de tarefas da *game thread*;
+//! - [`call`]: chamadas refletidas com parâmetros resolvidos por nome em runtime;
+//! - [`overlay`]: HUD do HLMP desenhado no canvas do `AHUD` do jogo;
+//! - [`input`]: teclado (subclasse da janela do jogo) para o chat e atalhos;
+//! - [`events`]: eventos do jogo capturados no ProcessEvent (feitiço lançado);
+//! - [`diagnostics`]: autoteste de assinaturas, vtable e game thread;
 //! - [`Engine`]: GObjects + FNamePool + busca de objetos por nome + chamada de funções.
 //!
 //! Layouts usados: `hlmp_sdk::ue` (núcleo UE 4.27) e `hlmp_sdk::<pacote>` (gerados).
 
+pub mod call;
+pub mod diagnostics;
+pub mod events;
 pub mod hooks;
+pub mod input;
 pub mod memory;
+pub mod overlay;
 pub mod signatures;
 
 use std::collections::HashMap;
@@ -24,11 +34,14 @@ use tracing::{debug, info};
 
 use self::memory::{ModuleImage, read, read_checked};
 use self::signatures::Signature;
-use crate::config::ModConfig;
+use crate::handoff::config::ModConfig;
 use crate::scan::{Pattern, rip_target};
 
 /// `RF_ClassDefaultObject`: objeto "Default__" (modelo da classe), nunca uma instância real.
 pub const RF_CLASS_DEFAULT_OBJECT: i32 = 0x10;
+/// `EInternalObjectFlags::Unreachable` e `PendingKill` (UE 4.27), em `FUObjectItem::Flags`.
+pub const INTERNAL_UNREACHABLE: i32 = 1 << 28;
+pub const INTERNAL_PENDING_KILL: i32 = 1 << 29;
 
 /// Ponteiro cru para um `UObject` do jogo.
 pub type ObjectPtr = usize;
@@ -144,7 +157,13 @@ pub struct Engine {
     pub objects: Objects,
     /// Endereço de `UObject::ProcessEvent`.
     pub process_event: usize,
+    /// De onde vieram os endereços: `assinatura` ou `mod.toml`.
+    pub address_source: &'static str,
+    /// Índice usado para o ProcessEvent na vtable.
+    pub process_event_index: usize,
     cache: Mutex<HashMap<String, ObjectPtr>>,
+    /// Quadros de chamada já montados (a reflexão é lida uma vez por função).
+    frames: Mutex<HashMap<&'static str, call::CallFrame>>,
 }
 
 impl Engine {
@@ -166,12 +185,20 @@ impl Engine {
         let gnames = locate(&image, signatures::GNAMES, config.gnames_rva)
             .context("FNamePool não localizado (ajuste `gnames_rva` em mod.toml)")?;
 
+        let address_source = if config.gobjects_rva.is_some() || config.gnames_rva.is_some() {
+            "mod.toml"
+        } else {
+            "assinatura"
+        };
         let mut engine = Self {
             image,
             names: Names { pool: gnames },
             objects: Objects { array: gobjects },
             process_event: 0,
+            address_source,
+            process_event_index: config.process_event_vtable_index,
             cache: Mutex::new(HashMap::new()),
+            frames: Mutex::new(HashMap::new()),
         };
         engine.validate()?;
 
@@ -308,6 +335,61 @@ impl Engine {
                 }
             }
             false
+        }
+    }
+
+    /// `true` se `obj` ainda é um objeto vivo no GObjects (mesmo índice, sem `PendingKill` nem
+    /// `Unreachable`). Usado antes de mexer em bonecos: o jogo pode destruí-los (troca de mapa).
+    pub fn is_live(&self, obj: ObjectPtr) -> bool {
+        let Some(header) = read_checked::<UObjectBase>(obj) else {
+            return false;
+        };
+        let Ok(index) = usize::try_from(header.internal_index) else {
+            return false;
+        };
+        // SAFETY: `item` valida o índice contra `num_elements` e lê o chunk do GObjects.
+        let Some(item) = (unsafe { self.objects.item(index) }) else {
+            return false;
+        };
+        item.object as usize == obj
+            && item.flags & (INTERNAL_PENDING_KILL | INTERNAL_UNREACHABLE) == 0
+    }
+
+    /// Classe (`UClass*`) pelo nome curto, como o servidor usa em `EntityInfo.archetype`
+    /// (`BP_Enemy_Character_C`, `NPC_Character`). Varre o GObjects (caro): chame fora da game
+    /// thread e guarde o resultado (há cache).
+    pub fn find_class_named(&self, short: &str) -> Option<ObjectPtr> {
+        let key = format!("#class:{short}");
+        if let Some(&ptr) = self.cache.lock().ok()?.get(&key) {
+            return Some(ptr);
+        }
+        let found = (0..self.objects.len()).find_map(|i| {
+            // SAFETY: índices dentro de `len`; objetos vêm do próprio GObjects.
+            unsafe {
+                let obj = self.objects.get(i)?;
+                if self.name_of(obj)? != short {
+                    return None;
+                }
+                let class = self.header(obj)?.class_private as usize;
+                let kind = self.name_of(class)?;
+                kind.ends_with("Class").then_some(obj)
+            }
+        })?;
+        debug!(
+            short,
+            ptr = format_args!("0x{found:x}"),
+            "classe localizada"
+        );
+        self.cache.lock().ok()?.insert(key, found);
+        Some(found)
+    }
+
+    /// Esquece um objeto do cache de buscas (nome completo ou curto de classe): usado quando
+    /// o ponteiro guardado deixou de ser válido (classe de blueprint descarregada).
+    pub fn evict_cached(&self, name: &str) {
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.remove(name);
+            cache.remove(&format!("#class:{name}"));
         }
     }
 

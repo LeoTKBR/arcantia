@@ -3,16 +3,31 @@
 Esta DLL roda **dentro do processo do jogo**. Um erro aqui derruba o Hogwarts Legacy do jogador.
 Detalhes técnicos: [docs/mod-runtime.md](../../docs/mod-runtime.md).
 
-## Camadas (não pule camadas)
+## Pastas e camadas (não pule camadas)
 
 ```
-runtime.rs  ──>  sync/ (puro)  ──>  game::GameBridge (trait)
-                 net.rs (thread tokio)      └── game/ue_bridge.rs  ──>  ue/ (unsafe, Windows)
+handoff/ (config, ticket, status)     ← arquivos trocados com o launcher
+runtime/mod.rs ──> runtime/bootstrap.rs (máquina de estados pura)
+     │         ──> runtime/net.rs (thread tokio, reconexão) + reconnect.rs, world.rs (puros)
+     ├──> hud/ (puro: modelo do HUD, teclas, quadro de desenho)
+     ├──> diagnostics.rs (puro: relatório de verificação, calibração)
+     └──> sync/ (puro: interp, bonecos, entidades, feitiços, relógio) ──> game::GameBridge (trait)
+                               └── game/ue_bridge/ (calls, puppets, spells)
+                                        └──> ue/ (unsafe, Windows: memory, call, hooks,
+                                                  overlay, input, events, diagnostics)
+scan.rs (puro)  ← usado por ue/ para achar GObjects/GNames
 ```
 
-- `runtime`, `sync`, `net`, `ticket`, `config`, `scan`: **sem `unsafe`, sem Windows**, com testes unitários.
-- `ue/` e `game/ue_bridge.rs`: únicos lugares com acesso à memória do jogo. Compilam só em Windows (`#[cfg(windows)]`).
+- `runtime/`, `sync/`, `hud/`, `handoff/`, `diagnostics.rs`, `scan.rs`: **sem `unsafe`, sem Windows**, com testes unitários.
+- `ue/` e `game/ue_bridge/`: únicos lugares com acesso à memória do jogo. Compilam só em Windows (`#[cfg(windows)]`).
+- Observadores de funções do jogo (`ue::hooks::watch`) rodam na game thread: só copiam valores (sem buscas no
+  GObjects, sem alocação grande, sem bloquear — use `try_lock`).
+- `runtime` e `sync` **nunca** chamam `ue::*`: tudo passa por `GameBridge` (entrar no mundo, aplicar/capturar o
+  visual, posição, mensagens na tela).
+- O **servidor é a fonte de verdade**: o mod só aplica o que vem dele (personagem, visual, posição salva, regras de
+  PvP, XP). Nada no cliente decide progresso, dano ou abate; o mod apenas relata eventos para o servidor validar.
 - Para testar lógica nova, implemente-a fora de `ue/` e use um `GameBridge` falso (ver `tests/sync_e2e.rs`).
+- Mensagem nova do servidor (`ServerMessage`) ⇒ trate no `match` de `runtime/mod.rs` (o compilador obriga).
 
 ## Regras de `unsafe`
 

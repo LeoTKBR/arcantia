@@ -1,24 +1,36 @@
 //! `hlmp-mod`: DLL injetada no processo do Hogwarts Legacy pelo launcher.
 //!
-//! Fluxo (ver `docs/architecture.md`):
+//! Fluxo (ver `docs/architecture.md` e `docs/mod-runtime.md`):
 //! 1. `DllMain` cria uma thread e retorna imediatamente (nada pesado sob o loader lock);
-//! 2. [`runtime::run`] inicia logs, lê o ticket do launcher e conecta ao servidor ([`net`]);
+//! 2. [`runtime`] inicia logs, lê o ticket do launcher ([`handoff`]) e conecta ao servidor
+//!    ([`runtime::net`]);
 //! 3. inicializa a ponte com a engine ([`game`]: GObjects, FNamePool, hook de ProcessEvent);
-//! 4. loop de sincronização: envia o estado local e aplica o estado remoto
-//!    interpolado ([`sync`]).
+//! 4. [`runtime::bootstrap`]: entra no mundo sem o menu, cria (conta nova) ou aplica o
+//!    personagem que veio do servidor — o servidor é a fonte de verdade;
+//! 5. loop de sincronização: envia o estado local e aplica o estado remoto interpolado
+//!    ([`sync`]). O andamento vai para o launcher via [`handoff::status`].
 //!
-//! Módulos sem dependência do Windows (`net`, `sync`, `ticket`, `config`) têm testes
-//! unitários e compilam em qualquer plataforma; o que toca a memória do jogo fica em
-//! `ue` e `game::ue_bridge` (somente Windows).
+//! Organização das pastas:
+//! - `handoff/` — arquivos trocados com o launcher: `config`, `ticket`, `status`;
+//! - `runtime/` — orquestração, `bootstrap` (máquina de estados) e `net` (cliente);
+//! - `sync/` — interpolação, bonecos remotos, entidades, feitiços e relógio do mundo;
+//! - `hud/` — modelo puro da interface na tela (chat, avisos, painéis, teclas);
+//! - `diagnostics` — relatório de verificação (`verificacao.toml`) e calibração;
+//! - `game/` — trait [`game::GameBridge`] e sua implementação na engine (`ue_bridge`);
+//! - `ue/` — acesso cru à Unreal Engine (memória, chamadas, hooks). Só Windows;
+//! - `scan.rs` — busca de assinaturas (pura, testada em qualquer plataforma).
+//!
+//! Tudo fora de `ue/` e `game::ue_bridge` é livre de `unsafe` e de Windows, com testes
+//! unitários que rodam em qualquer plataforma.
 
-pub mod config;
+pub mod diagnostics;
 pub mod game;
+pub mod handoff;
+pub mod hud;
 pub mod logging;
-pub mod net;
 pub mod runtime;
 pub mod scan;
 pub mod sync;
-pub mod ticket;
 #[cfg(windows)]
 pub mod ue;
 

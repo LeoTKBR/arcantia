@@ -375,6 +375,39 @@ pub mod coreuobject {
 
 /// Pacote UE `Engine`.
 pub mod engine {
+    /// `Enum Engine.EAutoPossessAI` (`uint8`).
+    ///
+    /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct EAutoPossessAI(pub u8);
+    impl EAutoPossessAI {
+        pub const Disabled: Self = Self(0);
+        pub const PlacedInWorld: Self = Self(1);
+        pub const Spawned: Self = Self(2);
+        pub const PlacedInWorldOrSpawned: Self = Self(3);
+        pub const EAutoPossessAI_MAX: Self = Self(4);
+        /// Nome da variante, se conhecido.
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("Disabled"),
+                1 => Some("PlacedInWorld"),
+                2 => Some("Spawned"),
+                3 => Some("PlacedInWorldOrSpawned"),
+                4 => Some("EAutoPossessAI_MAX"),
+                _ => None,
+            }
+        }
+    }
+    impl core::fmt::Debug for EAutoPossessAI {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match self.name() {
+                Some(n) => write!(f, "EAutoPossessAI::{n}"),
+                None => write!(f, "EAutoPossessAI({})", self.0),
+            }
+        }
+    }
+
     /// `Enum Engine.EMovementMode` (`uint8`).
     ///
     /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
@@ -410,6 +443,41 @@ pub mod engine {
             match self.name() {
                 Some(n) => write!(f, "EMovementMode::{n}"),
                 None => write!(f, "EMovementMode({})", self.0),
+            }
+        }
+    }
+
+    /// `Enum Engine.ESpawnActorCollisionHandlingMethod` (`uint8`).
+    ///
+    /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct ESpawnActorCollisionHandlingMethod(pub u8);
+    impl ESpawnActorCollisionHandlingMethod {
+        pub const Undefined: Self = Self(0);
+        pub const AlwaysSpawn: Self = Self(1);
+        pub const AdjustIfPossibleButAlwaysSpawn: Self = Self(2);
+        pub const AdjustIfPossibleButDontSpawnIfColliding: Self = Self(3);
+        pub const DontSpawnIfColliding: Self = Self(4);
+        pub const ESpawnActorCollisionHandlingMethod_MAX: Self = Self(5);
+        /// Nome da variante, se conhecido.
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("Undefined"),
+                1 => Some("AlwaysSpawn"),
+                2 => Some("AdjustIfPossibleButAlwaysSpawn"),
+                3 => Some("AdjustIfPossibleButDontSpawnIfColliding"),
+                4 => Some("DontSpawnIfColliding"),
+                5 => Some("ESpawnActorCollisionHandlingMethod_MAX"),
+                _ => None,
+            }
+        }
+    }
+    impl core::fmt::Debug for ESpawnActorCollisionHandlingMethod {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match self.name() {
+                Some(n) => write!(f, "ESpawnActorCollisionHandlingMethod::{n}"),
+                None => write!(f, "ESpawnActorCollisionHandlingMethod({})", self.0),
             }
         }
     }
@@ -5393,6 +5461,858 @@ pub mod engine {
                 name: "ActivateReverbEffect",
                 signature: "void ActivateReverbEffect(struct UObject* WorldContextObject, struct UReverbEffect* ReverbEffect, struct FName TagName, float Priority, float Volume, float FadeTime)",
                 flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+        }
+    }
+
+    /// `Class Engine.HUD` (`AHUD`) — tamanho `0x338`, herda de `Engine.Actor`.
+    ///
+    /// Origem: `sdk/headers/Engine_classes.h`.
+    pub mod hud {
+        pub const PACKAGE: &str = "Engine";
+        pub const NAME: &str = "HUD";
+        pub const FULL_NAME: &str = "Engine.HUD";
+        pub const CPP_NAME: &str = "AHUD";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Engine.HUD");
+        pub const SIZE: usize = 0x338;
+        pub const SUPER: Option<&str> = Some("Engine.Actor");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct APlayerController* PlayerOwner` (`0x8` bytes)
+            pub const PLAYER_OWNER: usize = 0x248;
+            /// `char bLostFocusPaused` (`0x1` bytes)
+            pub const B_LOST_FOCUS_PAUSED: crate::BitField = crate::BitField {
+                offset: 0x250,
+                bit: 0,
+                width: 1,
+            };
+            /// `char bShowHUD` (`0x1` bytes)
+            pub const B_SHOW_HUD: crate::BitField = crate::BitField {
+                offset: 0x250,
+                bit: 1,
+                width: 1,
+            };
+            /// `char bShowDebugInfo` (`0x1` bytes)
+            pub const B_SHOW_DEBUG_INFO: crate::BitField = crate::BitField {
+                offset: 0x250,
+                bit: 2,
+                width: 1,
+            };
+            /// `int32_t CurrentTargetIndex` (`0x4` bytes)
+            pub const CURRENT_TARGET_INDEX: usize = 0x254;
+            /// `char bShowHitBoxDebugInfo` (`0x1` bytes)
+            pub const B_SHOW_HIT_BOX_DEBUG_INFO: crate::BitField = crate::BitField {
+                offset: 0x258,
+                bit: 0,
+                width: 1,
+            };
+            /// `char bShowOverlays` (`0x1` bytes)
+            pub const B_SHOW_OVERLAYS: crate::BitField = crate::BitField {
+                offset: 0x258,
+                bit: 1,
+                width: 1,
+            };
+            /// `char bEnableDebugTextShadow` (`0x1` bytes)
+            pub const B_ENABLE_DEBUG_TEXT_SHADOW: crate::BitField = crate::BitField {
+                offset: 0x258,
+                bit: 2,
+                width: 1,
+            };
+            /// `struct TArray<struct AActor*> PostRenderedActors` (`0x10` bytes)
+            pub const POST_RENDERED_ACTORS: usize = 0x260;
+            /// `struct TArray<struct FName> DebugDisplay` (`0x10` bytes)
+            pub const DEBUG_DISPLAY: usize = 0x278;
+            /// `struct TArray<struct FName> ToggledDebugCategories` (`0x10` bytes)
+            pub const TOGGLED_DEBUG_CATEGORIES: usize = 0x288;
+            /// `struct UCanvas* Canvas` (`0x8` bytes)
+            pub const CANVAS: usize = 0x298;
+            /// `struct UCanvas* DebugCanvas` (`0x8` bytes)
+            pub const DEBUG_CANVAS: usize = 0x2a0;
+            /// `struct TArray<struct FDebugTextInfo> DebugTextList` (`0x10` bytes)
+            pub const DEBUG_TEXT_LIST: usize = 0x2a8;
+            /// `struct AActor* ShowDebugTargetDesiredClass` (`0x8` bytes)
+            pub const SHOW_DEBUG_TARGET_DESIRED_CLASS: usize = 0x2b8;
+            /// `struct AActor* ShowDebugTargetActor` (`0x8` bytes)
+            pub const SHOW_DEBUG_TARGET_ACTOR: usize = 0x2c0;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void ShowHUD()` — `(Exec|Native|Public)`
+            pub const SHOW_HUD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ShowHUD",
+                owner: "Engine.HUD",
+                name: "ShowHUD",
+                signature: "void ShowHUD()",
+                flags: "Exec|Native|Public",
+            };
+            /// `void ShowDebugToggleSubCategory(struct FName Category)` — `(Final|Exec|Native|Public)`
+            pub const SHOW_DEBUG_TOGGLE_SUB_CATEGORY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ShowDebugToggleSubCategory",
+                owner: "Engine.HUD",
+                name: "ShowDebugToggleSubCategory",
+                signature: "void ShowDebugToggleSubCategory(struct FName Category)",
+                flags: "Final|Exec|Native|Public",
+            };
+            /// `void ShowDebugForReticleTargetToggle(struct AActor* DesiredClass)` — `(Final|Exec|Native|Public)`
+            pub const SHOW_DEBUG_FOR_RETICLE_TARGET_TOGGLE: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Engine.HUD.ShowDebugForReticleTargetToggle",
+                    owner: "Engine.HUD",
+                    name: "ShowDebugForReticleTargetToggle",
+                    signature: "void ShowDebugForReticleTargetToggle(struct AActor* DesiredClass)",
+                    flags: "Final|Exec|Native|Public",
+                };
+            /// `void ShowDebug(struct FName DebugType)` — `(Exec|Native|Public)`
+            pub const SHOW_DEBUG: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ShowDebug",
+                owner: "Engine.HUD",
+                name: "ShowDebug",
+                signature: "void ShowDebug(struct FName DebugType)",
+                flags: "Exec|Native|Public",
+            };
+            /// `void RemoveDebugText(struct AActor* SrcActor, bool bLeaveDurationText)` — `(Final|Net|NetReliableNative|Event|Public|NetClient)`
+            pub const REMOVE_DEBUG_TEXT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.RemoveDebugText",
+                owner: "Engine.HUD",
+                name: "RemoveDebugText",
+                signature: "void RemoveDebugText(struct AActor* SrcActor, bool bLeaveDurationText)",
+                flags: "Final|Net|NetReliableNative|Event|Public|NetClient",
+            };
+            /// `void RemoveAllDebugStrings()` — `(Final|Net|NetReliableNative|Event|Public|NetClient)`
+            pub const REMOVE_ALL_DEBUG_STRINGS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.RemoveAllDebugStrings",
+                owner: "Engine.HUD",
+                name: "RemoveAllDebugStrings",
+                signature: "void RemoveAllDebugStrings()",
+                flags: "Final|Net|NetReliableNative|Event|Public|NetClient",
+            };
+            /// `void ReceiveHitBoxRelease(struct FName BoxName)` — `(BlueprintCosmetic|Event|Public|BlueprintEvent)`
+            pub const RECEIVE_HIT_BOX_RELEASE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ReceiveHitBoxRelease",
+                owner: "Engine.HUD",
+                name: "ReceiveHitBoxRelease",
+                signature: "void ReceiveHitBoxRelease(struct FName BoxName)",
+                flags: "BlueprintCosmetic|Event|Public|BlueprintEvent",
+            };
+            /// `void ReceiveHitBoxEndCursorOver(struct FName BoxName)` — `(BlueprintCosmetic|Event|Public|BlueprintEvent)`
+            pub const RECEIVE_HIT_BOX_END_CURSOR_OVER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ReceiveHitBoxEndCursorOver",
+                owner: "Engine.HUD",
+                name: "ReceiveHitBoxEndCursorOver",
+                signature: "void ReceiveHitBoxEndCursorOver(struct FName BoxName)",
+                flags: "BlueprintCosmetic|Event|Public|BlueprintEvent",
+            };
+            /// `void ReceiveHitBoxClick(struct FName BoxName)` — `(BlueprintCosmetic|Event|Public|BlueprintEvent)`
+            pub const RECEIVE_HIT_BOX_CLICK: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ReceiveHitBoxClick",
+                owner: "Engine.HUD",
+                name: "ReceiveHitBoxClick",
+                signature: "void ReceiveHitBoxClick(struct FName BoxName)",
+                flags: "BlueprintCosmetic|Event|Public|BlueprintEvent",
+            };
+            /// `void ReceiveHitBoxBeginCursorOver(struct FName BoxName)` — `(BlueprintCosmetic|Event|Public|BlueprintEvent)`
+            pub const RECEIVE_HIT_BOX_BEGIN_CURSOR_OVER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ReceiveHitBoxBeginCursorOver",
+                owner: "Engine.HUD",
+                name: "ReceiveHitBoxBeginCursorOver",
+                signature: "void ReceiveHitBoxBeginCursorOver(struct FName BoxName)",
+                flags: "BlueprintCosmetic|Event|Public|BlueprintEvent",
+            };
+            /// `void ReceiveDrawHUD(int32_t SizeX, int32_t SizeY)` — `(BlueprintCosmetic|Event|Public|BlueprintEvent)`
+            pub const RECEIVE_DRAW_HUD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.ReceiveDrawHUD",
+                owner: "Engine.HUD",
+                name: "ReceiveDrawHUD",
+                signature: "void ReceiveDrawHUD(int32_t SizeX, int32_t SizeY)",
+                flags: "BlueprintCosmetic|Event|Public|BlueprintEvent",
+            };
+            /// `struct FVector Project(struct FVector Location)` — `(Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const)`
+            pub const PROJECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.Project",
+                owner: "Engine.HUD",
+                name: "Project",
+                signature: "struct FVector Project(struct FVector Location)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `void PreviousDebugTarget()` — `(Exec|Native|Public)`
+            pub const PREVIOUS_DEBUG_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.PreviousDebugTarget",
+                owner: "Engine.HUD",
+                name: "PreviousDebugTarget",
+                signature: "void PreviousDebugTarget()",
+                flags: "Exec|Native|Public",
+            };
+            /// `void NextDebugTarget()` — `(Exec|Native|Public)`
+            pub const NEXT_DEBUG_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.NextDebugTarget",
+                owner: "Engine.HUD",
+                name: "NextDebugTarget",
+                signature: "void NextDebugTarget()",
+                flags: "Exec|Native|Public",
+            };
+            /// `void GetTextSize(struct FString Text, float& OutWidth, float& OutHeight, struct UFont* Font, float Scale)` — `(Final|Native|Public|HasOutParms|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_TEXT_SIZE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.GetTextSize",
+                owner: "Engine.HUD",
+                name: "GetTextSize",
+                signature: "void GetTextSize(struct FString Text, float& OutWidth, float& OutHeight, struct UFont* Font, float Scale)",
+                flags: "Final|Native|Public|HasOutParms|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct APlayerController* GetOwningPlayerController()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_OWNING_PLAYER_CONTROLLER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.GetOwningPlayerController",
+                owner: "Engine.HUD",
+                name: "GetOwningPlayerController",
+                signature: "struct APlayerController* GetOwningPlayerController()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct APawn* GetOwningPawn()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_OWNING_PAWN: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.GetOwningPawn",
+                owner: "Engine.HUD",
+                name: "GetOwningPawn",
+                signature: "struct APawn* GetOwningPawn()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `void GetActorsInSelectionRectangle(struct AActor* ClassFilter, struct FVector2D& FirstPoint, struct FVector2D& SecondPoint, struct TArray<struct AActor*>& OutActors, bool bIncludeNonCollidingComponents, bool bActorMustBeFullyEnclosed)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const GET_ACTORS_IN_SELECTION_RECTANGLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.GetActorsInSelectionRectangle",
+                owner: "Engine.HUD",
+                name: "GetActorsInSelectionRectangle",
+                signature: "void GetActorsInSelectionRectangle(struct AActor* ClassFilter, struct FVector2D& FirstPoint, struct FVector2D& SecondPoint, struct TArray<struct AActor*>& OutActors, bool bIncludeNonCollidingComponents, bool bActorMustBeFullyEnclosed)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `void DrawTextureSimple(struct UTexture* Texture, float ScreenX, float ScreenY, float Scale, bool bScalePosition)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const DRAW_TEXTURE_SIMPLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawTextureSimple",
+                owner: "Engine.HUD",
+                name: "DrawTextureSimple",
+                signature: "void DrawTextureSimple(struct UTexture* Texture, float ScreenX, float ScreenY, float Scale, bool bScalePosition)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void DrawTexture(struct UTexture* Texture, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float TextureU, float TextureV, float TextureUWidth, float TextureVHeight, struct FLinearColor TintColor, enum class EBlendMode BlendMode, float Scale, bool bScalePosition, float Rotation, struct FVector2D RotPivot)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_TEXTURE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawTexture",
+                owner: "Engine.HUD",
+                name: "DrawTexture",
+                signature: "void DrawTexture(struct UTexture* Texture, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float TextureU, float TextureV, float TextureUWidth, float TextureVHeight, struct FLinearColor TintColor, enum class EBlendMode BlendMode, float Scale, bool bScalePosition, float Rotation, struct FVector2D RotPivot)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void DrawText(struct FString Text, struct FLinearColor TextColor, float ScreenX, float ScreenY, struct UFont* Font, float Scale, bool bScalePosition)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_TEXT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawText",
+                owner: "Engine.HUD",
+                name: "DrawText",
+                signature: "void DrawText(struct FString Text, struct FLinearColor TextColor, float ScreenX, float ScreenY, struct UFont* Font, float Scale, bool bScalePosition)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void DrawRect(struct FLinearColor RectColor, float ScreenX, float ScreenY, float ScreenW, float ScreenH)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_RECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawRect",
+                owner: "Engine.HUD",
+                name: "DrawRect",
+                signature: "void DrawRect(struct FLinearColor RectColor, float ScreenX, float ScreenY, float ScreenW, float ScreenH)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void DrawMaterialTriangle(struct UMaterialInterface* Material, struct FVector2D V0_Pos, struct FVector2D V1_Pos, struct FVector2D V2_Pos, struct FVector2D V0_UV, struct FVector2D V1_UV, struct FVector2D V2_UV, struct FLinearColor V0_Color, struct FLinearColor V1_Color, struct FLinearColor V2_Color)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_MATERIAL_TRIANGLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawMaterialTriangle",
+                owner: "Engine.HUD",
+                name: "DrawMaterialTriangle",
+                signature: "void DrawMaterialTriangle(struct UMaterialInterface* Material, struct FVector2D V0_Pos, struct FVector2D V1_Pos, struct FVector2D V2_Pos, struct FVector2D V0_UV, struct FVector2D V1_UV, struct FVector2D V2_UV, struct FLinearColor V0_Color, struct FLinearColor V1_Color, struct FLinearColor V2_Color)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void DrawMaterialSimple(struct UMaterialInterface* Material, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float Scale, bool bScalePosition)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const DRAW_MATERIAL_SIMPLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawMaterialSimple",
+                owner: "Engine.HUD",
+                name: "DrawMaterialSimple",
+                signature: "void DrawMaterialSimple(struct UMaterialInterface* Material, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float Scale, bool bScalePosition)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void DrawMaterial(struct UMaterialInterface* Material, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float MaterialU, float MaterialV, float MaterialUWidth, float MaterialVHeight, float Scale, bool bScalePosition, float Rotation, struct FVector2D RotPivot)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_MATERIAL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawMaterial",
+                owner: "Engine.HUD",
+                name: "DrawMaterial",
+                signature: "void DrawMaterial(struct UMaterialInterface* Material, float ScreenX, float ScreenY, float ScreenW, float ScreenH, float MaterialU, float MaterialV, float MaterialUWidth, float MaterialVHeight, float Scale, bool bScalePosition, float Rotation, struct FVector2D RotPivot)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void DrawLine(float StartScreenX, float StartScreenY, float EndScreenX, float EndScreenY, struct FLinearColor LineColor, float LineThickness)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const DRAW_LINE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.DrawLine",
+                owner: "Engine.HUD",
+                name: "DrawLine",
+                signature: "void DrawLine(float StartScreenX, float StartScreenY, float EndScreenX, float EndScreenY, struct FLinearColor LineColor, float LineThickness)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void Deproject(float ScreenX, float ScreenY, struct FVector& WorldPosition, struct FVector& WorldDirection)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure|Const)`
+            pub const DEPROJECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.Deproject",
+                owner: "Engine.HUD",
+                name: "Deproject",
+                signature: "void Deproject(float ScreenX, float ScreenY, struct FVector& WorldPosition, struct FVector& WorldDirection)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `void AddHitBox(struct FVector2D Position, struct FVector2D Size, struct FName InName, bool bConsumesInput, int32_t Priority)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const ADD_HIT_BOX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.AddHitBox",
+                owner: "Engine.HUD",
+                name: "AddHitBox",
+                signature: "void AddHitBox(struct FVector2D Position, struct FVector2D Size, struct FName InName, bool bConsumesInput, int32_t Priority)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void AddDebugText(struct FString DebugText, struct AActor* SrcActor, float Duration, struct FVector Offset, struct FVector DesiredOffset, struct FColor TextColor, bool bSkipOverwriteCheck, bool bAbsoluteLocation, bool bKeepAttachedToActor, struct UFont* InFont, float FontScale, bool bDrawShadow)` — `(Final|Net|NetReliableNative|Event|Public|HasDefaults|NetClient)`
+            pub const ADD_DEBUG_TEXT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.HUD.AddDebugText",
+                owner: "Engine.HUD",
+                name: "AddDebugText",
+                signature: "void AddDebugText(struct FString DebugText, struct AActor* SrcActor, float Duration, struct FVector Offset, struct FVector DesiredOffset, struct FColor TextColor, bool bSkipOverwriteCheck, bool bAbsoluteLocation, bool bKeepAttachedToActor, struct UFont* InFont, float FontScale, bool bDrawShadow)",
+                flags: "Final|Net|NetReliableNative|Event|Public|HasDefaults|NetClient",
+            };
+        }
+    }
+
+    /// `Class Engine.KismetStringLibrary` (`UKismetStringLibrary`) — tamanho `0x28`, herda de `Engine.BlueprintFunctionLibrary`.
+    ///
+    /// Origem: `sdk/headers/Engine_classes.h`.
+    pub mod kismet_string_library {
+        pub const PACKAGE: &str = "Engine";
+        pub const NAME: &str = "KismetStringLibrary";
+        pub const FULL_NAME: &str = "Engine.KismetStringLibrary";
+        pub const CPP_NAME: &str = "UKismetStringLibrary";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Engine.KismetStringLibrary");
+        pub const SIZE: usize = 0x28;
+        pub const SUPER: Option<&str> = Some("Engine.BlueprintFunctionLibrary");
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `struct FString TrimTrailing(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const TRIM_TRAILING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.TrimTrailing",
+                owner: "Engine.KismetStringLibrary",
+                name: "TrimTrailing",
+                signature: "struct FString TrimTrailing(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Trim(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const TRIM: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Trim",
+                owner: "Engine.KismetStringLibrary",
+                name: "Trim",
+                signature: "struct FString Trim(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString ToUpper(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const TO_UPPER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.ToUpper",
+                owner: "Engine.KismetStringLibrary",
+                name: "ToUpper",
+                signature: "struct FString ToUpper(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString ToLower(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const TO_LOWER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.ToLower",
+                owner: "Engine.KismetStringLibrary",
+                name: "ToLower",
+                signature: "struct FString ToLower(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString TimeSecondsToString(float InSeconds)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const TIME_SECONDS_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.TimeSecondsToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "TimeSecondsToString",
+                signature: "struct FString TimeSecondsToString(float InSeconds)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool STARTSWITH(struct FString SourceString, struct FString InPrefix, enum class ESearchCase SearchCase)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const STARTSWITH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.STARTSWITH",
+                owner: "Engine.KismetStringLibrary",
+                name: "STARTSWITH",
+                signature: "bool STARTSWITH(struct FString SourceString, struct FString InPrefix, enum class ESearchCase SearchCase)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool Split(struct FString SourceString, struct FString InStr, struct FString& LeftS, struct FString& RightS, enum class ESearchCase SearchCase, enum class ESearchDir SearchDir)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const SPLIT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Split",
+                owner: "Engine.KismetStringLibrary",
+                name: "Split",
+                signature: "bool Split(struct FString SourceString, struct FString InStr, struct FString& LeftS, struct FString& RightS, enum class ESearchCase SearchCase, enum class ESearchDir SearchDir)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString RightPad(struct FString SourceString, int32_t ChCount)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const RIGHT_PAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.RightPad",
+                owner: "Engine.KismetStringLibrary",
+                name: "RightPad",
+                signature: "struct FString RightPad(struct FString SourceString, int32_t ChCount)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString RightChop(struct FString SourceString, int32_t Count)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const RIGHT_CHOP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.RightChop",
+                owner: "Engine.KismetStringLibrary",
+                name: "RightChop",
+                signature: "struct FString RightChop(struct FString SourceString, int32_t Count)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Right(struct FString SourceString, int32_t Count)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const RIGHT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Right",
+                owner: "Engine.KismetStringLibrary",
+                name: "Right",
+                signature: "struct FString Right(struct FString SourceString, int32_t Count)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Reverse(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const REVERSE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Reverse",
+                owner: "Engine.KismetStringLibrary",
+                name: "Reverse",
+                signature: "struct FString Reverse(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t ReplaceInline(struct FString& SourceString, struct FString SearchText, struct FString ReplacementText, enum class ESearchCase SearchCase)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const REPLACE_INLINE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.ReplaceInline",
+                owner: "Engine.KismetStringLibrary",
+                name: "ReplaceInline",
+                signature: "int32_t ReplaceInline(struct FString& SourceString, struct FString SearchText, struct FString ReplacementText, enum class ESearchCase SearchCase)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FString Replace(struct FString SourceString, struct FString From, struct FString To, enum class ESearchCase SearchCase)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const REPLACE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Replace",
+                owner: "Engine.KismetStringLibrary",
+                name: "Replace",
+                signature: "struct FString Replace(struct FString SourceString, struct FString From, struct FString To, enum class ESearchCase SearchCase)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct TArray<struct FString> ParseIntoArray(struct FString SourceString, struct FString Delimiter, bool CullEmptyStrings)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const PARSE_INTO_ARRAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.ParseIntoArray",
+                owner: "Engine.KismetStringLibrary",
+                name: "ParseIntoArray",
+                signature: "struct TArray<struct FString> ParseIntoArray(struct FString SourceString, struct FString Delimiter, bool CullEmptyStrings)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool NotEqual_StrStr(struct FString A, struct FString B)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const NOT_EQUAL_STR_STR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.NotEqual_StrStr",
+                owner: "Engine.KismetStringLibrary",
+                name: "NotEqual_StrStr",
+                signature: "bool NotEqual_StrStr(struct FString A, struct FString B)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool NotEqual_StriStri(struct FString A, struct FString B)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const NOT_EQUAL_STRI_STRI: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.NotEqual_StriStri",
+                owner: "Engine.KismetStringLibrary",
+                name: "NotEqual_StriStri",
+                signature: "bool NotEqual_StriStri(struct FString A, struct FString B)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Mid(struct FString SourceString, int32_t Start, int32_t Count)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const MID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Mid",
+                owner: "Engine.KismetStringLibrary",
+                name: "Mid",
+                signature: "struct FString Mid(struct FString SourceString, int32_t Start, int32_t Count)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool MatchesWildcard(struct FString SourceString, struct FString Wildcard, enum class ESearchCase SearchCase)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const MATCHES_WILDCARD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.MatchesWildcard",
+                owner: "Engine.KismetStringLibrary",
+                name: "MatchesWildcard",
+                signature: "bool MatchesWildcard(struct FString SourceString, struct FString Wildcard, enum class ESearchCase SearchCase)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t Len(struct FString S)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const LEN: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Len",
+                owner: "Engine.KismetStringLibrary",
+                name: "Len",
+                signature: "int32_t Len(struct FString S)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString LeftPad(struct FString SourceString, int32_t ChCount)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const LEFT_PAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.LeftPad",
+                owner: "Engine.KismetStringLibrary",
+                name: "LeftPad",
+                signature: "struct FString LeftPad(struct FString SourceString, int32_t ChCount)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString LeftChop(struct FString SourceString, int32_t Count)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const LEFT_CHOP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.LeftChop",
+                owner: "Engine.KismetStringLibrary",
+                name: "LeftChop",
+                signature: "struct FString LeftChop(struct FString SourceString, int32_t Count)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Left(struct FString SourceString, int32_t Count)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const LEFT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Left",
+                owner: "Engine.KismetStringLibrary",
+                name: "Left",
+                signature: "struct FString Left(struct FString SourceString, int32_t Count)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString JoinStringArray(struct TArray<struct FString>& SourceArray, struct FString Separator)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const JOIN_STRING_ARRAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.JoinStringArray",
+                owner: "Engine.KismetStringLibrary",
+                name: "JoinStringArray",
+                signature: "struct FString JoinStringArray(struct TArray<struct FString>& SourceArray, struct FString Separator)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool IsNumeric(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const IS_NUMERIC: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.IsNumeric",
+                owner: "Engine.KismetStringLibrary",
+                name: "IsNumeric",
+                signature: "bool IsNumeric(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool IsEmpty(struct FString inString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const IS_EMPTY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.IsEmpty",
+                owner: "Engine.KismetStringLibrary",
+                name: "IsEmpty",
+                signature: "bool IsEmpty(struct FString inString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString GetSubstring(struct FString SourceString, int32_t StartIndex, int32_t Length)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_SUBSTRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.GetSubstring",
+                owner: "Engine.KismetStringLibrary",
+                name: "GetSubstring",
+                signature: "struct FString GetSubstring(struct FString SourceString, int32_t StartIndex, int32_t Length)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t GetCharacterAsNumber(struct FString SourceString, int32_t Index)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_CHARACTER_AS_NUMBER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.GetCharacterAsNumber",
+                owner: "Engine.KismetStringLibrary",
+                name: "GetCharacterAsNumber",
+                signature: "int32_t GetCharacterAsNumber(struct FString SourceString, int32_t Index)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct TArray<struct FString> GetCharacterArrayFromString(struct FString SourceString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_CHARACTER_ARRAY_FROM_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.GetCharacterArrayFromString",
+                owner: "Engine.KismetStringLibrary",
+                name: "GetCharacterArrayFromString",
+                signature: "struct TArray<struct FString> GetCharacterArrayFromString(struct FString SourceString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t FindSubstring(struct FString SearchIn, struct FString Substring, bool bUseCase, bool bSearchFromEnd, int32_t StartPosition)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const FIND_SUBSTRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.FindSubstring",
+                owner: "Engine.KismetStringLibrary",
+                name: "FindSubstring",
+                signature: "int32_t FindSubstring(struct FString SearchIn, struct FString Substring, bool bUseCase, bool bSearchFromEnd, int32_t StartPosition)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool EqualEqual_StrStr(struct FString A, struct FString B)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const EQUAL_EQUAL_STR_STR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.EqualEqual_StrStr",
+                owner: "Engine.KismetStringLibrary",
+                name: "EqualEqual_StrStr",
+                signature: "bool EqualEqual_StrStr(struct FString A, struct FString B)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool EqualEqual_StriStri(struct FString A, struct FString B)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const EQUAL_EQUAL_STRI_STRI: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.EqualEqual_StriStri",
+                owner: "Engine.KismetStringLibrary",
+                name: "EqualEqual_StriStri",
+                signature: "bool EqualEqual_StriStri(struct FString A, struct FString B)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool ENDSWITH(struct FString SourceString, struct FString InSuffix, enum class ESearchCase SearchCase)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const ENDSWITH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.ENDSWITH",
+                owner: "Engine.KismetStringLibrary",
+                name: "ENDSWITH",
+                signature: "bool ENDSWITH(struct FString SourceString, struct FString InSuffix, enum class ESearchCase SearchCase)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t CullArray(struct FString SourceString, struct TArray<struct FString>& inArray)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const CULL_ARRAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.CullArray",
+                owner: "Engine.KismetStringLibrary",
+                name: "CullArray",
+                signature: "int32_t CullArray(struct FString SourceString, struct TArray<struct FString>& inArray)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_VectorToString(struct FVector InVec)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_VECTOR_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_VectorToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_VectorToString",
+                signature: "struct FString Conv_VectorToString(struct FVector InVec)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_Vector2dToString(struct FVector2D InVec)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_VECTOR2D_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_Vector2dToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_Vector2dToString",
+                signature: "struct FString Conv_Vector2dToString(struct FVector2D InVec)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_TransformToString(struct FTransform& InTrans)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_TRANSFORM_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_TransformToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_TransformToString",
+                signature: "struct FString Conv_TransformToString(struct FTransform& InTrans)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `void Conv_StringToVector2D(struct FString inString, struct FVector2D& OutConvertedVector2D, bool& OutIsValid)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_VECTOR2_D: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToVector2D",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToVector2D",
+                signature: "void Conv_StringToVector2D(struct FString inString, struct FVector2D& OutConvertedVector2D, bool& OutIsValid)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `void Conv_StringToVector(struct FString inString, struct FVector& OutConvertedVector, bool& OutIsValid)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_VECTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToVector",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToVector",
+                signature: "void Conv_StringToVector(struct FString inString, struct FVector& OutConvertedVector, bool& OutIsValid)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `void Conv_StringToRotator(struct FString inString, struct FRotator& OutConvertedRotator, bool& OutIsValid)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_ROTATOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToRotator",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToRotator",
+                signature: "void Conv_StringToRotator(struct FString inString, struct FRotator& OutConvertedRotator, bool& OutIsValid)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FName Conv_StringToName(struct FString inString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToName",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToName",
+                signature: "struct FName Conv_StringToName(struct FString inString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `int32_t Conv_StringToInt(struct FString inString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_INT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToInt",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToInt",
+                signature: "int32_t Conv_StringToInt(struct FString inString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `float Conv_StringToFloat(struct FString inString)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_FLOAT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToFloat",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToFloat",
+                signature: "float Conv_StringToFloat(struct FString inString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `void Conv_StringToColor(struct FString inString, struct FLinearColor& OutConvertedColor, bool& OutIsValid)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_STRING_TO_COLOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_StringToColor",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_StringToColor",
+                signature: "void Conv_StringToColor(struct FString inString, struct FLinearColor& OutConvertedColor, bool& OutIsValid)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_RotatorToString(struct FRotator InRot)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_ROTATOR_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_RotatorToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_RotatorToString",
+                signature: "struct FString Conv_RotatorToString(struct FRotator InRot)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_ObjectToString(struct UObject* InObj)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_OBJECT_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_ObjectToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_ObjectToString",
+                signature: "struct FString Conv_ObjectToString(struct UObject* InObj)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_NameToString(struct FName InName)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_NAME_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_NameToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_NameToString",
+                signature: "struct FString Conv_NameToString(struct FName InName)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_MatrixToString(struct FMatrix& InMatrix)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_MATRIX_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_MatrixToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_MatrixToString",
+                signature: "struct FString Conv_MatrixToString(struct FMatrix& InMatrix)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_IntVectorToString(struct FIntVector InIntVec)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_INT_VECTOR_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_IntVectorToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_IntVectorToString",
+                signature: "struct FString Conv_IntVectorToString(struct FIntVector InIntVec)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_IntToString(int32_t inInt)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_INT_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_IntToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_IntToString",
+                signature: "struct FString Conv_IntToString(int32_t inInt)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_IntPointToString(struct FIntPoint InIntPoint)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_INT_POINT_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_IntPointToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_IntPointToString",
+                signature: "struct FString Conv_IntPointToString(struct FIntPoint InIntPoint)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_FloatToString(float InFloat)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_FLOAT_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_FloatToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_FloatToString",
+                signature: "struct FString Conv_FloatToString(float InFloat)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_ColorToString(struct FLinearColor InColor)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const CONV_COLOR_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_ColorToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_ColorToString",
+                signature: "struct FString Conv_ColorToString(struct FLinearColor InColor)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_ByteToString(char InByte)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_BYTE_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_ByteToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_ByteToString",
+                signature: "struct FString Conv_ByteToString(char InByte)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Conv_BoolToString(bool InBool)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONV_BOOL_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Conv_BoolToString",
+                owner: "Engine.KismetStringLibrary",
+                name: "Conv_BoolToString",
+                signature: "struct FString Conv_BoolToString(bool InBool)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool CONTAINS(struct FString SearchIn, struct FString Substring, bool bUseCase, bool bSearchFromEnd)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONTAINS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.CONTAINS",
+                owner: "Engine.KismetStringLibrary",
+                name: "CONTAINS",
+                signature: "bool CONTAINS(struct FString SearchIn, struct FString Substring, bool bUseCase, bool bSearchFromEnd)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString Concat_StrStr(struct FString A, struct FString B)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const CONCAT_STR_STR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.Concat_StrStr",
+                owner: "Engine.KismetStringLibrary",
+                name: "Concat_StrStr",
+                signature: "struct FString Concat_StrStr(struct FString A, struct FString B)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Vector2d(struct FString AppendTo, struct FString Prefix, struct FVector2D InVector2D, struct FString Suffix)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_VECTOR2D: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Vector2d",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Vector2d",
+                signature: "struct FString BuildString_Vector2d(struct FString AppendTo, struct FString Prefix, struct FVector2D InVector2D, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Vector(struct FString AppendTo, struct FString Prefix, struct FVector InVector, struct FString Suffix)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_VECTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Vector",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Vector",
+                signature: "struct FString BuildString_Vector(struct FString AppendTo, struct FString Prefix, struct FVector InVector, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Rotator(struct FString AppendTo, struct FString Prefix, struct FRotator InRot, struct FString Suffix)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_ROTATOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Rotator",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Rotator",
+                signature: "struct FString BuildString_Rotator(struct FString AppendTo, struct FString Prefix, struct FRotator InRot, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Object(struct FString AppendTo, struct FString Prefix, struct UObject* InObj, struct FString Suffix)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_OBJECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Object",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Object",
+                signature: "struct FString BuildString_Object(struct FString AppendTo, struct FString Prefix, struct UObject* InObj, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Name(struct FString AppendTo, struct FString Prefix, struct FName InName, struct FString Suffix)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Name",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Name",
+                signature: "struct FString BuildString_Name(struct FString AppendTo, struct FString Prefix, struct FName InName, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_IntVector(struct FString AppendTo, struct FString Prefix, struct FIntVector InIntVector, struct FString Suffix)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_INT_VECTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_IntVector",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_IntVector",
+                signature: "struct FString BuildString_IntVector(struct FString AppendTo, struct FString Prefix, struct FIntVector InIntVector, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Int(struct FString AppendTo, struct FString Prefix, int32_t inInt, struct FString Suffix)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_INT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Int",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Int",
+                signature: "struct FString BuildString_Int(struct FString AppendTo, struct FString Prefix, int32_t inInt, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Float(struct FString AppendTo, struct FString Prefix, float InFloat, struct FString Suffix)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_FLOAT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Float",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Float",
+                signature: "struct FString BuildString_Float(struct FString AppendTo, struct FString Prefix, float InFloat, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Color(struct FString AppendTo, struct FString Prefix, struct FLinearColor InColor, struct FString Suffix)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_COLOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Color",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Color",
+                signature: "struct FString BuildString_Color(struct FString AppendTo, struct FString Prefix, struct FLinearColor InColor, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FString BuildString_Bool(struct FString AppendTo, struct FString Prefix, bool InBool, struct FString Suffix)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const BUILD_STRING_BOOL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.KismetStringLibrary.BuildString_Bool",
+                owner: "Engine.KismetStringLibrary",
+                name: "BuildString_Bool",
+                signature: "struct FString BuildString_Bool(struct FString AppendTo, struct FString Prefix, bool InBool, struct FString Suffix)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
             };
         }
     }
@@ -11578,6 +12498,564 @@ pub mod engine {
     }
 }
 
+/// Pacote UE `GameScheduler`.
+pub mod gamescheduler {
+    /// `Class GameScheduler.Scheduler` (`UScheduler`) — tamanho `0x8b80`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `sdk/headers/GameScheduler_classes.h`.
+    pub mod scheduler {
+        pub const PACKAGE: &str = "GameScheduler";
+        pub const NAME: &str = "Scheduler";
+        pub const FULL_NAME: &str = "GameScheduler.Scheduler";
+        pub const CPP_NAME: &str = "UScheduler";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/GameScheduler.Scheduler");
+        pub const SIZE: usize = 0x8b80;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct FMulticastInlineDelegate OnInitiateEndOfDay` (`0x10` bytes)
+            pub const ON_INITIATE_END_OF_DAY: usize = 0x30;
+            /// `struct FMulticastInlineDelegate OnStartNewDay` (`0x10` bytes)
+            pub const ON_START_NEW_DAY: usize = 0x40;
+            /// `struct FMulticastInlineDelegate OnStartOfFirstDay` (`0x10` bytes)
+            pub const ON_START_OF_FIRST_DAY: usize = 0x50;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void StopTime(bool InStop, struct FName InLockName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const STOP_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.StopTime",
+                owner: "GameScheduler.Scheduler",
+                name: "StopTime",
+                signature: "void StopTime(bool InStop, struct FName InLockName)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void StartNewDay()` — `(Final|Native|Public|BlueprintCallable)`
+            pub const START_NEW_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.StartNewDay",
+                owner: "GameScheduler.Scheduler",
+                name: "StartNewDay",
+                signature: "void StartNewDay()",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void SetSimulationTimeFactorOverride(float Factor)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_SIMULATION_TIME_FACTOR_OVERRIDE: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function GameScheduler.Scheduler.SetSimulationTimeFactorOverride",
+                    owner: "GameScheduler.Scheduler",
+                    name: "SetSimulationTimeFactorOverride",
+                    signature: "void SetSimulationTimeFactorOverride(float Factor)",
+                    flags: "Final|Native|Public|BlueprintCallable",
+                };
+            /// `void SetCurrentTime(int32_t InHours, int32_t InMinutes, int32_t InSeconds, int32_t Month, int32_t Day, int32_t Year)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_CURRENT_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.SetCurrentTime",
+                owner: "GameScheduler.Scheduler",
+                name: "SetCurrentTime",
+                signature: "void SetCurrentTime(int32_t InHours, int32_t InMinutes, int32_t InSeconds, int32_t Month, int32_t Day, int32_t Year)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool RemoveRegisteredEvent(int32_t InHandle, bool bInAssertIfNotFound)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const REMOVE_REGISTERED_EVENT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.RemoveRegisteredEvent",
+                owner: "GameScheduler.Scheduler",
+                name: "RemoveRegisteredEvent",
+                signature: "bool RemoveRegisteredEvent(int32_t InHandle, bool bInAssertIfNotFound)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `int32_t RegisterNewTimeEventBP(struct FDelegate& InSchedulerCallbackDelegate, enum class EEventType InEventType, struct FEventDateTime InDate, enum class EEventFrequency InEventFrequency)` — `(Final|Native|Public|HasOutParms|BlueprintCallable)`
+            pub const REGISTER_NEW_TIME_EVENT_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.RegisterNewTimeEventBP",
+                owner: "GameScheduler.Scheduler",
+                name: "RegisterNewTimeEventBP",
+                signature: "int32_t RegisterNewTimeEventBP(struct FDelegate& InSchedulerCallbackDelegate, enum class EEventType InEventType, struct FEventDateTime InDate, enum class EEventFrequency InEventFrequency)",
+                flags: "Final|Native|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void Pause(bool bInPause)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const PAUSE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.Pause",
+                owner: "GameScheduler.Scheduler",
+                name: "Pause",
+                signature: "void Pause(bool bInPause)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void OnSaveGameLoaded()` — `(Final|Native|Public)`
+            pub const ON_SAVE_GAME_LOADED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.OnSaveGameLoaded",
+                owner: "GameScheduler.Scheduler",
+                name: "OnSaveGameLoaded",
+                signature: "void OnSaveGameLoaded()",
+                flags: "Final|Native|Public",
+            };
+            /// `void OnGameToBeSaved()` — `(Final|Native|Public)`
+            pub const ON_GAME_TO_BE_SAVED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.OnGameToBeSaved",
+                owner: "GameScheduler.Scheduler",
+                name: "OnGameToBeSaved",
+                signature: "void OnGameToBeSaved()",
+                flags: "Final|Native|Public",
+            };
+            /// `bool IsNowInBetweenStringTimes(struct FString StartTimeString, struct FString EndTimeString)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const IS_NOW_IN_BETWEEN_STRING_TIMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.IsNowInBetweenStringTimes",
+                owner: "GameScheduler.Scheduler",
+                name: "IsNowInBetweenStringTimes",
+                signature: "bool IsNowInBetweenStringTimes(struct FString StartTimeString, struct FString EndTimeString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool IsNight()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_NIGHT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.IsNight",
+                owner: "GameScheduler.Scheduler",
+                name: "IsNight",
+                signature: "bool IsNight()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsDay()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.IsDay",
+                owner: "GameScheduler.Scheduler",
+                name: "IsDay",
+                signature: "bool IsDay()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsClockStopped()` — `(Final|Native|Public|BlueprintCallable)`
+            pub const IS_CLOCK_STOPPED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.IsClockStopped",
+                owner: "GameScheduler.Scheduler",
+                name: "IsClockStopped",
+                signature: "bool IsClockStopped()",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void InitiateEndOfDay()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const INITIATE_END_OF_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.InitiateEndOfDay",
+                owner: "GameScheduler.Scheduler",
+                name: "InitiateEndOfDay",
+                signature: "void InitiateEndOfDay()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void Hide(bool bInHide)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const HIDE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.Hide",
+                owner: "GameScheduler.Scheduler",
+                name: "Hide",
+                signature: "void Hide(bool bInHide)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `float GetTotalSeconds()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_TOTAL_SECONDS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetTotalSeconds",
+                owner: "GameScheduler.Scheduler",
+                name: "GetTotalSeconds",
+                signature: "float GetTotalSeconds()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetTimeDelta(int32_t In24HourTimeA, int32_t In24HourTimeB)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_TIME_DELTA: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetTimeDelta",
+                owner: "GameScheduler.Scheduler",
+                name: "GetTimeDelta",
+                signature: "int32_t GetTimeDelta(int32_t In24HourTimeA, int32_t In24HourTimeB)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetStringTimeMinutes(struct FString TimeString)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_STRING_TIME_MINUTES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetStringTimeMinutes",
+                owner: "GameScheduler.Scheduler",
+                name: "GetStringTimeMinutes",
+                signature: "int32_t GetStringTimeMinutes(struct FString TimeString)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `float GetSimulationTimeFactorOverride()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SIMULATION_TIME_FACTOR_OVERRIDE: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function GameScheduler.Scheduler.GetSimulationTimeFactorOverride",
+                    owner: "GameScheduler.Scheduler",
+                    name: "GetSimulationTimeFactorOverride",
+                    signature: "float GetSimulationTimeFactorOverride()",
+                    flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+                };
+            /// `int32_t GetSimulatedYearBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_YEAR_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedYearBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedYearBP",
+                signature: "int32_t GetSimulatedYearBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSimulatedTime24BP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_TIME24_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedTime24BP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedTime24BP",
+                signature: "int32_t GetSimulatedTime24BP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct FDateTime GetSimulatedTime()` — `(Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SIMULATED_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedTime",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedTime",
+                signature: "struct FDateTime GetSimulatedTime()",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `float GetSimulatedSecondMultiplier()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SIMULATED_SECOND_MULTIPLIER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedSecondMultiplier",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedSecondMultiplier",
+                signature: "float GetSimulatedSecondMultiplier()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetSimulatedSecondBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_SECOND_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedSecondBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedSecondBP",
+                signature: "int32_t GetSimulatedSecondBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSimulatedMonthBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_MONTH_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedMonthBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedMonthBP",
+                signature: "int32_t GetSimulatedMonthBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSimulatedMinuteBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_MINUTE_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedMinuteBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedMinuteBP",
+                signature: "int32_t GetSimulatedMinuteBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSimulatedHourBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_HOUR_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedHourBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedHourBP",
+                signature: "int32_t GetSimulatedHourBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSimulatedDayBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMULATED_DAY_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulatedDayBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulatedDayBP",
+                signature: "int32_t GetSimulatedDayBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct FDateTime GetSimulateDateTimeBP()` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable)`
+            pub const GET_SIMULATE_DATE_TIME_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimulateDateTimeBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimulateDateTimeBP",
+                signature: "struct FDateTime GetSimulateDateTimeBP()",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `struct FString GetSimlatedTimeDateType(enum class ESchedulerTimeDateType InType)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SIMLATED_TIME_DATE_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSimlatedTimeDateType",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSimlatedTimeDateType",
+                signature: "struct FString GetSimlatedTimeDateType(enum class ESchedulerTimeDateType InType)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetSecondOfTheDay()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SECOND_OF_THE_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetSecondOfTheDay",
+                owner: "GameScheduler.Scheduler",
+                name: "GetSecondOfTheDay",
+                signature: "int32_t GetSecondOfTheDay()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct FDateTime GetNurtureTime()` — `(Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_NURTURE_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetNurtureTime",
+                owner: "GameScheduler.Scheduler",
+                name: "GetNurtureTime",
+                signature: "struct FDateTime GetNurtureTime()",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `enum class ESchedulerMoonPhase GetMoonPhaseBP()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_MOON_PHASE_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetMoonPhaseBP",
+                owner: "GameScheduler.Scheduler",
+                name: "GetMoonPhaseBP",
+                signature: "enum class ESchedulerMoonPhase GetMoonPhaseBP()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetMonthOfTheYear()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_MONTH_OF_THE_YEAR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetMonthOfTheYear",
+                owner: "GameScheduler.Scheduler",
+                name: "GetMonthOfTheYear",
+                signature: "int32_t GetMonthOfTheYear()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetMinuteOfTheDay()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_MINUTE_OF_THE_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetMinuteOfTheDay",
+                owner: "GameScheduler.Scheduler",
+                name: "GetMinuteOfTheDay",
+                signature: "int32_t GetMinuteOfTheDay()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetHourOfTheDay()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_HOUR_OF_THE_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetHourOfTheDay",
+                owner: "GameScheduler.Scheduler",
+                name: "GetHourOfTheDay",
+                signature: "int32_t GetHourOfTheDay()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `void GetHourAndMinutesFromString(struct FString TimeString, int32_t& o_Hour, int32_t& o_Minute)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_HOUR_AND_MINUTES_FROM_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetHourAndMinutesFromString",
+                owner: "GameScheduler.Scheduler",
+                name: "GetHourAndMinutesFromString",
+                signature: "void GetHourAndMinutesFromString(struct FString TimeString, int32_t& o_Hour, int32_t& o_Minute)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `int32_t GetDayOfTheYear()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_DAY_OF_THE_YEAR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetDayOfTheYear",
+                owner: "GameScheduler.Scheduler",
+                name: "GetDayOfTheYear",
+                signature: "int32_t GetDayOfTheYear()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetDayOfTheWeek()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_DAY_OF_THE_WEEK: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetDayOfTheWeek",
+                owner: "GameScheduler.Scheduler",
+                name: "GetDayOfTheWeek",
+                signature: "int32_t GetDayOfTheWeek()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `int32_t GetDayOfTheMonth()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_DAY_OF_THE_MONTH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetDayOfTheMonth",
+                owner: "GameScheduler.Scheduler",
+                name: "GetDayOfTheMonth",
+                signature: "int32_t GetDayOfTheMonth()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `enum class ESeasonEnum GetCurrentSeason()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_CURRENT_SEASON: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetCurrentSeason",
+                owner: "GameScheduler.Scheduler",
+                name: "GetCurrentSeason",
+                signature: "enum class ESeasonEnum GetCurrentSeason()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetCalendarYear()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_CALENDAR_YEAR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetCalendarYear",
+                owner: "GameScheduler.Scheduler",
+                name: "GetCalendarYear",
+                signature: "int32_t GetCalendarYear()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool GetActive()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ACTIVE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.GetActive",
+                owner: "GameScheduler.Scheduler",
+                name: "GetActive",
+                signature: "bool GetActive()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct UScheduler* Get()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.Get",
+                owner: "GameScheduler.Scheduler",
+                name: "Get",
+                signature: "struct UScheduler* Get()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void BeginFirstDay()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const BEGIN_FIRST_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.BeginFirstDay",
+                owner: "GameScheduler.Scheduler",
+                name: "BeginFirstDay",
+                signature: "void BeginFirstDay()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void AdvanceTimeTo(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_TIME_TO: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceTimeTo",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceTimeTo",
+                signature: "void AdvanceTimeTo(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceTime(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceTime",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceTime",
+                signature: "void AdvanceTime(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceSeconds(int32_t InSeconds)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_SECONDS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceSeconds",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceSeconds",
+                signature: "void AdvanceSeconds(int32_t InSeconds)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceNurtureTime(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_NURTURE_TIME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceNurtureTime",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceNurtureTime",
+                signature: "void AdvanceNurtureTime(int32_t InDays, int32_t InHours, int32_t InMinutes, int32_t InSeconds)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceMinutes(int32_t InMinutes)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_MINUTES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceMinutes",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceMinutes",
+                signature: "void AdvanceMinutes(int32_t InMinutes)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceHours(int32_t InHours)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_HOURS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceHours",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceHours",
+                signature: "void AdvanceHours(int32_t InHours)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void AdvanceDays(int32_t InDays)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ADVANCE_DAYS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function GameScheduler.Scheduler.AdvanceDays",
+                owner: "GameScheduler.Scheduler",
+                name: "AdvanceDays",
+                signature: "void AdvanceDays(int32_t InDays)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+        }
+    }
+}
+
+/// Pacote UE `MultiFX2`.
+pub mod multifx2 {
+    /// `Class MultiFX2.MultiFX2Manager` (`UMultiFX2Manager`) — tamanho `0x58`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `sdk/headers/MultiFX2_classes.h`.
+    pub mod multi_fx2_manager {
+        pub const PACKAGE: &str = "MultiFX2";
+        pub const NAME: &str = "MultiFX2Manager";
+        pub const FULL_NAME: &str = "MultiFX2.MultiFX2Manager";
+        pub const CPP_NAME: &str = "UMultiFX2Manager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/MultiFX2.MultiFX2Manager");
+        pub const SIZE: usize = 0x58;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct TArray<struct FMultiFX2DataArray> FXDataArray` (`0x10` bytes)
+            pub const FX_DATA_ARRAY: usize = 0x28;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void UpdateFX()` — `(Final|Native|Private)`
+            pub const UPDATE_FX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.UpdateFX",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "UpdateFX",
+                signature: "void UpdateFX()",
+                flags: "Final|Native|Private",
+            };
+            /// `struct FMultiFX2Handle SpawnFXAsset(struct UMultiFX2Asset* FXAsset, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)` — `(Final|Native|Static|Public|HasDefaults|BlueprintCallable)`
+            pub const SPAWN_FX_ASSET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SpawnFXAsset",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SpawnFXAsset",
+                signature: "struct FMultiFX2Handle SpawnFXAsset(struct UMultiFX2Asset* FXAsset, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)",
+                flags: "Final|Native|Static|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `struct FMultiFX2Handle SpawnFXArray(struct TArray<struct FMultiFX2Var>& Var, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const SPAWN_FX_ARRAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SpawnFXArray",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SpawnFXArray",
+                signature: "struct FMultiFX2Handle SpawnFXArray(struct TArray<struct FMultiFX2Var>& Var, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `struct FMultiFX2Handle SpawnFX(struct FMultiFX2Var& Var, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const SPAWN_FX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SpawnFX",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SpawnFX",
+                signature: "struct FMultiFX2Handle SpawnFX(struct FMultiFX2Var& Var, struct UObject* Target, struct AActor* Instigator, struct FVector Location, struct FRotator Rotation, struct FName AttachPointName)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void SetRotation(struct FMultiFX2Handle& InHandle, struct FRotator& InRotation)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const SET_ROTATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SetRotation",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SetRotation",
+                signature: "void SetRotation(struct FMultiFX2Handle& InHandle, struct FRotator& InRotation)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void SetLocation(struct FMultiFX2Handle& InHandle, struct FVector& InLocation)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const SET_LOCATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SetLocation",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SetLocation",
+                signature: "void SetLocation(struct FMultiFX2Handle& InHandle, struct FVector& InLocation)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void SetFootprintLifetimeScale(float Scale)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_FOOTPRINT_LIFETIME_SCALE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SetFootprintLifetimeScale",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SetFootprintLifetimeScale",
+                signature: "void SetFootprintLifetimeScale(float Scale)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void SetCustomTimeDilation(struct FMultiFX2Handle& InHandle, float Dilation)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const SET_CUSTOM_TIME_DILATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.SetCustomTimeDilation",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "SetCustomTimeDilation",
+                signature: "void SetCustomTimeDilation(struct FMultiFX2Handle& InHandle, float Dilation)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool IsLooping(struct FMultiFX2Handle& InHandle)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const IS_LOOPING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.IsLooping",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "IsLooping",
+                signature: "bool IsLooping(struct FMultiFX2Handle& InHandle)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool IsActive(struct FMultiFX2Handle& InHandle)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const IS_ACTIVE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.IsActive",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "IsActive",
+                signature: "bool IsActive(struct FMultiFX2Handle& InHandle)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void DestroyFXHandle(struct FMultiFX2Handle& InHandle, bool bImmediate)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const DESTROY_FX_HANDLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function MultiFX2.MultiFX2Manager.DestroyFXHandle",
+                owner: "MultiFX2.MultiFX2Manager",
+                name: "DestroyFXHandle",
+                signature: "void DestroyFXHandle(struct FMultiFX2Handle& InHandle, bool bImmediate)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+        }
+    }
+}
+
 /// Pacote UE `Phoenix`.
 pub mod phoenix {
     /// `Enum Phoenix.EEdgeState` (`uint8`).
@@ -11647,6 +13125,263 @@ pub mod phoenix {
                 Some(n) => write!(f, "EGearHouseID::{n}"),
                 None => write!(f, "EGearHouseID({})", self.0),
             }
+        }
+    }
+
+    /// `Enum Phoenix.ESaveBlockReason` (`uint8`).
+    ///
+    /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct ESaveBlockReason(pub u8);
+    impl ESaveBlockReason {
+        pub const BLOCK_SAVE_UNKNOWN: Self = Self(0);
+        pub const BLOCK_SAVE_PERFORMTASK: Self = Self(1);
+        pub const BLOCK_SAVE_COMBAT: Self = Self(2);
+        pub const BLOCK_SAVE_TUTORIAL: Self = Self(3);
+        pub const BLOCK_SAVE_CINEMATIC: Self = Self(4);
+        pub const BLOCK_SAVE_CONVERSATION: Self = Self(5);
+        pub const BLOCK_SAVE_MOUNT: Self = Self(6);
+        pub const BLOCK_SAVE_EXCLUSIVE_MISSION: Self = Self(7);
+        pub const BLOCK_SAVE_DUNGEON: Self = Self(8);
+        pub const BLOCK_SAVE_MAX: Self = Self(9);
+        /// Nome da variante, se conhecido.
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("BLOCK_SAVE_UNKNOWN"),
+                1 => Some("BLOCK_SAVE_PERFORMTASK"),
+                2 => Some("BLOCK_SAVE_COMBAT"),
+                3 => Some("BLOCK_SAVE_TUTORIAL"),
+                4 => Some("BLOCK_SAVE_CINEMATIC"),
+                5 => Some("BLOCK_SAVE_CONVERSATION"),
+                6 => Some("BLOCK_SAVE_MOUNT"),
+                7 => Some("BLOCK_SAVE_EXCLUSIVE_MISSION"),
+                8 => Some("BLOCK_SAVE_DUNGEON"),
+                9 => Some("BLOCK_SAVE_MAX"),
+                _ => None,
+            }
+        }
+    }
+    impl core::fmt::Debug for ESaveBlockReason {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match self.name() {
+                Some(n) => write!(f, "ESaveBlockReason::{n}"),
+                None => write!(f, "ESaveBlockReason({})", self.0),
+            }
+        }
+    }
+
+    /// `Enum Phoenix.HouseIds` (`uint8`).
+    ///
+    /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct HouseIds(pub u8);
+    impl HouseIds {
+        pub const HOUSE_GRYFFINDOR: Self = Self(0);
+        pub const HOUSE_HUFFLEPUFF: Self = Self(1);
+        pub const HOUSE_RAVENCLAW: Self = Self(2);
+        pub const HOUSE_SLYTHERIN: Self = Self(3);
+        pub const HOUSE_UNAFFILIATED: Self = Self(4);
+        pub const HOUSE_COUNT: Self = Self(5);
+        pub const HOUSE_MAX: Self = Self(6);
+        /// Nome da variante, se conhecido.
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("HOUSE_GRYFFINDOR"),
+                1 => Some("HOUSE_HUFFLEPUFF"),
+                2 => Some("HOUSE_RAVENCLAW"),
+                3 => Some("HOUSE_SLYTHERIN"),
+                4 => Some("HOUSE_UNAFFILIATED"),
+                5 => Some("HOUSE_COUNT"),
+                6 => Some("HOUSE_MAX"),
+                _ => None,
+            }
+        }
+    }
+    impl core::fmt::Debug for HouseIds {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match self.name() {
+                Some(n) => write!(f, "HouseIds::{n}"),
+                None => write!(f, "HouseIds({})", self.0),
+            }
+        }
+    }
+
+    /// `Class Phoenix.AvatarPresetsManager` (`UAvatarPresetsManager`) — tamanho `0x28`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `sdk/headers/Phoenix_classes.h`.
+    pub mod avatar_presets_manager {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "AvatarPresetsManager";
+        pub const FULL_NAME: &str = "Phoenix.AvatarPresetsManager";
+        pub const CPP_NAME: &str = "UAvatarPresetsManager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.AvatarPresetsManager");
+        pub const SIZE: usize = 0x28;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `enum class EAvatarPresetType StringToPresetType(struct FString PresetType)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const STRING_TO_PRESET_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.StringToPresetType",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "StringToPresetType",
+                signature: "enum class EAvatarPresetType StringToPresetType(struct FString PresetType)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool SetPlayerGenderRig(enum class EGenderEnum NewGenderRig)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_PLAYER_GENDER_RIG: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.SetPlayerGenderRig",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "SetPlayerGenderRig",
+                signature: "bool SetPlayerGenderRig(enum class EGenderEnum NewGenderRig)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool SaveAvatarLook(struct FName RegistryId, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& AvatarPresetDefinitions)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const SAVE_AVATAR_LOOK: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.SaveAvatarLook",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "SaveAvatarLook",
+                signature: "bool SaveAvatarLook(struct FName RegistryId, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& AvatarPresetDefinitions)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void ReleaseAllAvatarPresets()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const RELEASE_ALL_AVATAR_PRESETS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.ReleaseAllAvatarPresets",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "ReleaseAllAvatarPresets",
+                signature: "void ReleaseAllAvatarPresets()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct FString PresetTypeToString(enum class EAvatarPresetType PresetType)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const PRESET_TYPE_TO_STRING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.PresetTypeToString",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "PresetTypeToString",
+                signature: "struct FString PresetTypeToString(enum class EAvatarPresetType PresetType)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `bool LoadPreset(struct UCustomizableCharacterComponent* CCC, enum class EAvatarPresetType PresetType, struct FName PresetName, struct FDelegate& OnCharacterLoadComplete, bool& IsLoading, bool bForceSync)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const LOAD_PRESET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.LoadPreset",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "LoadPreset",
+                signature: "bool LoadPreset(struct UCustomizableCharacterComponent* CCC, enum class EAvatarPresetType PresetType, struct FName PresetName, struct FDelegate& OnCharacterLoadComplete, bool& IsLoading, bool bForceSync)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void LoadLookFromArrays(struct AActor* Actor, enum class EGenderEnum Gender, struct TArray<struct FName> AvatarPresetIDs, struct TArray<struct FName> GearAppearanceIDs, struct FString GearTags, struct FDelegate& CharacterLoadComplete, struct FName HouseIDOverride)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const LOAD_LOOK_FROM_ARRAYS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.LoadLookFromArrays",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "LoadLookFromArrays",
+                signature: "void LoadLookFromArrays(struct AActor* Actor, enum class EGenderEnum Gender, struct TArray<struct FName> AvatarPresetIDs, struct TArray<struct FName> GearAppearanceIDs, struct FString GearTags, struct FDelegate& CharacterLoadComplete, struct FName HouseIDOverride)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool LoadFullBodyPreset(struct UCustomizableCharacterComponent* CCC, struct FName PresetName, struct FDelegate& OnCharacterLoadComplete, bool bForceSync, bool bShowDefaultAvatarGear)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const LOAD_FULL_BODY_PRESET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.LoadFullBodyPreset",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "LoadFullBodyPreset",
+                signature: "bool LoadFullBodyPreset(struct UCustomizableCharacterComponent* CCC, struct FName PresetName, struct FDelegate& OnCharacterLoadComplete, bool bForceSync, bool bShowDefaultAvatarGear)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool LoadAvatarPresetDefinitionsFromSaveGameDB(struct AActor* Actor, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& OutPresetNames, enum class EGenderEnum& OutGender)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const LOAD_AVATAR_PRESET_DEFINITIONS_FROM_SAVE_GAME_DB: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.AvatarPresetsManager.LoadAvatarPresetDefinitionsFromSaveGameDB",
+                    owner: "Phoenix.AvatarPresetsManager",
+                    name: "LoadAvatarPresetDefinitionsFromSaveGameDB",
+                    signature: "bool LoadAvatarPresetDefinitionsFromSaveGameDB(struct AActor* Actor, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& OutPresetNames, enum class EGenderEnum& OutGender)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `void LoadAllAvatarPresets(struct UObject* InWorldContextObject, struct FDelegate DelegateToCall, struct TArray<struct FName>& AdditionalGearAppearanceIDs)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const LOAD_ALL_AVATAR_PRESETS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.LoadAllAvatarPresets",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "LoadAllAvatarPresets",
+                signature: "void LoadAllAvatarPresets(struct UObject* InWorldContextObject, struct FDelegate DelegateToCall, struct TArray<struct FName>& AdditionalGearAppearanceIDs)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct TArray<struct FString> GetPresetTypes()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PRESET_TYPES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetPresetTypes",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetPresetTypes",
+                signature: "struct TArray<struct FString> GetPresetTypes()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct TArray<struct FName> GetPresetsOfType(enum class EGenderEnum Gender, enum class EAvatarPresetType PresetType, bool bIncludeHidden)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PRESETS_OF_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetPresetsOfType",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetPresetsOfType",
+                signature: "struct TArray<struct FName> GetPresetsOfType(enum class EGenderEnum Gender, enum class EAvatarPresetType PresetType, bool bIncludeHidden)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class EGenderEnum GetPlayerGenderRig()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PLAYER_GENDER_RIG: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetPlayerGenderRig",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetPlayerGenderRig",
+                signature: "enum class EGenderEnum GetPlayerGenderRig()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct TArray<struct FName> GetFullBodyPresetNames(enum class EGenderEnum Gender, bool bIncludeHidden)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_FULL_BODY_PRESET_NAMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetFullBodyPresetNames",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetFullBodyPresetNames",
+                signature: "struct TArray<struct FName> GetFullBodyPresetNames(enum class EGenderEnum Gender, bool bIncludeHidden)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool GetFullbodyPreset(struct FName FullBodyPresetName, enum class EGenderEnum& OutGender, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& OutPresets)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_FULLBODY_PRESET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetFullbodyPreset",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetFullbodyPreset",
+                signature: "bool GetFullbodyPreset(struct FName FullBodyPresetName, enum class EGenderEnum& OutGender, struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& OutPresets)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool GetFullBodyAvatarPresetNames(struct FName FullBodyPresetName, enum class EGenderEnum& OutGender, struct TMap<enum class EAvatarPresetType, struct FName>& OutPresetNames)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_FULL_BODY_AVATAR_PRESET_NAMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetFullBodyAvatarPresetNames",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetFullBodyAvatarPresetNames",
+                signature: "bool GetFullBodyAvatarPresetNames(struct FName FullBodyPresetName, enum class EGenderEnum& OutGender, struct TMap<enum class EAvatarPresetType, struct FName>& OutPresetNames)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct TMap<enum class EAvatarPresetType, struct FName> GetAvatarPresetNames(struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& AvatarPresetDefinitions)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_AVATAR_PRESET_NAMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetAvatarPresetNames",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetAvatarPresetNames",
+                signature: "struct TMap<enum class EAvatarPresetType, struct FName> GetAvatarPresetNames(struct TMap<enum class EAvatarPresetType, struct TSoftObjectPtr<UAvatarPresetDefinition>>& AvatarPresetDefinitions)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct FName GetAvatarPresetName(struct TSoftObjectPtr<UAvatarPresetDefinition> AvatarPresetDefinition)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_AVATAR_PRESET_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetAvatarPresetName",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetAvatarPresetName",
+                signature: "struct FName GetAvatarPresetName(struct TSoftObjectPtr<UAvatarPresetDefinition> AvatarPresetDefinition)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct TSoftObjectPtr<UAvatarPresetDefinition> GetAvatarPresetDefinition(struct FName PresetName)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_AVATAR_PRESET_DEFINITION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.GetAvatarPresetDefinition",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "GetAvatarPresetDefinition",
+                signature: "struct TSoftObjectPtr<UAvatarPresetDefinition> GetAvatarPresetDefinition(struct FName PresetName)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct UAvatarPresetsManager* Get()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AvatarPresetsManager.Get",
+                owner: "Phoenix.AvatarPresetsManager",
+                name: "Get",
+                signature: "struct UAvatarPresetsManager* Get()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
         }
     }
 
@@ -16206,6 +17941,1540 @@ pub mod phoenix {
             };
         }
     }
+
+    /// `Class Phoenix.SaveManager` (`USaveManager`) — tamanho `0x128`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `sdk/headers/Phoenix_classes.h`.
+    pub mod save_manager {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "SaveManager";
+        pub const FULL_NAME: &str = "Phoenix.SaveManager";
+        pub const CPP_NAME: &str = "USaveManager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.SaveManager");
+        pub const SIZE: usize = 0x128;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct FMulticastInlineDelegate OnPreGameSave` (`0x10` bytes)
+            pub const ON_PRE_GAME_SAVE: usize = 0x30;
+            /// `struct FMulticastInlineDelegate OnPostGameSave` (`0x10` bytes)
+            pub const ON_POST_GAME_SAVE: usize = 0x40;
+            /// `struct FMulticastInlineDelegate OnPreGameLoad` (`0x10` bytes)
+            pub const ON_PRE_GAME_LOAD: usize = 0x50;
+            /// `struct FMulticastInlineDelegate OnPostGameLoad` (`0x10` bytes)
+            pub const ON_POST_GAME_LOAD: usize = 0x60;
+            /// `struct FMulticastInlineDelegate OnGameDifficultyChanged` (`0x10` bytes)
+            pub const ON_GAME_DIFFICULTY_CHANGED: usize = 0x70;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `bool UserSaveGameData()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const USER_SAVE_GAME_DATA: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.UserSaveGameData",
+                owner: "Phoenix.SaveManager",
+                name: "UserSaveGameData",
+                signature: "bool UserSaveGameData()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool UpdateActiveCharacterProfilePresets(struct TArray<struct FName> CharacterPresets)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const UPDATE_ACTIVE_CHARACTER_PROFILE_PRESETS: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SaveManager.UpdateActiveCharacterProfilePresets",
+                    owner: "Phoenix.SaveManager",
+                    name: "UpdateActiveCharacterProfilePresets",
+                    signature: "bool UpdateActiveCharacterProfilePresets(struct TArray<struct FName> CharacterPresets)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `bool UpdateActiveCharacterProfileClothes(struct TArray<struct FName> CharacterClothes, struct FString AllGearTags)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const UPDATE_ACTIVE_CHARACTER_PROFILE_CLOTHES: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SaveManager.UpdateActiveCharacterProfileClothes",
+                    owner: "Phoenix.SaveManager",
+                    name: "UpdateActiveCharacterProfileClothes",
+                    signature: "bool UpdateActiveCharacterProfileClothes(struct TArray<struct FName> CharacterClothes, struct FString AllGearTags)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `void UnblockSaveGames()` — `(Final|Exec|Native|Public)`
+            pub const UNBLOCK_SAVE_GAMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.UnblockSaveGames",
+                owner: "Phoenix.SaveManager",
+                name: "UnblockSaveGames",
+                signature: "void UnblockSaveGames()",
+                flags: "Final|Exec|Native|Public",
+            };
+            /// `void SetPrimaryUserIndex(int32_t Index)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_PRIMARY_USER_INDEX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.SetPrimaryUserIndex",
+                owner: "Phoenix.SaveManager",
+                name: "SetPrimaryUserIndex",
+                signature: "void SetPrimaryUserIndex(int32_t Index)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool SetCurrentVoicePitch(int32_t VoicePitch)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_CURRENT_VOICE_PITCH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.SetCurrentVoicePitch",
+                owner: "Phoenix.SaveManager",
+                name: "SetCurrentVoicePitch",
+                signature: "bool SetCurrentVoicePitch(int32_t VoicePitch)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool SetCurrentRigGender(struct FString RigGender)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_CURRENT_RIG_GENDER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.SetCurrentRigGender",
+                owner: "Phoenix.SaveManager",
+                name: "SetCurrentRigGender",
+                signature: "bool SetCurrentRigGender(struct FString RigGender)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool SetCurrentGameDifficulty(enum class EDifficulty Difficulty)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_CURRENT_GAME_DIFFICULTY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.SetCurrentGameDifficulty",
+                owner: "Phoenix.SaveManager",
+                name: "SetCurrentGameDifficulty",
+                signature: "bool SetCurrentGameDifficulty(enum class EDifficulty Difficulty)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool SaveCurrentVoicePitch(int32_t VoicePitch)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SAVE_CURRENT_VOICE_PITCH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.SaveCurrentVoicePitch",
+                owner: "Phoenix.SaveManager",
+                name: "SaveCurrentVoicePitch",
+                signature: "bool SaveCurrentVoicePitch(int32_t VoicePitch)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool ResetCurrentGameDifficulty()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const RESET_CURRENT_GAME_DIFFICULTY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ResetCurrentGameDifficulty",
+                owner: "Phoenix.SaveManager",
+                name: "ResetCurrentGameDifficulty",
+                signature: "bool ResetCurrentGameDifficulty()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void RemoveBlockRequest(enum class ESaveBlockReason Reason, bool bRemoveAll)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const REMOVE_BLOCK_REQUEST: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.RemoveBlockRequest",
+                owner: "Phoenix.SaveManager",
+                name: "RemoveBlockRequest",
+                signature: "void RemoveBlockRequest(enum class ESaveBlockReason Reason, bool bRemoveAll)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool IsSaveGameBlocked()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const IS_SAVE_GAME_BLOCKED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.IsSaveGameBlocked",
+                owner: "Phoenix.SaveManager",
+                name: "IsSaveGameBlocked",
+                signature: "bool IsSaveGameBlocked()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool IsAutoSaveGameBlocked(enum class EAutoSaveReason Reason)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const IS_AUTO_SAVE_GAME_BLOCKED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.IsAutoSaveGameBlocked",
+                owner: "Phoenix.SaveManager",
+                name: "IsAutoSaveGameBlocked",
+                signature: "bool IsAutoSaveGameBlocked(enum class EAutoSaveReason Reason)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetPrimaryUserIndex()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PRIMARY_USER_INDEX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetPrimaryUserIndex",
+                owner: "Phoenix.SaveManager",
+                name: "GetPrimaryUserIndex",
+                signature: "int32_t GetPrimaryUserIndex()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `int32_t GetCurrentVoicePitch()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_CURRENT_VOICE_PITCH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetCurrentVoicePitch",
+                owner: "Phoenix.SaveManager",
+                name: "GetCurrentVoicePitch",
+                signature: "int32_t GetCurrentVoicePitch()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool GetCurrentGameDifficulty(enum class EDifficulty& Difficulty)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_CURRENT_GAME_DIFFICULTY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetCurrentGameDifficulty",
+                owner: "Phoenix.SaveManager",
+                name: "GetCurrentGameDifficulty",
+                signature: "bool GetCurrentGameDifficulty(enum class EDifficulty& Difficulty)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct TArray<struct FSaveGameInfo> GetAllUserEntries()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ALL_USER_ENTRIES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetAllUserEntries",
+                owner: "Phoenix.SaveManager",
+                name: "GetAllUserEntries",
+                signature: "struct TArray<struct FSaveGameInfo> GetAllUserEntries()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct TArray<struct FSaveGameInfo> GetAllSavesOfType_Unsorted_IncludeEmptyUserSaves(enum class ESaveType SaveType, int32_t PlayerId)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ALL_SAVES_OF_TYPE_UNSORTED_INCLUDE_EMPTY_USER_SAVES: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SaveManager.GetAllSavesOfType_Unsorted_IncludeEmptyUserSaves",
+                    owner: "Phoenix.SaveManager",
+                    name: "GetAllSavesOfType_Unsorted_IncludeEmptyUserSaves",
+                    signature: "struct TArray<struct FSaveGameInfo> GetAllSavesOfType_Unsorted_IncludeEmptyUserSaves(enum class ESaveType SaveType, int32_t PlayerId)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `struct TArray<struct FSaveGameInfo> GetAllSavesOfType(enum class ESaveType SaveType, int32_t PlayerId)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ALL_SAVES_OF_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetAllSavesOfType",
+                owner: "Phoenix.SaveManager",
+                name: "GetAllSavesOfType",
+                signature: "struct TArray<struct FSaveGameInfo> GetAllSavesOfType(enum class ESaveType SaveType, int32_t PlayerId)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct TArray<struct FSaveGameInfo> GetAllAutoEntries()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ALL_AUTO_ENTRIES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.GetAllAutoEntries",
+                owner: "Phoenix.SaveManager",
+                name: "GetAllAutoEntries",
+                signature: "struct TArray<struct FSaveGameInfo> GetAllAutoEntries()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct USaveManager* Get()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.Get",
+                owner: "Phoenix.SaveManager",
+                name: "Get",
+                signature: "struct USaveManager* Get()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void ExecutePreGameSave()` — `(Final|Native|Public)`
+            pub const EXECUTE_PRE_GAME_SAVE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecutePreGameSave",
+                owner: "Phoenix.SaveManager",
+                name: "ExecutePreGameSave",
+                signature: "void ExecutePreGameSave()",
+                flags: "Final|Native|Public",
+            };
+            /// `void ExecutePreGameLoad()` — `(Final|Native|Public)`
+            pub const EXECUTE_PRE_GAME_LOAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecutePreGameLoad",
+                owner: "Phoenix.SaveManager",
+                name: "ExecutePreGameLoad",
+                signature: "void ExecutePreGameLoad()",
+                flags: "Final|Native|Public",
+            };
+            /// `void ExecutePostGameSave()` — `(Final|Native|Public)`
+            pub const EXECUTE_POST_GAME_SAVE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecutePostGameSave",
+                owner: "Phoenix.SaveManager",
+                name: "ExecutePostGameSave",
+                signature: "void ExecutePostGameSave()",
+                flags: "Final|Native|Public",
+            };
+            /// `void ExecutePostGameLoad()` — `(Final|Native|Public)`
+            pub const EXECUTE_POST_GAME_LOAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecutePostGameLoad",
+                owner: "Phoenix.SaveManager",
+                name: "ExecutePostGameLoad",
+                signature: "void ExecutePostGameLoad()",
+                flags: "Final|Native|Public",
+            };
+            /// `void ExecuteCombatEnds()` — `(Final|Native|Public)`
+            pub const EXECUTE_COMBAT_ENDS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecuteCombatEnds",
+                owner: "Phoenix.SaveManager",
+                name: "ExecuteCombatEnds",
+                signature: "void ExecuteCombatEnds()",
+                flags: "Final|Native|Public",
+            };
+            /// `void ExecuteCombatBegins()` — `(Final|Native|Public)`
+            pub const EXECUTE_COMBAT_BEGINS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ExecuteCombatBegins",
+                owner: "Phoenix.SaveManager",
+                name: "ExecuteCombatBegins",
+                signature: "void ExecuteCombatBegins()",
+                flags: "Final|Native|Public",
+            };
+            /// `void DumpSaveGameBlocks()` — `(Final|Exec|Native|Public)`
+            pub const DUMP_SAVE_GAME_BLOCKS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.DumpSaveGameBlocks",
+                owner: "Phoenix.SaveManager",
+                name: "DumpSaveGameBlocks",
+                signature: "void DumpSaveGameBlocks()",
+                flags: "Final|Exec|Native|Public",
+            };
+            /// `void ClearSaveGameBlocks()` — `(Final|Exec|Native|Public)`
+            pub const CLEAR_SAVE_GAME_BLOCKS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.ClearSaveGameBlocks",
+                owner: "Phoenix.SaveManager",
+                name: "ClearSaveGameBlocks",
+                signature: "void ClearSaveGameBlocks()",
+                flags: "Final|Exec|Native|Public",
+            };
+            /// `bool BP_DoesCharacterExistYet()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const BP_DOES_CHARACTER_EXIST_YET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.BP_DoesCharacterExistYet",
+                owner: "Phoenix.SaveManager",
+                name: "BP_DoesCharacterExistYet",
+                signature: "bool BP_DoesCharacterExistYet()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool BP_CreateCharacter(struct FString CharacterName, struct FString CharacterHouse)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const BP_CREATE_CHARACTER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.BP_CreateCharacter",
+                owner: "Phoenix.SaveManager",
+                name: "BP_CreateCharacter",
+                signature: "bool BP_CreateCharacter(struct FString CharacterName, struct FString CharacterHouse)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void BP_ContinuePrevSessionClock()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const BP_CONTINUE_PREV_SESSION_CLOCK: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.BP_ContinuePrevSessionClock",
+                owner: "Phoenix.SaveManager",
+                name: "BP_ContinuePrevSessionClock",
+                signature: "void BP_ContinuePrevSessionClock()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool BP_AutoSaveGame(enum class EAutoSaveReason Reason)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const BP_AUTO_SAVE_GAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.BP_AutoSaveGame",
+                owner: "Phoenix.SaveManager",
+                name: "BP_AutoSaveGame",
+                signature: "bool BP_AutoSaveGame(enum class EAutoSaveReason Reason)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void BlockSaveGames()` — `(Final|Exec|Native|Public)`
+            pub const BLOCK_SAVE_GAMES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.BlockSaveGames",
+                owner: "Phoenix.SaveManager",
+                name: "BlockSaveGames",
+                signature: "void BlockSaveGames()",
+                flags: "Final|Exec|Native|Public",
+            };
+            /// `bool AutoSaveGameData(enum class EAutoSaveReason Type, bool bCollectSaveData)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const AUTO_SAVE_GAME_DATA: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.AutoSaveGameData",
+                owner: "Phoenix.SaveManager",
+                name: "AutoSaveGameData",
+                signature: "bool AutoSaveGameData(enum class EAutoSaveReason Type, bool bCollectSaveData)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool AutoSaveFlush(bool bAsynchronous)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const AUTO_SAVE_FLUSH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.AutoSaveFlush",
+                owner: "Phoenix.SaveManager",
+                name: "AutoSaveFlush",
+                signature: "bool AutoSaveFlush(bool bAsynchronous)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void AddBlockRequest(enum class ESaveBlockReason Reason)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const ADD_BLOCK_REQUEST: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SaveManager.AddBlockRequest",
+                owner: "Phoenix.SaveManager",
+                name: "AddBlockRequest",
+                signature: "void AddBlockRequest(enum class ESaveBlockReason Reason)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+        }
+    }
+
+    /// `Class Phoenix.SocialEnumsBlueprintLibrary` (`USocialEnumsBlueprintLibrary`) — tamanho `0x28`, herda de `Engine.BlueprintFunctionLibrary`.
+    ///
+    /// Origem: `sdk/headers/Phoenix_classes.h`.
+    pub mod social_enums_blueprint_library {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "SocialEnumsBlueprintLibrary";
+        pub const FULL_NAME: &str = "Phoenix.SocialEnumsBlueprintLibrary";
+        pub const CPP_NAME: &str = "USocialEnumsBlueprintLibrary";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.SocialEnumsBlueprintLibrary");
+        pub const SIZE: usize = 0x28;
+        pub const SUPER: Option<&str> = Some("Engine.BlueprintFunctionLibrary");
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `struct FName GetUIHUDGroupNameFromID(enum class UIHUDGroups inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_UIHUD_GROUP_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetUIHUDGroupNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetUIHUDGroupNameFromID",
+                signature: "struct FName GetUIHUDGroupNameFromID(enum class UIHUDGroups inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class UIHUDGroups GetUIHUDGroupFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_UIHUD_GROUP_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetUIHUDGroupFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetUIHUDGroupFromName",
+                signature: "enum class UIHUDGroups GetUIHUDGroupFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetUIActionModeNameFromID(enum class UIActionModes inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_UI_ACTION_MODE_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetUIActionModeNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetUIActionModeNameFromID",
+                signature: "struct FName GetUIActionModeNameFromID(enum class UIActionModes inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class UIActionModes GetUIActionModeFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_UI_ACTION_MODE_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetUIActionModeFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetUIActionModeFromName",
+                signature: "enum class UIActionModes GetUIActionModeFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetSocialSemanticTypeIDNameFromID(enum class SocialSemanticTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_SEMANTIC_TYPE_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialSemanticTypeIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialSemanticTypeIDNameFromID",
+                    signature: "struct FName GetSocialSemanticTypeIDNameFromID(enum class SocialSemanticTypeIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialSemanticTypeIDs GetSocialSemanticTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_SEMANTIC_TYPE_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialSemanticTypeIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialSemanticTypeIDFromName",
+                    signature: "enum class SocialSemanticTypeIDs GetSocialSemanticTypeIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSocialSemanticIDNameFromID(enum class SocialSemanticIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_SEMANTIC_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialSemanticIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialSemanticIDNameFromID",
+                    signature: "struct FName GetSocialSemanticIDNameFromID(enum class SocialSemanticIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialSemanticIDs GetSocialSemanticIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_SEMANTIC_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialSemanticIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetSocialSemanticIDFromName",
+                signature: "enum class SocialSemanticIDs GetSocialSemanticIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetSocialInteractionTypeIDNameFromID(enum class SocialInteractionTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_INTERACTION_TYPE_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialInteractionTypeIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialInteractionTypeIDNameFromID",
+                    signature: "struct FName GetSocialInteractionTypeIDNameFromID(enum class SocialInteractionTypeIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialInteractionTypeIDs GetSocialInteractionTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_INTERACTION_TYPE_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialInteractionTypeIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialInteractionTypeIDFromName",
+                    signature: "enum class SocialInteractionTypeIDs GetSocialInteractionTypeIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSocialInteractionDisplayStatusIDNameFromID(enum class SocialInteractionDisplayStatusIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_INTERACTION_DISPLAY_STATUS_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialInteractionDisplayStatusIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialInteractionDisplayStatusIDNameFromID",
+                    signature: "struct FName GetSocialInteractionDisplayStatusIDNameFromID(enum class SocialInteractionDisplayStatusIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialInteractionDisplayStatusIDs GetSocialInteractionDisplayStatusIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_INTERACTION_DISPLAY_STATUS_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialInteractionDisplayStatusIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialInteractionDisplayStatusIDFromName",
+                    signature: "enum class SocialInteractionDisplayStatusIDs GetSocialInteractionDisplayStatusIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSocialHeritageStatusIDNameFromID(enum class SocialHeritageStatusIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_HERITAGE_STATUS_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialHeritageStatusIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialHeritageStatusIDNameFromID",
+                    signature: "struct FName GetSocialHeritageStatusIDNameFromID(enum class SocialHeritageStatusIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialHeritageStatusIDs GetSocialHeritageStatusIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_HERITAGE_STATUS_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialHeritageStatusIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialHeritageStatusIDFromName",
+                    signature: "enum class SocialHeritageStatusIDs GetSocialHeritageStatusIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSocialConnectionIDNameFromID(enum class SocialConnectionIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_CONNECTION_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialConnectionIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialConnectionIDNameFromID",
+                    signature: "struct FName GetSocialConnectionIDNameFromID(enum class SocialConnectionIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialConnectionIDs GetSocialConnectionIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_CONNECTION_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialConnectionIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetSocialConnectionIDFromName",
+                signature: "enum class SocialConnectionIDs GetSocialConnectionIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetSocialCapitalStatusIDNameFromID(enum class SocialCapitalStatusIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_CAPITAL_STATUS_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialCapitalStatusIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialCapitalStatusIDNameFromID",
+                    signature: "struct FName GetSocialCapitalStatusIDNameFromID(enum class SocialCapitalStatusIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialCapitalStatusIDs GetSocialCapitalStatusIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_CAPITAL_STATUS_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialCapitalStatusIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialCapitalStatusIDFromName",
+                    signature: "enum class SocialCapitalStatusIDs GetSocialCapitalStatusIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSocialActionTypeNameFromID(enum class SocialActionTypes inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_ACTION_TYPE_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialActionTypeNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialActionTypeNameFromID",
+                    signature: "struct FName GetSocialActionTypeNameFromID(enum class SocialActionTypes inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialActionTypes GetSocialActionTypeFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_ACTION_TYPE_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialActionTypeFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetSocialActionTypeFromName",
+                signature: "enum class SocialActionTypes GetSocialActionTypeFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetSocialActionObserverTypeNameFromID(enum class SocialActionObserverTypes inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SOCIAL_ACTION_OBSERVER_TYPE_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialActionObserverTypeNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialActionObserverTypeNameFromID",
+                    signature: "struct FName GetSocialActionObserverTypeNameFromID(enum class SocialActionObserverTypes inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class SocialActionObserverTypes GetSocialActionObserverTypeFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SOCIAL_ACTION_OBSERVER_TYPE_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSocialActionObserverTypeFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetSocialActionObserverTypeFromName",
+                    signature: "enum class SocialActionObserverTypes GetSocialActionObserverTypeFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetSkeletonTypeIDNameFromID(enum class SkeletonTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_SKELETON_TYPE_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSkeletonTypeIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetSkeletonTypeIDNameFromID",
+                signature: "struct FName GetSkeletonTypeIDNameFromID(enum class SkeletonTypeIDs inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class SkeletonTypeIDs GetSkeletonTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_SKELETON_TYPE_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetSkeletonTypeIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetSkeletonTypeIDFromName",
+                signature: "enum class SkeletonTypeIDs GetSkeletonTypeIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetPropTypeIDNameFromID(enum class PropTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PROP_TYPE_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetPropTypeIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetPropTypeIDNameFromID",
+                signature: "struct FName GetPropTypeIDNameFromID(enum class PropTypeIDs inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class PropTypeIDs GetPropTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_PROP_TYPE_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetPropTypeIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetPropTypeIDFromName",
+                signature: "enum class PropTypeIDs GetPropTypeIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetPropClassIDNameFromID(enum class PropClassIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_PROP_CLASS_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetPropClassIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetPropClassIDNameFromID",
+                signature: "struct FName GetPropClassIDNameFromID(enum class PropClassIDs inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class PropClassIDs GetPropClassIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_PROP_CLASS_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetPropClassIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetPropClassIDFromName",
+                signature: "enum class PropClassIDs GetPropClassIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetHouseNameFromRegistryID(struct FString InRegistryID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_HOUSE_NAME_FROM_REGISTRY_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetHouseNameFromRegistryID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetHouseNameFromRegistryID",
+                signature: "struct FName GetHouseNameFromRegistryID(struct FString InRegistryID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `struct FName GetHouseIDNameFromID(enum class HouseIds inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_HOUSE_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetHouseIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetHouseIDNameFromID",
+                signature: "struct FName GetHouseIDNameFromID(enum class HouseIds inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class HouseIds GetHouseIDFromRegistryID(struct FString InRegistryID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_HOUSE_ID_FROM_REGISTRY_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetHouseIDFromRegistryID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetHouseIDFromRegistryID",
+                signature: "enum class HouseIds GetHouseIDFromRegistryID(struct FString InRegistryID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class HouseIds GetHouseIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_HOUSE_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetHouseIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetHouseIDFromName",
+                signature: "enum class HouseIds GetHouseIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetCollisionTypeIDNameFromID(enum class CollisionTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_COLLISION_TYPE_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetCollisionTypeIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetCollisionTypeIDNameFromID",
+                signature: "struct FName GetCollisionTypeIDNameFromID(enum class CollisionTypeIDs inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class CollisionTypeIDs GetCollisionTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_COLLISION_TYPE_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetCollisionTypeIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetCollisionTypeIDFromName",
+                signature: "enum class CollisionTypeIDs GetCollisionTypeIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct FName GetAmbientChatterTopicIDNameFromID(enum class AmbientChatterTopicIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_AMBIENT_CHATTER_TOPIC_ID_NAME_FROM_ID: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetAmbientChatterTopicIDNameFromID",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetAmbientChatterTopicIDNameFromID",
+                    signature: "struct FName GetAmbientChatterTopicIDNameFromID(enum class AmbientChatterTopicIDs inID)",
+                    flags: "Final|Native|Static|Public|BlueprintCallable",
+                };
+            /// `enum class AmbientChatterTopicIDs GetAmbientChatterTopicIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_AMBIENT_CHATTER_TOPIC_ID_FROM_NAME: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetAmbientChatterTopicIDFromName",
+                    owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                    name: "GetAmbientChatterTopicIDFromName",
+                    signature: "enum class AmbientChatterTopicIDs GetAmbientChatterTopicIDFromName(struct FName& strName)",
+                    flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+                };
+            /// `struct FName GetActivityTypeIDNameFromID(enum class ActivityTypeIDs inID)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET_ACTIVITY_TYPE_ID_NAME_FROM_ID: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetActivityTypeIDNameFromID",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetActivityTypeIDNameFromID",
+                signature: "struct FName GetActivityTypeIDNameFromID(enum class ActivityTypeIDs inID)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `enum class ActivityTypeIDs GetActivityTypeIDFromName(struct FName& strName)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_ACTIVITY_TYPE_ID_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SocialEnumsBlueprintLibrary.GetActivityTypeIDFromName",
+                owner: "Phoenix.SocialEnumsBlueprintLibrary",
+                name: "GetActivityTypeIDFromName",
+                signature: "enum class ActivityTypeIDs GetActivityTypeIDFromName(struct FName& strName)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+        }
+    }
+
+    /// `Class Phoenix.SpellTool` (`ASpellTool`) — tamanho `0x7e8`, herda de `Toolset.Tool`.
+    ///
+    /// Origem: `sdk/headers/Phoenix_classes.h`.
+    pub mod spell_tool {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "SpellTool";
+        pub const FULL_NAME: &str = "Phoenix.SpellTool";
+        pub const CPP_NAME: &str = "ASpellTool";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.SpellTool");
+        pub const SIZE: usize = 0x7e8;
+        pub const SUPER: Option<&str> = Some("Toolset.Tool");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct FBTCustomAction SpellStartAction` (`0xc` bytes)
+            pub const SPELL_START_ACTION: usize = 0x2e0;
+            /// `struct FBTCustomAction SpellStopAction` (`0xc` bytes)
+            pub const SPELL_STOP_ACTION: usize = 0x2ec;
+            /// `struct TMap<struct FName, struct UObject*> ExecutionClassMap` (`0x50` bytes)
+            pub const EXECUTION_CLASS_MAP: usize = 0x2f8;
+            /// `bool bHeavyCast` (`0x1` bytes)
+            pub const B_HEAVY_CAST: usize = 0x348;
+            /// `enum class ELeftArmState LeftArmState` (`0x1` bytes)
+            pub const LEFT_ARM_STATE: usize = 0x349;
+            /// `enum class ERightArmState RightArmState` (`0x1` bytes)
+            pub const RIGHT_ARM_STATE: usize = 0x34a;
+            /// `struct TArray<struct UMultiFX2_Base*> PrepMuzzleFX2` (`0x10` bytes)
+            pub const PREP_MUZZLE_FX2: usize = 0x350;
+            /// `struct UAkAudioEvent* PrepMuzzleMotionFX` (`0x8` bytes)
+            pub const PREP_MUZZLE_MOTION_FX: usize = 0x360;
+            /// `bool bKillPrepFXWhenMuzzleFXStart` (`0x1` bytes)
+            pub const B_KILL_PREP_FX_WHEN_MUZZLE_FX_START: usize = 0x368;
+            /// `struct TArray<struct UMultiFX2_Base*> MuzzleFX2` (`0x10` bytes)
+            pub const MUZZLE_FX2: usize = 0x370;
+            /// `struct UAkAudioEvent* MuzzleMotionFX` (`0x8` bytes)
+            pub const MUZZLE_MOTION_FX: usize = 0x380;
+            /// `struct UAkAudioEvent* EndMuzzleMotionFX` (`0x8` bytes)
+            pub const END_MUZZLE_MOTION_FX: usize = 0x388;
+            /// `struct TArray<struct UMultiFX2_Base*> ProjectileFiredFX2` (`0x10` bytes)
+            pub const PROJECTILE_FIRED_FX2: usize = 0x390;
+            /// `bool ProjectileFiredFX2EndsWithMunition` (`0x1` bytes)
+            pub const PROJECTILE_FIRED_FX2_ENDS_WITH_MUNITION: usize = 0x3a0;
+            /// `struct UAkAudioEvent* ProjectileMotionFX` (`0x8` bytes)
+            pub const PROJECTILE_MOTION_FX: usize = 0x3a8;
+            /// `struct UAkAudioEvent* ProjectileSfx` (`0x8` bytes)
+            pub const PROJECTILE_SFX: usize = 0x3b0;
+            /// `struct TArray<struct FImpactLevelData> ImpactLevelDataArray` (`0x10` bytes)
+            pub const IMPACT_LEVEL_DATA_ARRAY: usize = 0x3b8;
+            /// `bool PlaceDecal` (`0x1` bytes)
+            pub const PLACE_DECAL: usize = 0x3c8;
+            /// `struct UMaterialInterface* DecalMaterial` (`0x8` bytes)
+            pub const DECAL_MATERIAL: usize = 0x3d0;
+            /// `struct FVector DecalSize` (`0xc` bytes)
+            pub const DECAL_SIZE: usize = 0x3d8;
+            /// `float DecalFadeInDelay` (`0x4` bytes)
+            pub const DECAL_FADE_IN_DELAY: usize = 0x3e4;
+            /// `float DecalFadeInTime` (`0x4` bytes)
+            pub const DECAL_FADE_IN_TIME: usize = 0x3e8;
+            /// `float DecalLifeSpan` (`0x4` bytes)
+            pub const DECAL_LIFE_SPAN: usize = 0x3ec;
+            /// `float DecalFadeTime` (`0x4` bytes)
+            pub const DECAL_FADE_TIME: usize = 0x3f0;
+            /// `bool DecalRandomOrientation` (`0x1` bytes)
+            pub const DECAL_RANDOM_ORIENTATION: usize = 0x3f4;
+            /// `struct UObject* Decal3D` (`0x8` bytes)
+            pub const DECAL3_D: usize = 0x3f8;
+            /// `bool Decal3DRandomOrientation` (`0x1` bytes)
+            pub const DECAL3_D_RANDOM_ORIENTATION: usize = 0x400;
+            /// `struct TArray<struct UMultiFX2_Base*> DestroyedPieceFX2` (`0x10` bytes)
+            pub const DESTROYED_PIECE_FX2: usize = 0x408;
+            /// `float DestroyedPieceFXRadius` (`0x4` bytes)
+            pub const DESTROYED_PIECE_FX_RADIUS: usize = 0x418;
+            /// `enum class EGameEventLocation GameEventLocation` (`0x1` bytes)
+            pub const GAME_EVENT_LOCATION: usize = 0x41c;
+            /// `struct FGameplayTagContainer GameEventTagContainer` (`0x20` bytes)
+            pub const GAME_EVENT_TAG_CONTAINER: usize = 0x420;
+            /// `enum class EGameEvent_Intensity GameEventIntensity` (`0x1` bytes)
+            pub const GAME_EVENT_INTENSITY: usize = 0x440;
+            /// `float GameEventDuration` (`0x4` bytes)
+            pub const GAME_EVENT_DURATION: usize = 0x444;
+            /// `float GameEventRange` (`0x4` bytes)
+            pub const GAME_EVENT_RANGE: usize = 0x448;
+            /// `float GameEventFalloff` (`0x4` bytes)
+            pub const GAME_EVENT_FALLOFF: usize = 0x44c;
+            /// `struct FName DatabaseName` (`0x8` bytes)
+            pub const DATABASE_NAME: usize = 0x450;
+            /// `struct FGameplayTagContainer MunitionTagContainer` (`0x20` bytes)
+            pub const MUNITION_TAG_CONTAINER: usize = 0x458;
+            /// `struct UInteractionArchitectAsset* MunitionDataAsset` (`0x8` bytes)
+            pub const MUNITION_DATA_ASSET: usize = 0x478;
+            /// `struct FGameplayTagContainer EndMunitionTagContainer` (`0x20` bytes)
+            pub const END_MUNITION_TAG_CONTAINER: usize = 0x480;
+            /// `enum class EAttackState AttackState` (`0x1` bytes)
+            pub const ATTACK_STATE: usize = 0x4a0;
+            /// `struct UObject* SpellImpactComponent` (`0x8` bytes)
+            pub const SPELL_IMPACT_COMPONENT: usize = 0x4a8;
+            /// `struct FGameplayTagContainer GameplayStateTags` (`0x20` bytes)
+            pub const GAMEPLAY_STATE_TAGS: usize = 0x4b0;
+            /// `struct TArray<struct UMultiFX2_Base*> StateEffectFX2` (`0x10` bytes)
+            pub const STATE_EFFECT_FX2: usize = 0x4d0;
+            /// `struct TArray<struct UStateEffectComponent*> TerminatePreviousEffects` (`0x10` bytes)
+            pub const TERMINATE_PREVIOUS_EFFECTS: usize = 0x4e0;
+            /// `bool bEnableCCDOnTarget` (`0x1` bytes)
+            pub const B_ENABLE_CCD_ON_TARGET: usize = 0x4f0;
+            /// `float PreSpawnMunitionDelay` (`0x4` bytes)
+            pub const PRE_SPAWN_MUNITION_DELAY: usize = 0x4f4;
+            /// `bool bActivateAllPerks` (`0x1` bytes)
+            pub const B_ACTIVATE_ALL_PERKS: usize = 0x4f8;
+            /// `struct TArray<struct FAbilityFunction> AbilityFunctions` (`0x10` bytes)
+            pub const ABILITY_FUNCTIONS: usize = 0x500;
+            /// `bool bAoe` (`0x1` bytes)
+            pub const B_AOE: usize = 0x510;
+            /// `bool bAOEAtTargetLocation` (`0x1` bytes)
+            pub const B_AOE_AT_TARGET_LOCATION: usize = 0x511;
+            /// `bool bAffectTeammates` (`0x1` bytes)
+            pub const B_AFFECT_TEAMMATES: usize = 0x512;
+            /// `bool bOnlyAffectsMovable` (`0x1` bytes)
+            pub const B_ONLY_AFFECTS_MOVABLE: usize = 0x513;
+            /// `bool bCanAffectBroken` (`0x1` bytes)
+            pub const B_CAN_AFFECT_BROKEN: usize = 0x514;
+            /// `bool bCanAffectPlayer` (`0x1` bytes)
+            pub const B_CAN_AFFECT_PLAYER: usize = 0x515;
+            /// `bool bSetWandCastTargetTrackers` (`0x1` bytes)
+            pub const B_SET_WAND_CAST_TARGET_TRACKERS: usize = 0x516;
+            /// `struct TArray<struct AMunitionType_Base*> DeflectMunitionActors` (`0x10` bytes)
+            pub const DEFLECT_MUNITION_ACTORS: usize = 0x518;
+            /// `bool SpawnAllDeflectMunitionActors` (`0x1` bytes)
+            pub const SPAWN_ALL_DEFLECT_MUNITION_ACTORS: usize = 0x528;
+            /// `struct TWeakObjectPtr<struct AMunitionType_Base> LastMunitionFired` (`0x8` bytes)
+            pub const LAST_MUNITION_FIRED: usize = 0x52c;
+            /// `bool bPlayersUseImprovedTargeting` (`0x1` bytes)
+            pub const B_PLAYERS_USE_IMPROVED_TARGETING: usize = 0x534;
+            /// `struct UTriggerEffect* SpellActiveTriggerEffect` (`0x8` bytes)
+            pub const SPELL_ACTIVE_TRIGGER_EFFECT: usize = 0x538;
+            /// `struct ULEDFadeEffect* PrepLEDEffect` (`0x8` bytes)
+            pub const PREP_LED_EFFECT: usize = 0x540;
+            /// `struct ULEDFadeEffect* StartLEDEffect` (`0x8` bytes)
+            pub const START_LED_EFFECT: usize = 0x548;
+            /// `struct ULEDFadeEffect* EndLEDEffect` (`0x8` bytes)
+            pub const END_LED_EFFECT: usize = 0x550;
+            /// `struct AActor* OverrideSourceActor` (`0x8` bytes)
+            pub const OVERRIDE_SOURCE_ACTOR: usize = 0x578;
+            /// `struct AActor* OverrideTargetActor` (`0x8` bytes)
+            pub const OVERRIDE_TARGET_ACTOR: usize = 0x580;
+            /// `struct USceneComponent* OverrideTargetComponent` (`0x8` bytes)
+            pub const OVERRIDE_TARGET_COMPONENT: usize = 0x588;
+            /// `struct AActor* OverrideCharacter` (`0x8` bytes)
+            pub const OVERRIDE_CHARACTER: usize = 0x590;
+            /// `struct TArray<struct AMunitionType_Base*> CachedMunitionArray` (`0x10` bytes)
+            pub const CACHED_MUNITION_ARRAY: usize = 0x598;
+            /// `struct UInteractionArchitectAsset* LevelDataAsset` (`0x8` bytes)
+            pub const LEVEL_DATA_ASSET: usize = 0x640;
+            /// `struct UActorComponent* ImpactComponent` (`0x8` bytes)
+            pub const IMPACT_COMPONENT: usize = 0x6d8;
+            /// `struct UTriggerEffect* pSpellActiveTriggerEffect` (`0x8` bytes)
+            pub const P_SPELL_ACTIVE_TRIGGER_EFFECT: usize = 0x7b8;
+            /// `bool bAffectsRightTrigger` (`0x1` bytes)
+            pub const B_AFFECTS_RIGHT_TRIGGER: usize = 0x7c0;
+            /// `bool bAffectsLeftTrigger` (`0x1` bytes)
+            pub const B_AFFECTS_LEFT_TRIGGER: usize = 0x7c1;
+            /// `struct ULEDFadeEffect* pPrepLEDEffect` (`0x8` bytes)
+            pub const P_PREP_LED_EFFECT: usize = 0x7c8;
+            /// `struct ULEDFadeEffect* pStartLEDEffect` (`0x8` bytes)
+            pub const P_START_LED_EFFECT: usize = 0x7d0;
+            /// `struct ULEDFadeEffect* pEndLEDEffect` (`0x8` bytes)
+            pub const P_END_LED_EFFECT: usize = 0x7d8;
+            /// `struct UAkComponent* ProjectileAkComponent` (`0x8` bytes)
+            pub const PROJECTILE_AK_COMPONENT: usize = 0x7e0;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void TriggerReleased(bool bForce, bool bFromStop)` — `(Native|Public|BlueprintCallable)`
+            pub const TRIGGER_RELEASED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.TriggerReleased",
+                owner: "Phoenix.SpellTool",
+                name: "TriggerReleased",
+                signature: "void TriggerReleased(bool bForce, bool bFromStop)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void StopActive()` — `(Final|Native|Public|BlueprintCallable)`
+            pub const STOP_ACTIVE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.StopActive",
+                owner: "Phoenix.SpellTool",
+                name: "StopActive",
+                signature: "void StopActive()",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void StartChannelingAction()` — `(Native|Public|BlueprintCallable)`
+            pub const START_CHANNELING_ACTION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.StartChannelingAction",
+                owner: "Phoenix.SpellTool",
+                name: "StartChannelingAction",
+                signature: "void StartChannelingAction()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `bool Start()` — `(Native|Public|BlueprintCallable)`
+            pub const START: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.Start",
+                owner: "Phoenix.SpellTool",
+                name: "Start",
+                signature: "bool Start()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void SpellFlourish()` — `(Native|Public|BlueprintCallable)`
+            pub const SPELL_FLOURISH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.SpellFlourish",
+                owner: "Phoenix.SpellTool",
+                name: "SpellFlourish",
+                signature: "void SpellFlourish()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void SetIgnoreActors(struct TArray<struct AActor*> i_Ignores)` — `(Native|Public|BlueprintCallable)`
+            pub const SET_IGNORE_ACTORS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.SetIgnoreActors",
+                owner: "Phoenix.SpellTool",
+                name: "SetIgnoreActors",
+                signature: "void SetIgnoreActors(struct TArray<struct AActor*> i_Ignores)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void SetDestinationActor(struct AActor* InActor)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_DESTINATION_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.SetDestinationActor",
+                owner: "Phoenix.SpellTool",
+                name: "SetDestinationActor",
+                signature: "void SetDestinationActor(struct AActor* InActor)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void SetAffectImmuneToSpells(bool bAffectImmune)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_AFFECT_IMMUNE_TO_SPELLS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.SetAffectImmuneToSpells",
+                owner: "Phoenix.SpellTool",
+                name: "SetAffectImmuneToSpells",
+                signature: "void SetAffectImmuneToSpells(bool bAffectImmune)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void ReassignBeamTarget(struct AActor* CurrentActor, struct USceneComponent* NewComponent)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const REASSIGN_BEAM_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.ReassignBeamTarget",
+                owner: "Phoenix.SpellTool",
+                name: "ReassignBeamTarget",
+                signature: "void ReassignBeamTarget(struct AActor* CurrentActor, struct USceneComponent* NewComponent)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void ReactionStart(struct UAblReactionData* InReactionData, struct UAblReactionComponent* ReactionComponent)` — `(Final|Native|Protected)`
+            pub const REACTION_START: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.ReactionStart",
+                owner: "Phoenix.SpellTool",
+                name: "ReactionStart",
+                signature: "void ReactionStart(struct UAblReactionData* InReactionData, struct UAblReactionComponent* ReactionComponent)",
+                flags: "Final|Native|Protected",
+            };
+            /// `void ReactionEnd(struct UAblReactionData* InReactionData, struct UAblReactionComponent* ReactionComponent)` — `(Final|Native|Protected)`
+            pub const REACTION_END: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.ReactionEnd",
+                owner: "Phoenix.SpellTool",
+                name: "ReactionEnd",
+                signature: "void ReactionEnd(struct UAblReactionData* InReactionData, struct UAblReactionComponent* ReactionComponent)",
+                flags: "Final|Native|Protected",
+            };
+            /// `void PreSpawnMunition()` — `(Final|Native|Public|BlueprintCallable)`
+            pub const PRE_SPAWN_MUNITION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.PreSpawnMunition",
+                owner: "Phoenix.SpellTool",
+                name: "PreSpawnMunition",
+                signature: "void PreSpawnMunition()",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void Prep()` — `(Native|Public|BlueprintCallable)`
+            pub const PREP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.Prep",
+                owner: "Phoenix.SpellTool",
+                name: "Prep",
+                signature: "void Prep()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void PlayHitActorFX(struct FHitResult& HitResult)` — `(Final|Native|Protected|HasOutParms|BlueprintCallable)`
+            pub const PLAY_HIT_ACTOR_FX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.PlayHitActorFX",
+                owner: "Phoenix.SpellTool",
+                name: "PlayHitActorFX",
+                signature: "void PlayHitActorFX(struct FHitResult& HitResult)",
+                flags: "Final|Native|Protected|HasOutParms|BlueprintCallable",
+            };
+            /// `void OwnerHasStartedCasting(struct FName WandCastName)` — `(Native|Public|BlueprintCallable)`
+            pub const OWNER_HAS_STARTED_CASTING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OwnerHasStartedCasting",
+                owner: "Phoenix.SpellTool",
+                name: "OwnerHasStartedCasting",
+                signature: "void OwnerHasStartedCasting(struct FName WandCastName)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void OnStop()` — `(Event|Public|BlueprintEvent)`
+            pub const ON_STOP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnStop",
+                owner: "Phoenix.SpellTool",
+                name: "OnStop",
+                signature: "void OnStop()",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `void OnStart()` — `(Event|Public|BlueprintEvent)`
+            pub const ON_START: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnStart",
+                owner: "Phoenix.SpellTool",
+                name: "OnStart",
+                signature: "void OnStart()",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `void OnProtegoBlocked(struct AMunitionType_Base* InMunitionInstance, struct AActor* Target, struct FHitResult& Hit, struct FVector ImpactDirection)` — `(Event|Public|HasOutParms|HasDefaults|BlueprintEvent)`
+            pub const ON_PROTEGO_BLOCKED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnProtegoBlocked",
+                owner: "Phoenix.SpellTool",
+                name: "OnProtegoBlocked",
+                signature: "void OnProtegoBlocked(struct AMunitionType_Base* InMunitionInstance, struct AActor* Target, struct FHitResult& Hit, struct FVector ImpactDirection)",
+                flags: "Event|Public|HasOutParms|HasDefaults|BlueprintEvent",
+            };
+            /// `void OnPrep()` — `(Event|Public|BlueprintEvent)`
+            pub const ON_PREP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnPrep",
+                owner: "Phoenix.SpellTool",
+                name: "OnPrep",
+                signature: "void OnPrep()",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `void OnMunitionOverlap(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)` — `(Native|Public|HasOutParms)`
+            pub const ON_MUNITION_OVERLAP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnMunitionOverlap",
+                owner: "Phoenix.SpellTool",
+                name: "OnMunitionOverlap",
+                signature: "void OnMunitionOverlap(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)",
+                flags: "Native|Public|HasOutParms",
+            };
+            /// `void OnMunitionImpactDamage(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)` — `(Native|Public|HasOutParms)`
+            pub const ON_MUNITION_IMPACT_DAMAGE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnMunitionImpactDamage",
+                owner: "Phoenix.SpellTool",
+                name: "OnMunitionImpactDamage",
+                signature: "void OnMunitionImpactDamage(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)",
+                flags: "Native|Public|HasOutParms",
+            };
+            /// `void OnMunitionImpact(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)` — `(Native|Public|HasOutParms)`
+            pub const ON_MUNITION_IMPACT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnMunitionImpact",
+                owner: "Phoenix.SpellTool",
+                name: "OnMunitionImpact",
+                signature: "void OnMunitionImpact(struct AMunitionType_Base* MunitionInstance, struct FMunitionImpactData& MunitionImpactData)",
+                flags: "Native|Public|HasOutParms",
+            };
+            /// `void OnMunitionFired(struct AActor* Target, struct FVector TargetLocation, struct AMunitionType_Base* BaseMunition, struct FGameplayTagContainer& InMunitionTagContainer)` — `(Event|Public|HasOutParms|HasDefaults|BlueprintEvent)`
+            pub const ON_MUNITION_FIRED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnMunitionFired",
+                owner: "Phoenix.SpellTool",
+                name: "OnMunitionFired",
+                signature: "void OnMunitionFired(struct AActor* Target, struct FVector TargetLocation, struct AMunitionType_Base* BaseMunition, struct FGameplayTagContainer& InMunitionTagContainer)",
+                flags: "Event|Public|HasOutParms|HasDefaults|BlueprintEvent",
+            };
+            /// `void OnMunitionDestroyed(struct AMunitionType_Base* InMunitionInstance)` — `(Native|Public)`
+            pub const ON_MUNITION_DESTROYED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnMunitionDestroyed",
+                owner: "Phoenix.SpellTool",
+                name: "OnMunitionDestroyed",
+                signature: "void OnMunitionDestroyed(struct AMunitionType_Base* InMunitionInstance)",
+                flags: "Native|Public",
+            };
+            /// `void OnFizzle()` — `(Event|Public|BlueprintEvent)`
+            pub const ON_FIZZLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnFizzle",
+                owner: "Phoenix.SpellTool",
+                name: "OnFizzle",
+                signature: "void OnFizzle()",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `void OnCastSpell(struct AActor* Target, struct FVector& Location, struct FVector& MuzzleLocation)` — `(Event|Public|HasOutParms|HasDefaults|BlueprintEvent)`
+            pub const ON_CAST_SPELL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnCastSpell",
+                owner: "Phoenix.SpellTool",
+                name: "OnCastSpell",
+                signature: "void OnCastSpell(struct AActor* Target, struct FVector& Location, struct FVector& MuzzleLocation)",
+                flags: "Event|Public|HasOutParms|HasDefaults|BlueprintEvent",
+            };
+            /// `void OnCanAffectTarget(struct AActor* Target, bool bInCanAffectTarget)` — `(Event|Public|BlueprintEvent)`
+            pub const ON_CAN_AFFECT_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnCanAffectTarget",
+                owner: "Phoenix.SpellTool",
+                name: "OnCanAffectTarget",
+                signature: "void OnCanAffectTarget(struct AActor* Target, bool bInCanAffectTarget)",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `void OnAffectTarget(struct AActor* Target, struct USceneComponent* Component, bool bInTargetAffected)` — `(Event|Public|BlueprintEvent)`
+            pub const ON_AFFECT_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.OnAffectTarget",
+                owner: "Phoenix.SpellTool",
+                name: "OnAffectTarget",
+                signature: "void OnAffectTarget(struct AActor* Target, struct USceneComponent* Component, bool bInTargetAffected)",
+                flags: "Event|Public|BlueprintEvent",
+            };
+            /// `bool IsToolUsedByPlayer()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_TOOL_USED_BY_PLAYER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.IsToolUsedByPlayer",
+                owner: "Phoenix.SpellTool",
+                name: "IsToolUsedByPlayer",
+                signature: "bool IsToolUsedByPlayer()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsStopped()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_STOPPED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.IsStopped",
+                owner: "Phoenix.SpellTool",
+                name: "IsStopped",
+                signature: "bool IsStopped()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsStarted_K2()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_STARTED_K2: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.IsStarted_K2",
+                owner: "Phoenix.SpellTool",
+                name: "IsStarted_K2",
+                signature: "bool IsStarted_K2()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsChanneling()` — `(Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_CHANNELING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.IsChanneling",
+                owner: "Phoenix.SpellTool",
+                name: "IsChanneling",
+                signature: "bool IsChanneling()",
+                flags: "Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool IsBeastCaptureSpell()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const IS_BEAST_CAPTURE_SPELL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.IsBeastCaptureSpell",
+                owner: "Phoenix.SpellTool",
+                name: "IsBeastCaptureSpell",
+                signature: "bool IsBeastCaptureSpell()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool HasUpgradedMechanics()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const HAS_UPGRADED_MECHANICS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.HasUpgradedMechanics",
+                owner: "Phoenix.SpellTool",
+                name: "HasUpgradedMechanics",
+                signature: "bool HasUpgradedMechanics()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `bool HasUpgrade(enum class ESpellUpgrades Upgrade)` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const HAS_UPGRADE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.HasUpgrade",
+                owner: "Phoenix.SpellTool",
+                name: "HasUpgrade",
+                signature: "bool HasUpgrade(enum class ESpellUpgrades Upgrade)",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AWandTool* GetWand()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_WAND: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetWand",
+                owner: "Phoenix.SpellTool",
+                name: "GetWand",
+                signature: "struct AWandTool* GetWand()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct FName GetSpellType()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SPELL_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetSpellType",
+                owner: "Phoenix.SpellTool",
+                name: "GetSpellType",
+                signature: "struct FName GetSpellType()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct USpellToolRecord* GetSpellToolRecord()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SPELL_TOOL_RECORD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetSpellToolRecord",
+                owner: "Phoenix.SpellTool",
+                name: "GetSpellToolRecord",
+                signature: "struct USpellToolRecord* GetSpellToolRecord()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `enum class ESpellCategory GetSpellCategory()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SPELL_CATEGORY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetSpellCategory",
+                owner: "Phoenix.SpellTool",
+                name: "GetSpellCategory",
+                signature: "enum class ESpellCategory GetSpellCategory()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AActor* GetSourceActor()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_SOURCE_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetSourceActor",
+                owner: "Phoenix.SpellTool",
+                name: "GetSourceActor",
+                signature: "struct AActor* GetSourceActor()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `float GetProjectileSpeed()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_PROJECTILE_SPEED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetProjectileSpeed",
+                owner: "Phoenix.SpellTool",
+                name: "GetProjectileSpeed",
+                signature: "float GetProjectileSpeed()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct FVector GetMuzzleLocation()` — `(Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_MUZZLE_LOCATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetMuzzleLocation",
+                owner: "Phoenix.SpellTool",
+                name: "GetMuzzleLocation",
+                signature: "struct FVector GetMuzzleLocation()",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AMunitionType_Base* GetMunitionActor()` — `(Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_MUNITION_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetMunitionActor",
+                owner: "Phoenix.SpellTool",
+                name: "GetMunitionActor",
+                signature: "struct AMunitionType_Base* GetMunitionActor()",
+                flags: "Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `float GetMaxRange()` — `(Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_MAX_RANGE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetMaxRange",
+                owner: "Phoenix.SpellTool",
+                name: "GetMaxRange",
+                signature: "float GetMaxRange()",
+                flags: "Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `enum class EImpactTypes GetImpactType()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_IMPACT_TYPE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetImpactType",
+                owner: "Phoenix.SpellTool",
+                name: "GetImpactType",
+                signature: "enum class EImpactTypes GetImpactType()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct UObject* GetExecutionClassFromKeyWord(struct FName KeyWord)` — `(Native|Public|BlueprintCallable)`
+            pub const GET_EXECUTION_CLASS_FROM_KEY_WORD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetExecutionClassFromKeyWord",
+                owner: "Phoenix.SpellTool",
+                name: "GetExecutionClassFromKeyWord",
+                signature: "struct UObject* GetExecutionClassFromKeyWord(struct FName KeyWord)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `float GetDuration(bool bTargetIsACharacter)` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_DURATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetDuration",
+                owner: "Phoenix.SpellTool",
+                name: "GetDuration",
+                signature: "float GetDuration(bool bTargetIsACharacter)",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AActor* GetCharacterActor()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_CHARACTER_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetCharacterActor",
+                owner: "Phoenix.SpellTool",
+                name: "GetCharacterActor",
+                signature: "struct AActor* GetCharacterActor()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct ACharacter* GetCharacter()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_CHARACTER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetCharacter",
+                owner: "Phoenix.SpellTool",
+                name: "GetCharacter",
+                signature: "struct ACharacter* GetCharacter()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AActor* GetActiveTarget()` — `(Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_ACTIVE_TARGET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetActiveTarget",
+                owner: "Phoenix.SpellTool",
+                name: "GetActiveTarget",
+                signature: "struct AActor* GetActiveTarget()",
+                flags: "Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `struct AMunitionType_Base* GetActiveMunition()` — `(Final|Native|Public|BlueprintCallable|BlueprintPure|Const)`
+            pub const GET_ACTIVE_MUNITION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.GetActiveMunition",
+                owner: "Phoenix.SpellTool",
+                name: "GetActiveMunition",
+                signature: "struct AMunitionType_Base* GetActiveMunition()",
+                flags: "Final|Native|Public|BlueprintCallable|BlueprintPure|Const",
+            };
+            /// `void ForceStop()` — `(Native|Public|BlueprintCallable)`
+            pub const FORCE_STOP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.ForceStop",
+                owner: "Phoenix.SpellTool",
+                name: "ForceStop",
+                signature: "void ForceStop()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void FireOnHitBySpell(struct AActor* InTargetActor, struct AActor* InInstigator, struct FGameplayTagContainer& InMunitionTagContainer, struct FHitResult& HitResult, struct FVector& ImpactDirection)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const FIRE_ON_HIT_BY_SPELL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.FireOnHitBySpell",
+                owner: "Phoenix.SpellTool",
+                name: "FireOnHitBySpell",
+                signature: "void FireOnHitBySpell(struct AActor* InTargetActor, struct AActor* InInstigator, struct FGameplayTagContainer& InMunitionTagContainer, struct FHitResult& HitResult, struct FVector& ImpactDirection)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void Failed_K2()` — `(Final|Native|Public|BlueprintCallable)`
+            pub const FAILED_K2: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.Failed_K2",
+                owner: "Phoenix.SpellTool",
+                name: "Failed_K2",
+                signature: "void Failed_K2()",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void EndToggleSpell(bool bForcedExternally)` — `(Native|Public|BlueprintCallable)`
+            pub const END_TOGGLE_SPELL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.EndToggleSpell",
+                owner: "Phoenix.SpellTool",
+                name: "EndToggleSpell",
+                signature: "void EndToggleSpell(bool bForcedExternally)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `struct UActorComponent* CreateImpactComponent(struct AActor* InTargetActor, struct FMunitionImpactData& InMunitionImpactData)` — `(Final|Native|Public|HasOutParms|BlueprintCallable)`
+            pub const CREATE_IMPACT_COMPONENT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.CreateImpactComponent",
+                owner: "Phoenix.SpellTool",
+                name: "CreateImpactComponent",
+                signature: "struct UActorComponent* CreateImpactComponent(struct AActor* InTargetActor, struct FMunitionImpactData& InMunitionImpactData)",
+                flags: "Final|Native|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `float CalculateCharacterDamage(struct AActor* InTarget, bool& OutWillKillTarget)` — `(Final|Native|Public|HasOutParms|BlueprintCallable)`
+            pub const CALCULATE_CHARACTER_DAMAGE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.CalculateCharacterDamage",
+                owner: "Phoenix.SpellTool",
+                name: "CalculateCharacterDamage",
+                signature: "float CalculateCharacterDamage(struct AActor* InTarget, bool& OutWillKillTarget)",
+                flags: "Final|Native|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool BreaksShield(struct AActor* Target, struct FGameplayTagContainer& InTagContainer)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const BREAKS_SHIELD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.BreaksShield",
+                owner: "Phoenix.SpellTool",
+                name: "BreaksShield",
+                signature: "bool BreaksShield(struct AActor* Target, struct FGameplayTagContainer& InTagContainer)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void Abort()` — `(Native|Public|BlueprintCallable)`
+            pub const ABORT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.SpellTool.Abort",
+                owner: "Phoenix.SpellTool",
+                name: "Abort",
+                signature: "void Abort()",
+                flags: "Native|Public|BlueprintCallable",
+            };
+        }
+    }
+}
+
+/// Pacote UE `Weather`.
+pub mod weather {
+    /// `Class Weather.WeatherMasterComponent` (`UWeatherMasterComponent`) — tamanho `0xc78`, herda de `Engine.ActorComponent`.
+    ///
+    /// Origem: `sdk/headers/Weather_classes.h`.
+    pub mod weather_master_component {
+        pub const PACKAGE: &str = "Weather";
+        pub const NAME: &str = "WeatherMasterComponent";
+        pub const FULL_NAME: &str = "Weather.WeatherMasterComponent";
+        pub const CPP_NAME: &str = "UWeatherMasterComponent";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Weather.WeatherMasterComponent");
+        pub const SIZE: usize = 0xc78;
+        pub const SUPER: Option<&str> = Some("Engine.ActorComponent");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct ULiveWeatherSequenceInfo* CurrentWeatherSequence` (`0x8` bytes)
+            pub const CURRENT_WEATHER_SEQUENCE: usize = 0xd0;
+            /// `struct FWeatherActionContext ActionContext` (`0x8e0` bytes)
+            pub const ACTION_CONTEXT: usize = 0xd8;
+            /// `struct FWeatherEnvironmentalGlobalsExtras EnvironmentalGlobalsExtras` (`0x90` bytes)
+            pub const ENVIRONMENTAL_GLOBALS_EXTRAS: usize = 0x9b8;
+            /// `struct UWeatherStorm* CurrentStorm` (`0x8` bytes)
+            pub const CURRENT_STORM: usize = 0xa48;
+            /// `struct FWeatherDefinitionName DefaultWeather` (`0x10` bytes)
+            pub const DEFAULT_WEATHER: usize = 0xa50;
+            /// `struct FWeatherSequenceOrigin OverrideWeather` (`0x20` bytes)
+            pub const OVERRIDE_WEATHER: usize = 0xa60;
+            /// `struct FWeatherSequenceOrigin ConsoleWeather` (`0x20` bytes)
+            pub const CONSOLE_WEATHER: usize = 0xa80;
+            /// `struct UWorldWeatherDecalDefinitions* WorldDecals` (`0x8` bytes)
+            pub const WORLD_DECALS: usize = 0xaa0;
+            /// `struct FWorldWeatherDecalTrackers WorldDecalTrackers` (`0x50` bytes)
+            pub const WORLD_DECAL_TRACKERS: usize = 0xaa8;
+            /// `float CloudsBlendablePriority` (`0x4` bytes)
+            pub const CLOUDS_BLENDABLE_PRIORITY: usize = 0xaf8;
+            /// `struct FBlendDomain FogBlendDomain` (`0x38` bytes)
+            pub const FOG_BLEND_DOMAIN: usize = 0xb00;
+            /// `float FogBlendablePriority` (`0x4` bytes)
+            pub const FOG_BLENDABLE_PRIORITY: usize = 0xb38;
+            /// `struct UGlobalLightingBlendable* OverrideOvercastBlendable` (`0x8` bytes)
+            pub const OVERRIDE_OVERCAST_BLENDABLE: usize = 0xb40;
+            /// `struct FBlendDomain OvercastBlendDomain` (`0x38` bytes)
+            pub const OVERCAST_BLEND_DOMAIN: usize = 0xb48;
+            /// `float OvercastBlendablePriority` (`0x4` bytes)
+            pub const OVERCAST_BLENDABLE_PRIORITY: usize = 0xb80;
+            /// `bool bDisableCloudsBlendable` (`0x1` bytes)
+            pub const B_DISABLE_CLOUDS_BLENDABLE: usize = 0xb84;
+            /// `bool bDisableFogBlendable` (`0x1` bytes)
+            pub const B_DISABLE_FOG_BLENDABLE: usize = 0xb85;
+            /// `bool bDisableOvercastBlendable` (`0x1` bytes)
+            pub const B_DISABLE_OVERCAST_BLENDABLE: usize = 0xb86;
+            /// `struct FWeatherOverrideStack WeatherOverrideStack` (`0x10` bytes)
+            pub const WEATHER_OVERRIDE_STACK: usize = 0xb88;
+            /// `struct FName CurrentLocalSequence` (`0x8` bytes)
+            pub const CURRENT_LOCAL_SEQUENCE: usize = 0xb98;
+            /// `struct USceneComponent* FXRoot` (`0x8` bytes)
+            pub const FX_ROOT: usize = 0xba0;
+            /// `struct UGlobalLightingBlendableWeatherFog* FogBlendable` (`0x8` bytes)
+            pub const FOG_BLENDABLE: usize = 0xba8;
+            /// `struct UGlobalLightingBlendableWeatherClouds* CloudsBlendable` (`0x8` bytes)
+            pub const CLOUDS_BLENDABLE: usize = 0xbb0;
+            /// `struct TArray<struct UWeatherSequencePendingLoad*> PendingLoadQueue` (`0x10` bytes)
+            pub const PENDING_LOAD_QUEUE: usize = 0xbb8;
+            /// `uint32_t CurrentPlayingID` (`0x4` bytes)
+            pub const CURRENT_PLAYING_ID: usize = 0xbc8;
+            /// `struct TMap<uint32_t, struct UWeatherSequencePendingLoad*> RestoreWeather` (`0x50` bytes)
+            pub const RESTORE_WEATHER: usize = 0xbd0;
+            /// `struct TMap<struct TWeakObjectPtr<struct AActor>, float> ExtraWeatherSwaps` (`0x50` bytes)
+            pub const EXTRA_WEATHER_SWAPS: usize = 0xc20;
+            /// `bool bWeatherIsRunning` (`0x1` bytes)
+            pub const B_WEATHER_IS_RUNNING: usize = 0xc70;
+            /// `enum class ESeasonEnum CurrentSeason` (`0x1` bytes)
+            pub const CURRENT_SEASON: usize = 0xc71;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void WeatherFXRemoveFromExtraSwaps(struct AActor* Actor)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const WEATHER_FX_REMOVE_FROM_EXTRA_SWAPS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.WeatherFXRemoveFromExtraSwaps",
+                owner: "Weather.WeatherMasterComponent",
+                name: "WeatherFXRemoveFromExtraSwaps",
+                signature: "void WeatherFXRemoveFromExtraSwaps(struct AActor* Actor)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void WeatherFXIsInExtraSwaps(struct AActor* Actor, bool& bIsInList)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const WEATHER_FX_IS_IN_EXTRA_SWAPS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.WeatherFXIsInExtraSwaps",
+                owner: "Weather.WeatherMasterComponent",
+                name: "WeatherFXIsInExtraSwaps",
+                signature: "void WeatherFXIsInExtraSwaps(struct AActor* Actor, bool& bIsInList)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void WeatherFXAddToExtraSwaps(struct AActor* Actor, float OverrideSwapDistanceMeters, bool bAlwaysSwap)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const WEATHER_FX_ADD_TO_EXTRA_SWAPS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.WeatherFXAddToExtraSwaps",
+                owner: "Weather.WeatherMasterComponent",
+                name: "WeatherFXAddToExtraSwaps",
+                signature: "void WeatherFXAddToExtraSwaps(struct AActor* Actor, float OverrideSwapDistanceMeters, bool bAlwaysSwap)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void SetOverrideWeather(struct UObject* WorldContextObject, struct FName NewOverrideWeather, bool bInstantChange)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_OVERRIDE_WEATHER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.SetOverrideWeather",
+                owner: "Weather.WeatherMasterComponent",
+                name: "SetOverrideWeather",
+                signature: "void SetOverrideWeather(struct UObject* WorldContextObject, struct FName NewOverrideWeather, bool bInstantChange)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void SetDefaultWeather(struct UObject* WorldContextObject, struct FName NewDefaultWeather)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SET_DEFAULT_WEATHER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.SetDefaultWeather",
+                owner: "Weather.WeatherMasterComponent",
+                name: "SetDefaultWeather",
+                signature: "void SetDefaultWeather(struct UObject* WorldContextObject, struct FName NewDefaultWeather)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void PushWeatherOverride(struct UObject* WorldContextObject, struct FWeatherOverrideStackEntry& Entry, bool& bSuccess)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const PUSH_WEATHER_OVERRIDE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.PushWeatherOverride",
+                owner: "Weather.WeatherMasterComponent",
+                name: "PushWeatherOverride",
+                signature: "void PushWeatherOverride(struct UObject* WorldContextObject, struct FWeatherOverrideStackEntry& Entry, bool& bSuccess)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void PopWeatherOverride(struct UObject* WorldContextObject, struct UObject* Owner)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const POP_WEATHER_OVERRIDE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.PopWeatherOverride",
+                owner: "Weather.WeatherMasterComponent",
+                name: "PopWeatherOverride",
+                signature: "void PopWeatherOverride(struct UObject* WorldContextObject, struct UObject* Owner)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void NextSequence()` — `(Final|Native|Public)`
+            pub const NEXT_SEQUENCE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.NextSequence",
+                owner: "Weather.WeatherMasterComponent",
+                name: "NextSequence",
+                signature: "void NextSequence()",
+                flags: "Final|Native|Public",
+            };
+            /// `void IsSnowing(struct UObject* WorldContextObject, bool& bIsSnowStorm, enum class EWeatherSurfaceStormType& SnowStormType, float& SnowIntensity, float& SnowCoverage, bool bMaskWithIndoors)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const IS_SNOWING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.IsSnowing",
+                owner: "Weather.WeatherMasterComponent",
+                name: "IsSnowing",
+                signature: "void IsSnowing(struct UObject* WorldContextObject, bool& bIsSnowStorm, enum class EWeatherSurfaceStormType& SnowStormType, float& SnowIntensity, float& SnowCoverage, bool bMaskWithIndoors)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void IsRaining(struct UObject* WorldContextObject, bool& bIsRainStorm, enum class EWeatherSurfaceStormType& RainStormType, float& RainIntensity, float& RainCoverage, bool bMaskWithIndoors)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const IS_RAINING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.IsRaining",
+                owner: "Weather.WeatherMasterComponent",
+                name: "IsRaining",
+                signature: "void IsRaining(struct UObject* WorldContextObject, bool& bIsRainStorm, enum class EWeatherSurfaceStormType& RainStormType, float& RainIntensity, float& RainCoverage, bool bMaskWithIndoors)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetWeatherWind(struct UObject* WorldContextObject, struct FWindParametersInstant& WindParameters, bool& bHaveWeather)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_WEATHER_WIND: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetWeatherWind",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetWeatherWind",
+                signature: "void GetWeatherWind(struct UObject* WorldContextObject, struct FWindParametersInstant& WindParameters, bool& bHaveWeather)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetWeatherMaster(struct UObject* WorldContextObject, struct UWeatherMasterComponent*& WeatherMaster)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_WEATHER_MASTER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetWeatherMaster",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetWeatherMaster",
+                signature: "void GetWeatherMaster(struct UObject* WorldContextObject, struct UWeatherMasterComponent*& WeatherMaster)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetWeatherFXRoot(struct UObject* WorldContextObject, struct USceneComponent*& FXRootComponent)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_WEATHER_FX_ROOT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetWeatherFXRoot",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetWeatherFXRoot",
+                signature: "void GetWeatherFXRoot(struct UObject* WorldContextObject, struct USceneComponent*& FXRootComponent)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetValidWeatherPresets(struct UObject* WorldContextObject, struct TArray<struct FName>& WeatherPresets)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_VALID_WEATHER_PRESETS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetValidWeatherPresets",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetValidWeatherPresets",
+                signature: "void GetValidWeatherPresets(struct UObject* WorldContextObject, struct TArray<struct FName>& WeatherPresets)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `void GetOverrideWeather(struct UObject* WorldContextObject, struct FName& CurrentOverrideWeather)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_OVERRIDE_WEATHER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetOverrideWeather",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetOverrideWeather",
+                signature: "void GetOverrideWeather(struct UObject* WorldContextObject, struct FName& CurrentOverrideWeather)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetOvercast(struct UObject* WorldContextObject, float& Overcast)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_OVERCAST: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetOvercast",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetOvercast",
+                signature: "void GetOvercast(struct UObject* WorldContextObject, float& Overcast)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetDefaultWeather(struct UObject* WorldContextObject, struct FName& CurrentDefaultWeather)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure)`
+            pub const GET_DEFAULT_WEATHER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetDefaultWeather",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetDefaultWeather",
+                signature: "void GetDefaultWeather(struct UObject* WorldContextObject, struct FName& CurrentDefaultWeather)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable|BlueprintPure",
+            };
+            /// `void GetCurrentWeather(struct UObject* WorldContextObject, struct FName& TheCurrentWeather)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_CURRENT_WEATHER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Weather.WeatherMasterComponent.GetCurrentWeather",
+                owner: "Weather.WeatherMasterComponent",
+                name: "GetCurrentWeather",
+                signature: "void GetCurrentWeather(struct UObject* WorldContextObject, struct FName& TheCurrentWeather)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+        }
+    }
 }
 
 /// Atalhos para os tipos `repr(C)` e enums gerados.
@@ -16218,7 +19487,11 @@ pub mod types {
     pub use super::coreuobject::FTransform;
     pub use super::coreuobject::FVector;
     pub use super::coreuobject::FVector2D;
+    pub use super::engine::EAutoPossessAI;
     pub use super::engine::EMovementMode;
+    pub use super::engine::ESpawnActorCollisionHandlingMethod;
     pub use super::phoenix::EEdgeState;
     pub use super::phoenix::EGearHouseID;
+    pub use super::phoenix::ESaveBlockReason;
+    pub use super::phoenix::HouseIds;
 }
