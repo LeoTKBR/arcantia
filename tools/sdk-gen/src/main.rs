@@ -26,7 +26,7 @@ use clap::{Parser, Subcommand};
 )]
 struct Cli {
     /// Diretório com os headers do dump.
-    #[arg(long, global = true, default_value_os_t = repo_path("sdk/headers"))]
+    #[arg(long, global = true, default_value_os_t = repo_path("sdk/headers-1613387"))]
     headers: PathBuf,
     #[command(subcommand)]
     command: Cmd,

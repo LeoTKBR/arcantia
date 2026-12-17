@@ -81,6 +81,8 @@ pub mod name_pool {
     pub const BLOCKS_OFFSET: usize = 0x10;
     /// Bits do offset dentro de um bloco (`FNameBlockOffsetBits`).
     pub const BLOCK_OFFSET_BITS: u32 = 16;
+    /// Tamanho do array `Blocks[]` (`FNameMaxBlocks`).
+    pub const MAX_BLOCKS: usize = 1 << 13;
     /// Alinhamento de `FNameEntry` (multiplica o offset).
     pub const STRIDE: usize = 2;
     /// Tamanho do cabeçalho de `FNameEntry`.

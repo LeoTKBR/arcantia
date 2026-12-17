@@ -27,6 +27,8 @@
     "deny": [
       "Edit(sdk/headers/**)",
       "Write(sdk/headers/**)",
+      "Edit(sdk/headers-*/**)",
+      "Write(sdk/headers-*/**)",
       "Edit(sdk/dumps/**)",
       "Write(sdk/dumps/**)",
       "Edit(crates/hlmp-sdk/src/generated.rs)",

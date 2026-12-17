@@ -53,11 +53,36 @@ classes = [
     "Phoenix.SocialEnumsBlueprintLibrary", # GetHouseIDNameFromID: FName da casa para o HouseIDOverride
     "Phoenix.SaveManager",          # AddBlockRequest/IsSaveGameBlocked: não gravar o save local durante a sessão
 
+    "Phoenix.UIManager",            # SetPlayerHouseEnum: casa do jogador no estado do jogo
+
+    # --- Entrada no mundo do servidor ---
+    "RootLevel.RootLevel_C",        # mapa de abertura: TransitionToAvatarCreator, AvatarFinalized
+    "PersistentData.PersistentData", # personagem temporário criado na lista local (remover depois)
+
+    "UMG.UserWidget",               # IsInViewport: a tela de carregamento ainda está à mostra?
+
     # --- HUD do HLMP desenhado no canvas do próprio jogo ---
+    "Engine.KismetSystemLibrary",   # carregar a classe de uma criatura pelo caminho do asset
+    "Engine.CapsuleComponent",      # altura do boneco, para pôr as criaturas no chão
+    "Engine.SkeletalMesh",          # esqueleto do boneco (animação compatível?)
+    "Engine.AnimationAsset",        # esqueleto da animação
+    "Engine.AnimSequence",          # animações carregadas de uma criatura
+    "UtilitiesRuntime.ManagedStateComponent", # o jogo decide a visibilidade dos NPCs por prioridade
+    "CustomizableCharacter.CustomizableCharacterComponent", # veste um personagem do jogo pelo nome
+    "Phoenix.FastTravelManager",    # leva o jogador à posição salva e espera o chão carregar
     "Engine.HUD",                   # ReceiveDrawHUD (gancho), DrawText, DrawRect, Project (nomes sobre a cabeça)
 
     # --- Feitiços ---
-    "Phoenix.SpellTool",            # OnCastSpell (detectar o lançamento), DatabaseName, MuzzleFX2/ProjectileFiredFX2
+    "Phoenix.SpellTool",            # GetActiveTarget, DatabaseName, MuzzleFX2/ProjectileFiredFX2
+    "Phoenix.WandTool",             # OnActiveSpellToolChanged (detectar o lançamento), LoadAll*Spells
+    "Phoenix.LockManagerInterface", # Unlock: libera feitiços, menus e viagem que a história travaria
+    "Phoenix.QuickActionManager",   # SlotSpellFromCode: feitiços do servidor na barra 1-4
+
+    "Phoenix.PhoenixHUDWidget",     # OnAddSpecialItemNotification: avisos em série ao liberar tudo na entrada
+
+    # --- Vida (decidida pelo servidor) ---
+    "Phoenix.ObjectStateInfo",      # SetInvulnerableToDamage, SetHealth, GetMaxHealth
+    "Phoenix.NPC_Character",        # Kill: morte das criaturas com a animação do jogo
     "MultiFX2.MultiFX2Manager",     # SpawnFX: efeito visual (sem dano) do feitiço nos bonecos
 
     # --- Hora do dia e clima do servidor ---

@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-    H[sdk/headers/*.h<br/>dump do jogo] --> P[sdk-gen: parser]
+    H[sdk/headers-1613387/*.h<br/>dump do jogo] --> P[sdk-gen: parser]
     B[sdk/bindings.toml<br/>o que expor] --> G[sdk-gen: gerador]
     P --> G --> R[rustfmt] --> O[crates/hlmp-sdk/src/generated.rs]
     P --> I[sdk-gen inspect / find]
@@ -66,7 +66,9 @@ Cada entrada de `bindings.toml` tem um comentário dizendo para quê. Resumo por
 | Save local | `Phoenix.SaveManager`, `Phoenix.ESaveBlockReason` |
 | Bonecos e entidades | `Engine.GameplayStatics`, `Engine.Pawn`, `Engine.EAutoPossessAI`, `Engine.ESpawnActorCollisionHandlingMethod`, `CoreUObject.Transform`/`Quat` |
 | HUD | `Engine.HUD` (`ReceiveDrawHUD`, `DrawText`, `DrawRect`, `Project`), `CoreUObject.LinearColor` |
-| Feitiços (#19) | `Phoenix.SpellTool` (`OnCastSpell`, `DatabaseName`, `MuzzleFX2`, `ProjectileFiredFX2`), `MultiFX2.MultiFX2Manager` (`SpawnFX`) |
+| Entrada | `Phoenix.PhoenixGameInstance`, `RootLevel.RootLevel_C`, `PersistentData.PersistentData`, `Phoenix.UIManager` |
+| Feitiços (#19) | `Phoenix.WandTool` (`OnActiveSpellToolChanged`), `Phoenix.SpellTool` (`GetActiveTarget`, `DatabaseName`, `MuzzleFX2`), `Phoenix.LockManagerInterface`, `Phoenix.QuickActionManager`, `MultiFX2.MultiFX2Manager` (`SpawnFX`) |
+| Vida e derrota | `Phoenix.ObjectStateInfo`, `Phoenix.NPC_Character` (`Kill`) |
 | Hora e clima (#27) | `GameScheduler.Scheduler`, `Weather.WeatherMasterComponent` |
 
 Classes de blueprint (`BP_Student_C`, `BP_<X>Spell_C`, arquétipos das entidades) não entram no
@@ -81,12 +83,24 @@ cargo run -p sdk-gen -- find "^Phoenix\.Wand" # tipos por regex
 cargo run -p sdk-gen -- find "SpellTool" --members --limit 100
 # edite sdk/bindings.toml
 cargo sdk-gen                               # regenera
-cargo sdk-check                             # CI: confere se está atualizado
+cargo sdk-check                             # confere se está atualizado
 ```
+
+## Os dumps no repositório
+
+| Pasta | Origem | Uso |
+|---|---|---|
+| `sdk/headers-1613387/` | gerado por nós, com o jogo aberto no mundo (2.757 arquivos, pacotes carregados) | **padrão** do gerador e das buscas |
+| `sdk/headers/` | dump antigo de terceiros (7.380 arquivos, mais Blueprints carregados) | consulta: `--headers sdk/headers` |
+
+Os dois são somente leitura. Um Blueprint só entra no dump se estava carregado na hora: se não achar no novo,
+procure no antigo e confirme no jogo com o console de desenvolvimento.
 
 ## Atualizando para um novo patch do jogo
 
-1. Gere um dump novo com o mesmo formato e substitua `sdk/headers/`.
-2. `cargo sdk-gen`. Se uma classe sumiu ou mudou de nome, o gerador lista o que falta.
+1. Gere um dump novo numa pasta própria (`sdk/headers-<versão do conteúdo>`): mod com `--features dev-console`,
+   jogo no mundo, comando `dump <pasta>` no console. Nunca sobrescreva uma pasta existente.
+2. Aponte o padrão de `--headers` (`tools/sdk-gen/src/main.rs`) para ela e rode `cargo sdk-gen`. Se uma classe
+   sumiu ou mudou de nome, o gerador lista o que falta.
 3. Revise o diff de `generated.rs`: offsets que mudaram indicam código do mod a reverificar.
-4. Teste no jogo.
+4. Confira as assinaturas no executável novo (`ue/signatures.rs`) e teste no jogo.

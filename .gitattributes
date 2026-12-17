@@ -11,6 +11,7 @@
 
 # Dump do jogo: manter byte a byte como foi gerado (CRLF), sem normalização, fora de diffs e estatísticas.
 sdk/headers/** -text -diff linguist-vendored
+sdk/headers-*/** -text -diff linguist-vendored
 
 # Código gerado por `cargo sdk-gen`
 crates/hlmp-sdk/src/generated.rs linguist-generated

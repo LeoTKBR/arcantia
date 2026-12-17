@@ -169,7 +169,7 @@ fn emit(sdk: &Sdk, sel: &Selection<'_>) -> Result<String> {
 
     let mut out = String::new();
     out.push_str(
-        "// @generated por `cargo sdk-gen` a partir de `sdk/headers` + `sdk/bindings.toml`.\n\
+        "// @generated por `cargo sdk-gen` a partir de `sdk/headers-*` + `sdk/bindings.toml`.\n\
          // NÃO EDITE À MÃO: altere `sdk/bindings.toml` (ou o gerador) e rode `cargo sdk-gen`.\n\n\
          #![allow(non_upper_case_globals, non_snake_case, non_camel_case_types, dead_code)]\n\
          #![allow(clippy::all, clippy::pedantic, missing_debug_implementations)]\n\n",
@@ -326,7 +326,7 @@ fn emit_decl_module(out: &mut String, sdk: &Sdk, d: &Decl, module: &str) -> Resu
             .map(|p| format!(", herda de `{p}`"))
             .unwrap_or_default()
     )?;
-    writeln!(out, "///\n/// Origem: `sdk/headers/{}`.", d.file)?;
+    writeln!(out, "///\n/// Origem: `{}`.", d.file)?;
     writeln!(out, "pub mod {module} {{")?;
     writeln!(out, "pub const PACKAGE: &str = {:?};", d.package)?;
     writeln!(out, "pub const NAME: &str = {:?};", d.name)?;

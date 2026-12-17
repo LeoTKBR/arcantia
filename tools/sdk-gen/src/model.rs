@@ -28,7 +28,7 @@ pub struct Decl {
     pub inherited: usize,
     pub fields: Vec<Field>,
     pub functions: Vec<Function>,
-    /// Arquivo de origem (relativo a `sdk/headers`).
+    /// Arquivo de origem (relativo à pasta do dump).
     pub file: String,
 }
 
