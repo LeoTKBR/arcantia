@@ -27128,6 +27128,329 @@ pub mod phoenix {
         }
     }
 
+    /// `Class Phoenix.PopulationManager` (`UPopulationManager`) — tamanho `0x968`, herda de `Phoenix.PhxDbRegistryTypeManager`.
+    ///
+    /// Origem: `Phoenix_classes.h`.
+    pub mod population_manager {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "PopulationManager";
+        pub const FULL_NAME: &str = "Phoenix.PopulationManager";
+        pub const CPP_NAME: &str = "UPopulationManager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.PopulationManager");
+        pub const SIZE: usize = 0x968;
+        pub const SUPER: Option<&str> = Some("Phoenix.PhxDbRegistryTypeManager");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `struct UObject* PreloadedSocialReasoningClass` (`0x8` bytes)
+            pub const PRELOADED_SOCIAL_REASONING_CLASS: usize = 0x950;
+            /// `struct UPopulationConfigData* ApparateAbilityMapping` (`0x8` bytes)
+            pub const APPARATE_ABILITY_MAPPING: usize = 0x958;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `bool UpdateLocationSchedule(struct FName inScheduleKey, struct FName inActivityTypeID, bool inActivate, bool inHideImmediatelyOnDeactivate)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const UPDATE_LOCATION_SCHEDULE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.UpdateLocationSchedule",
+                owner: "Phoenix.PopulationManager",
+                name: "UpdateLocationSchedule",
+                signature: "bool UpdateLocationSchedule(struct FName inScheduleKey, struct FName inActivityTypeID, bool inActivate, bool inHideImmediatelyOnDeactivate)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void TriggerUpdate(struct UScheduledEntity* InScheduledEntity)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const TRIGGER_UPDATE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.TriggerUpdate",
+                owner: "Phoenix.PopulationManager",
+                name: "TriggerUpdate",
+                signature: "void TriggerUpdate(struct UScheduledEntity* InScheduledEntity)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool StartSettingCollisionResponseOnSE(struct AActor* InActor, enum class ECollisionResponse InCollisionResponse, enum class ECollisionResponsePriority InPriority, struct UObject* InProvider, struct FName InProviderName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const START_SETTING_COLLISION_RESPONSE_ON_SE: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.PopulationManager.StartSettingCollisionResponseOnSE",
+                    owner: "Phoenix.PopulationManager",
+                    name: "StartSettingCollisionResponseOnSE",
+                    signature: "bool StartSettingCollisionResponseOnSE(struct AActor* InActor, enum class ECollisionResponse InCollisionResponse, enum class ECollisionResponsePriority InPriority, struct UObject* InProvider, struct FName InProviderName)",
+                    flags: "Final|Native|Public|BlueprintCallable",
+                };
+            /// `struct AActor* Spawn(struct UWorld* InWorld, struct FTransform& InTransform, struct FString InRegistryID, uint32_t inParentUID, uint32_t inOverrideUID, bool inIsPersistent, enum class ESpawnActorCollisionHandlingMethod inCollisioinMethod, struct ULevel* InOverrideLevel, struct UObject* InParentContainer)` — `(Native|Public|HasOutParms|HasDefaults)`
+            pub const SPAWN: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.Spawn",
+                owner: "Phoenix.PopulationManager",
+                name: "Spawn",
+                signature: "struct AActor* Spawn(struct UWorld* InWorld, struct FTransform& InTransform, struct FString InRegistryID, uint32_t inParentUID, uint32_t inOverrideUID, bool inIsPersistent, enum class ESpawnActorCollisionHandlingMethod inCollisioinMethod, struct ULevel* InOverrideLevel, struct UObject* InParentContainer)",
+                flags: "Native|Public|HasOutParms|HasDefaults",
+            };
+            /// `bool ServiceStationWithNPC(struct FString InEntityName, struct UStationComponent* InStationComponent)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const SERVICE_STATION_WITH_NPC: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.ServiceStationWithNPC",
+                owner: "Phoenix.PopulationManager",
+                name: "ServiceStationWithNPC",
+                signature: "bool ServiceStationWithNPC(struct FString InEntityName, struct UStationComponent* InStationComponent)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void RequestT4Actor(enum class ETier4Type InT4Type, struct FTransform& InSpawnTransform, struct FDelegate OnCompleted, enum class HouseIds InHouse, bool InAllowFemale, bool InAllowMale)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const REQUEST_T4_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.RequestT4Actor",
+                owner: "Phoenix.PopulationManager",
+                name: "RequestT4Actor",
+                signature: "void RequestT4Actor(enum class ETier4Type InT4Type, struct FTransform& InSpawnTransform, struct FDelegate OnCompleted, enum class HouseIds InHouse, bool InAllowFemale, bool InAllowMale)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `struct UScheduledEntity* RequestCustomHobo(struct FString HoboName, struct FVector& InLocation, bool InIsMale, bool bInIsWorldEvent)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const REQUEST_CUSTOM_HOBO: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.RequestCustomHobo",
+                owner: "Phoenix.PopulationManager",
+                name: "RequestCustomHobo",
+                signature: "struct UScheduledEntity* RequestCustomHobo(struct FString HoboName, struct FVector& InLocation, bool InIsMale, bool bInIsWorldEvent)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void RequestCachedCharacter(struct FName InCharacterID, struct FName InWorldID)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const REQUEST_CACHED_CHARACTER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.RequestCachedCharacter",
+                owner: "Phoenix.PopulationManager",
+                name: "RequestCachedCharacter",
+                signature: "void RequestCachedCharacter(struct FName InCharacterID, struct FName InWorldID)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void RemoveCachedCharacter(struct FName InCharacterID, struct FName InWorldID)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const REMOVE_CACHED_CHARACTER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.RemoveCachedCharacter",
+                owner: "Phoenix.PopulationManager",
+                name: "RemoveCachedCharacter",
+                signature: "void RemoveCachedCharacter(struct FName InCharacterID, struct FName InWorldID)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void ReleaseT4Actor(struct ATier4_Actor* InT4Actor)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const RELEASE_T4_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.ReleaseT4Actor",
+                owner: "Phoenix.PopulationManager",
+                name: "ReleaseT4Actor",
+                signature: "void ReleaseT4Actor(struct ATier4_Actor* InT4Actor)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void ReleaseHoboAndEndPrecaching(struct UScheduledEntity* InScheduledEntity, bool InDestroyImmediate, bool bInIgnoreVisibilityChecks, bool bInIgnoreWanderOnRelease, enum class ESEPrecacheFleshPriority InPriority, struct UObject* InCaller, bool bInIsWorldEvent)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const RELEASE_HOBO_AND_END_PRECACHING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.ReleaseHoboAndEndPrecaching",
+                owner: "Phoenix.PopulationManager",
+                name: "ReleaseHoboAndEndPrecaching",
+                signature: "void ReleaseHoboAndEndPrecaching(struct UScheduledEntity* InScheduledEntity, bool InDestroyImmediate, bool bInIgnoreVisibilityChecks, bool bInIgnoreWanderOnRelease, enum class ESEPrecacheFleshPriority InPriority, struct UObject* InCaller, bool bInIsWorldEvent)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void ReleaseHobo(struct UScheduledEntity* InScheduledEntity, bool InDestroyImmediate, bool InIgnoreVisibilityChecks, bool bInIgnoreWanderOnRelease, bool bInIsWorldEvent)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const RELEASE_HOBO: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.ReleaseHobo",
+                owner: "Phoenix.PopulationManager",
+                name: "ReleaseHobo",
+                signature: "void ReleaseHobo(struct UScheduledEntity* InScheduledEntity, bool InDestroyImmediate, bool InIgnoreVisibilityChecks, bool bInIgnoreWanderOnRelease, bool bInIsWorldEvent)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool PlaceScheduledEntityBP(struct FString EntityName, struct FTransform& InTransform)` — `(Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const PLACE_SCHEDULED_ENTITY_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.PlaceScheduledEntityBP",
+                owner: "Phoenix.PopulationManager",
+                name: "PlaceScheduledEntityBP",
+                signature: "bool PlaceScheduledEntityBP(struct FString EntityName, struct FTransform& InTransform)",
+                flags: "Final|Native|Static|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `bool PerformTask_WaitForPlayerActor(struct AActor* InActor, float InLocation)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const PERFORM_TASK_WAIT_FOR_PLAYER_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.PerformTask_WaitForPlayerActor",
+                owner: "Phoenix.PopulationManager",
+                name: "PerformTask_WaitForPlayerActor",
+                signature: "bool PerformTask_WaitForPlayerActor(struct AActor* InActor, float InLocation)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool PerformTask_WaitForPlayer(struct FString InName, float InDistance)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const PERFORM_TASK_WAIT_FOR_PLAYER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.PerformTask_WaitForPlayer",
+                owner: "Phoenix.PopulationManager",
+                name: "PerformTask_WaitForPlayer",
+                signature: "bool PerformTask_WaitForPlayer(struct FString InName, float InDistance)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool PerformTask_TeleportToLocation(struct FString InName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const PERFORM_TASK_TELEPORT_TO_LOCATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.PerformTask_TeleportToLocation",
+                owner: "Phoenix.PopulationManager",
+                name: "PerformTask_TeleportToLocation",
+                signature: "bool PerformTask_TeleportToLocation(struct FString InName)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool PerformTask_MoveToLocationActor(struct AActor* InActor, struct FVector& InLocation, float InForcedSpeed)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const PERFORM_TASK_MOVE_TO_LOCATION_ACTOR: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.PopulationManager.PerformTask_MoveToLocationActor",
+                    owner: "Phoenix.PopulationManager",
+                    name: "PerformTask_MoveToLocationActor",
+                    signature: "bool PerformTask_MoveToLocationActor(struct AActor* InActor, struct FVector& InLocation, float InForcedSpeed)",
+                    flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+                };
+            /// `bool PerformTask_MoveToLocation(struct FString InName, struct FVector& InLocation, float InForcedSpeed)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const PERFORM_TASK_MOVE_TO_LOCATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.PerformTask_MoveToLocation",
+                owner: "Phoenix.PopulationManager",
+                name: "PerformTask_MoveToLocation",
+                signature: "bool PerformTask_MoveToLocation(struct FString InName, struct FVector& InLocation, float InForcedSpeed)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+            /// `void OnStartOfFirstDay()` — `(Final|Native|Private)`
+            pub const ON_START_OF_FIRST_DAY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.OnStartOfFirstDay",
+                owner: "Phoenix.PopulationManager",
+                name: "OnStartOfFirstDay",
+                signature: "void OnStartOfFirstDay()",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnFleshDestroyed(struct AActor* InActor, struct UScheduledEntity* InScheduledEntity)` — `(Final|Native|Private)`
+            pub const ON_FLESH_DESTROYED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.OnFleshDestroyed",
+                owner: "Phoenix.PopulationManager",
+                name: "OnFleshDestroyed",
+                signature: "void OnFleshDestroyed(struct AActor* InActor, struct UScheduledEntity* InScheduledEntity)",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnFleshCreated(struct AActor* InActor, struct UScheduledEntity* InScheduledEntity)` — `(Final|Native|Private)`
+            pub const ON_FLESH_CREATED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.OnFleshCreated",
+                owner: "Phoenix.PopulationManager",
+                name: "OnFleshCreated",
+                signature: "void OnFleshCreated(struct AActor* InActor, struct UScheduledEntity* InScheduledEntity)",
+                flags: "Final|Native|Private",
+            };
+            /// `bool JoinStation(struct UObject* InJoiningObject, struct FStationQueryData& StationData, float InDuration, bool OverwritePreviousGoal)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const JOIN_STATION: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.JoinStation",
+                owner: "Phoenix.PopulationManager",
+                name: "JoinStation",
+                signature: "bool JoinStation(struct UObject* InJoiningObject, struct FStationQueryData& StationData, float InDuration, bool OverwritePreviousGoal)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `bool IsScheduledEntityBP(struct AActor* InActor)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const IS_SCHEDULED_ENTITY_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.IsScheduledEntityBP",
+                owner: "Phoenix.PopulationManager",
+                name: "IsScheduledEntityBP",
+                signature: "bool IsScheduledEntityBP(struct AActor* InActor)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool IsAttendingActivityName(struct FString InName, struct FString InActivityName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const IS_ATTENDING_ACTIVITY_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.IsAttendingActivityName",
+                owner: "Phoenix.PopulationManager",
+                name: "IsAttendingActivityName",
+                signature: "bool IsAttendingActivityName(struct FString InName, struct FString InActivityName)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool IsAttendingActivityActor(struct FString InActivityName, struct AActor* InActor)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const IS_ATTENDING_ACTIVITY_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.IsAttendingActivityActor",
+                owner: "Phoenix.PopulationManager",
+                name: "IsAttendingActivityActor",
+                signature: "bool IsAttendingActivityActor(struct FString InActivityName, struct AActor* InActor)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `struct UScheduledEntity* GetScheduledEntityFromName(struct FString EntityName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const GET_SCHEDULED_ENTITY_FROM_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.GetScheduledEntityFromName",
+                owner: "Phoenix.PopulationManager",
+                name: "GetScheduledEntityFromName",
+                signature: "struct UScheduledEntity* GetScheduledEntityFromName(struct FString EntityName)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `struct UScheduledEntity* GetScheduledEntityFromActor(struct AActor* InActor, bool bAssertIfNotFound)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const GET_SCHEDULED_ENTITY_FROM_ACTOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.GetScheduledEntityFromActor",
+                owner: "Phoenix.PopulationManager",
+                name: "GetScheduledEntityFromActor",
+                signature: "struct UScheduledEntity* GetScheduledEntityFromActor(struct AActor* InActor, bool bAssertIfNotFound)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `struct FString GetCharacterFromDatabase(struct FDatabaseName DatabaseName)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_CHARACTER_FROM_DATABASE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.GetCharacterFromDatabase",
+                owner: "Phoenix.PopulationManager",
+                name: "GetCharacterFromDatabase",
+                signature: "struct FString GetCharacterFromDatabase(struct FDatabaseName DatabaseName)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `struct AActor* GetActorFromEntityNameBP(struct FString& EntityName, bool bInCanLookInCache)` — `(Final|Native|Static|Public|HasOutParms|BlueprintCallable)`
+            pub const GET_ACTOR_FROM_ENTITY_NAME_BP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.GetActorFromEntityNameBP",
+                owner: "Phoenix.PopulationManager",
+                name: "GetActorFromEntityNameBP",
+                signature: "struct AActor* GetActorFromEntityNameBP(struct FString& EntityName, bool bInCanLookInCache)",
+                flags: "Final|Native|Static|Public|HasOutParms|BlueprintCallable",
+            };
+            /// `struct UPopulationManager* Get()` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const GET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.Get",
+                owner: "Phoenix.PopulationManager",
+                name: "Get",
+                signature: "struct UPopulationManager* Get()",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `void FinishSettingCollisionResponseOnSE(struct AActor* InActor, enum class ECollisionResponsePriority InPriority, struct UObject* InProvider, struct FName InProviderName)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const FINISH_SETTING_COLLISION_RESPONSE_ON_SE: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.PopulationManager.FinishSettingCollisionResponseOnSE",
+                    owner: "Phoenix.PopulationManager",
+                    name: "FinishSettingCollisionResponseOnSE",
+                    signature: "void FinishSettingCollisionResponseOnSE(struct AActor* InActor, enum class ECollisionResponsePriority InPriority, struct UObject* InProvider, struct FName InProviderName)",
+                    flags: "Final|Native|Public|BlueprintCallable",
+                };
+            /// `void EnableSeatFillers(bool inActivate)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const ENABLE_SEAT_FILLERS: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.EnableSeatFillers",
+                owner: "Phoenix.PopulationManager",
+                name: "EnableSeatFillers",
+                signature: "void EnableSeatFillers(bool inActivate)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `bool EnableScheduling(struct FString InEntityName, bool InEnable)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const ENABLE_SCHEDULING: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.EnableScheduling",
+                owner: "Phoenix.PopulationManager",
+                name: "EnableScheduling",
+                signature: "bool EnableScheduling(struct FString InEntityName, bool InEnable)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool EnableDistanceBasedLOD(struct FString InEntityName, bool InEnable)` — `(Final|Native|Static|Public|BlueprintCallable)`
+            pub const ENABLE_DISTANCE_BASED_LOD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.EnableDistanceBasedLOD",
+                owner: "Phoenix.PopulationManager",
+                name: "EnableDistanceBasedLOD",
+                signature: "bool EnableDistanceBasedLOD(struct FString InEntityName, bool InEnable)",
+                flags: "Final|Native|Static|Public|BlueprintCallable",
+            };
+            /// `bool CreateScheduleAtLocationWithKey(struct FVector& InLocation, struct FString InKey)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const CREATE_SCHEDULE_AT_LOCATION_WITH_KEY: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.PopulationManager.CreateScheduleAtLocationWithKey",
+                    owner: "Phoenix.PopulationManager",
+                    name: "CreateScheduleAtLocationWithKey",
+                    signature: "bool CreateScheduleAtLocationWithKey(struct FVector& InLocation, struct FString InKey)",
+                    flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+                };
+            /// `bool CreateItemAsScheduledEntity(struct FString InItemID)` — `(Native|Public)`
+            pub const CREATE_ITEM_AS_SCHEDULED_ENTITY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.CreateItemAsScheduledEntity",
+                owner: "Phoenix.PopulationManager",
+                name: "CreateItemAsScheduledEntity",
+                signature: "bool CreateItemAsScheduledEntity(struct FString InItemID)",
+                flags: "Native|Public",
+            };
+            /// `bool BroadCastScheduleKey(struct FString InKey, bool InTemporary)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const BROAD_CAST_SCHEDULE_KEY: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.PopulationManager.BroadCastScheduleKey",
+                owner: "Phoenix.PopulationManager",
+                name: "BroadCastScheduleKey",
+                signature: "bool BroadCastScheduleKey(struct FString InKey, bool InTemporary)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+        }
+    }
+
     /// `Class Phoenix.QuickActionManager` (`UQuickActionManager`) — tamanho `0x1b0`, herda de `CoreUObject.Object`.
     ///
     /// Origem: `Phoenix_classes.h`.

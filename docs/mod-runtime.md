@@ -236,13 +236,21 @@ O jogo enche o mapa sozinho (guardas, aldeões `BP_Tier3_Character_C`, alunos ag
 ambiente, inimigos dos encontros). Para o servidor essa gente não existe e ainda fecha passagens. Em cada mapa
 (`game/ue_bridge/population.rs`):
 
-- `AmbientCreatureSpawnManager.SetSpawningEnabled(false)` + `CullAllCreatures`: sem bichos do ambiente.
+- `AmbientCreatureSpawnManager.SetSpawningEnabled(false)` + `CullAllCreatures`: sem bichos do ambiente;
+  `PopulationManager.EnableSeatFillers(false)`: sem figurantes novos nas cadeiras.
 - A cada 2 s uma thread à parte lista os `Character` vivos e as estações de venda (`BP_StationVendor_C`), e
   `game::native_action` decide: placas de viagem, quadros, montarias, vassoura, prévias e o jogador ficam como
   estão; **NPC a até 3 m de uma estação de venda** fica visível e atravessável (cápsula ignora o canal `Pawn`);
   **o resto** é escondido pelo gerenciador de visibilidade do jogo (`ManagedStateComponent`, prioridade máxima),
   sem colisão, sem movimento e sem IA (`DetachFromControllerPendingDestroy`). O jogo recicla aldeões e os mostra
   de novo: quem voltar a aparecer é tratado na varredura seguinte.
+- Na mesma varredura, `game::is_story_prop` acha o que **não é personagem** e fecha passagem ou enche a cena:
+  figurantes de multidão (`Tier4_Actor`, os alunos sentados; a visibilidade de ator deles é do sistema de
+  multidão e ignora `SetActorHiddenInGame`), as armaduras que cruzam as alabardas na escada do dormitório
+  (`BP_HW_RavenclawArmor_C`, `BlockPath`) e os bloqueios de progresso (`BP_ProgressBlocker*`,
+  `BP_ForcefieldBlocker_C`). Saem de cena com os atores filhos (as alabardas): `SetActorHiddenInGame`, malha raiz
+  invisível (`SetVisibility` propagado) e sem colisão. As armaduras de enfeite (`BP_HW_Armor_Kit_C`) ficam.
+- Para achar a classe de algo que ainda bloqueia: console de desenvolvimento, `near 1500 [texto]` no lugar.
 - **Nada é destruído** e o `DynamicObjectManager` não é desligado: as duas coisas travaram a tela de carregamento
   da viagem rápida no teste. Bonecos do mod nunca são tocados (precisam aparecer em duas varreduras seguidas e não
   estar no registro de bonecos).
@@ -325,9 +333,11 @@ Conferido no jogo real em dezembro de 2026 (conteúdo 1613387), com o servidor d
 | HUD novo (fontes grandes em negrito, cartão, faixa de derrota, nome e vida sobre a cabeça) | provado |
 | Travas por padrão (`FT_OL_*`...): lista do jogo lida (436 travas) e 113 abertas numa conta nova | provado |
 | Guardas, aldeões, alunos e bichos nativos escondidos e sem colisão em Hogsmeade; viagem rápida conclui | provado |
+| Armaduras com alabardas da torre da Corvinal fora de cena e passagem aberta; alunos sentados invisíveis | provado |
 
 Ainda **não** conferido: vendedor nativo numa estação de venda (fica visível e atravessável; nenhum estava
-carregado no teste), ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem rápida
+carregado no teste), bloqueios de progresso (`BP_ProgressBlocker*`, `BP_ForcefieldBlocker_C`: nenhum carregado
+nos lugares testados), ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem rápida
 pelo menu do mapa, montaria, carregar um save do jogo pelo menu durante a sessão, outros modelos de criatura e
 outras versões do jogo.
 
@@ -336,7 +346,8 @@ outras versões do jogo.
 1. Servidor à parte, com porta própria e `[database] mode = "memory"`, sem tocar no banco de ninguém.
 2. `cargo build --release -p hlmp-mod --features dev-console`: a DLL ganha um console por arquivo em
    `%LOCALAPPDATA%\hlmp\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
-   `names`, além de `mem <endereço hex> [bytes]` (dump conferido de memória, com FNames dos pares de u32; foi assim
+   `names`, além de `near <raio cm> [texto]` (atores em volta do jogador, com classe, oculto e colisão) e
+   `mem <endereço hex> [bytes]` (dump conferido de memória, com FNames dos pares de u32; foi assim
    que o layout das travas foi lido). É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
 3. Entrada sem cliques: `hlmp-launcher --play --server <endereço> --user <conta> --password-stdin`.
 4. Bots perto do personagem: `hlmp-bot --center=x,y,z --radius 300`.

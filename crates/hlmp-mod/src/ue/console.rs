@@ -12,6 +12,8 @@
 //! call <alvo> <Função> [p=v ...]     chama na game thread e mostra os parâmetros de volta
 //! trace on|off|dump [filtro]         funções que passaram pelo ProcessEvent
 //! dump <pasta>                       headers do SDK (ver `dump.rs`)
+//! mem <hex> [bytes]                  memória crua conferida, com os FNames possíveis
+//! near <raio cm> [texto]             atores perto do jogador (classe, distância, oculto, colisão)
 //! ```
 //!
 //! `<alvo>`: endereço em hex, `ClasseCurta` (primeira instância viva) ou `cdo:ClasseCurta`.
@@ -318,8 +320,85 @@ fn run(engine: &Arc<Engine>, line: &str) -> Result<String> {
                 let _ = writeln!(out, "{line:x} {} | {}", hex.join(" "), names.join(" "));
             }
         }
+        "near" => {
+            out = near(
+                engine,
+                arg(1).unwrap_or("1500").parse()?,
+                arg(2).unwrap_or(""),
+            )?
+        }
         "wait" => std::thread::sleep(Duration::from_secs(arg(1).unwrap_or("1").parse()?)),
         other => bail!("comando desconhecido: {other}"),
+    }
+    Ok(out)
+}
+
+/// Atores a até `radius` cm do jogador (pela posição da raiz; raízes presas a outro componente
+/// mostram a posição relativa e podem ficar de fora), do mais perto ao mais longe.
+fn near(engine: &Engine, radius: f32, filter: &str) -> Result<String> {
+    use hlmp_sdk::engine::{actor, scene_component};
+    use hlmp_sdk::types::FVector;
+
+    let location = |a: ObjectPtr| -> Option<FVector> {
+        let root: usize = read_checked(a + actor::offsets::ROOT_COMPONENT)?;
+        if root == 0 {
+            return None;
+        }
+        read_checked(root + scene_component::offsets::RELATIVE_LOCATION)
+    };
+    let player = instances(engine, "Biped_Player")
+        .into_iter()
+        .filter(|&p| !label(engine, p).contains("Default__"))
+        .find_map(location)
+        .context("jogador não encontrado")?;
+    let class = engine
+        .find_class(actor::FULL_NAME)
+        .context("classe Actor")?;
+    let bit = |a: ObjectPtr, f: hlmp_sdk::BitField| {
+        read_checked::<u8>(a + f.offset).map_or('?', |b| if b & f.mask() != 0 { 'S' } else { 'n' })
+    };
+    let mut found: Vec<(f32, String)> = engine
+        .instances_of(class)
+        .into_iter()
+        .filter_map(|a| {
+            let p = location(a)?;
+            let d =
+                ((p.x - player.x).powi(2) + (p.y - player.y).powi(2) + (p.z - player.z).powi(2))
+                    .sqrt();
+            if d > radius {
+                return None;
+            }
+            // SAFETY: cabeçalhos de objetos vivos do GObjects.
+            let class_name = unsafe {
+                engine
+                    .header(a)
+                    .and_then(|h| engine.name_of(h.class_private as ObjectPtr))
+            }?;
+            let name = label(engine, a);
+            if !filter.is_empty() && !name.contains(filter) && !class_name.contains(filter) {
+                return None;
+            }
+            Some((
+                d,
+                format!(
+                    "{d:6.0} {a:x} {class_name} oculto={} colisão={} {} ({:.0} {:.0} {:.0})",
+                    bit(a, actor::offsets::B_HIDDEN),
+                    bit(a, actor::offsets::B_ACTOR_ENABLE_COLLISION),
+                    name.rsplit('.').next().unwrap_or(&name),
+                    p.x,
+                    p.y,
+                    p.z
+                ),
+            ))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = format!(
+        "jogador ({:.0} {:.0} {:.0})\n",
+        player.x, player.y, player.z
+    );
+    for (_, line) in found.iter().take(400) {
+        let _ = writeln!(out, "{line}");
     }
     Ok(out)
 }

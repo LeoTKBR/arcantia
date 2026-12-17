@@ -146,6 +146,10 @@ pub const REQUIRED_FUNCTIONS: &[&FunctionRef] = &[
     &phoenix::ambient_creature_spawn_manager::functions::GET,
     &phoenix::ambient_creature_spawn_manager::functions::SET_SPAWNING_ENABLED,
     &phoenix::ambient_creature_spawn_manager::functions::CULL_ALL_CREATURES,
+    &phoenix::population_manager::functions::GET,
+    &phoenix::population_manager::functions::ENABLE_SEAT_FILLERS,
+    &engine::actor::functions::SET_ACTOR_HIDDEN_IN_GAME,
+    &engine::scene_component::functions::SET_VISIBILITY,
     &engine::primitive_component::functions::SET_COLLISION_RESPONSE_TO_CHANNEL,
     &engine::pawn::functions::DETACH_FROM_CONTROLLER_PENDING_DESTROY,
     &engine::canvas::functions::K2_DRAW_TEXT,
@@ -169,6 +173,7 @@ const STATIC_CLASSES: &[&str] = &[
     gamescheduler::scheduler::FULL_NAME,
     weather::weather_master_component::FULL_NAME,
     phoenix::ambient_creature_spawn_manager::FULL_NAME,
+    phoenix::population_manager::FULL_NAME,
 ];
 
 /// Estado da instalação dos observadores opcionais.
@@ -615,7 +620,7 @@ impl UeBridge {
             match self.on_game_thread("population_off", population::systems_off_now) {
                 Ok(()) => {
                     self.population.systems_off = true;
-                    info!("bichos do ambiente do modo história desligados");
+                    info!("bichos do ambiente e figurantes sentados do modo história desligados");
                 }
                 Err(e) => debug!("bichos do ambiente ainda ligados: {e:#}"),
             }
@@ -631,14 +636,12 @@ impl UeBridge {
                 population::apply_now(engine, &pending)
             }) {
                 Ok(applied) => {
-                    let hidden = applied
-                        .iter()
-                        .filter(|a| a.2 == super::NativeAction::Hide)
-                        .count();
+                    let count = |action| applied.iter().filter(|a| a.2 == action).count();
                     debug!(
-                        escondidos = hidden,
-                        vendedores = applied.len() - hidden,
-                        "personagens do modo história tratados"
+                        escondidos = count(super::NativeAction::Hide),
+                        vendedores = count(super::NativeAction::Passable),
+                        fora_de_cena = count(super::NativeAction::Clear),
+                        "população e barreiras do modo história tratadas"
                     );
                     self.population.mark_done(&applied);
                 }

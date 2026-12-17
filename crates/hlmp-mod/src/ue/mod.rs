@@ -661,6 +661,12 @@ impl Engine {
     /// (`Biped_Player`, `BP_Student_C`). Ignora CDOs, arquétipos e objetos já destruídos. Varre
     /// o GObjects (caro): chame fora da game thread.
     pub fn find_objects_by_class_short(&self, class_short: &str) -> Vec<ObjectPtr> {
+        self.find_objects_by_class_rule(|name| name.eq_ignore_ascii_case(class_short))
+    }
+
+    /// Como [`Self::find_objects_by_class_short`], numa só passada para várias classes: objetos
+    /// cuja classe, ou uma ancestral, tem um nome curto aceito por `rule`.
+    pub fn find_objects_by_class_rule(&self, rule: impl Fn(&str) -> bool) -> Vec<ObjectPtr> {
         // São poucas classes para centenas de milhares de objetos: resolve cada uma só uma vez.
         let mut verdicts: HashMap<ObjectPtr, bool> = HashMap::new();
         (0..self.objects.len())
@@ -680,18 +686,18 @@ impl Engine {
                     let class = header.class_private as usize;
                     verdicts
                         .entry(class)
-                        .or_insert_with(|| self.class_chain_has(class, class_short))
+                        .or_insert_with(|| self.class_chain_any(class, &rule))
                         .then_some(obj)
                 }
             })
             .collect()
     }
 
-    /// `true` se `class` ou uma ancestral tem o nome curto `short`.
+    /// `true` se `class` ou uma ancestral tem um nome curto aceito por `rule`.
     ///
     /// # Safety
     /// `class` deve ser nula ou uma `UClass` válida.
-    unsafe fn class_chain_has(&self, class: ObjectPtr, short: &str) -> bool {
+    unsafe fn class_chain_any(&self, class: ObjectPtr, rule: &dyn Fn(&str) -> bool) -> bool {
         let mut current = class;
         for _ in 0..64 {
             if current == 0 {
@@ -699,10 +705,7 @@ impl Engine {
             }
             // SAFETY: percorre `SuperStruct` da cadeia de UClass.
             unsafe {
-                if self
-                    .name_of(current)
-                    .is_some_and(|n| n.eq_ignore_ascii_case(short))
-                {
+                if self.name_of(current).is_some_and(|n| rule(&n)) {
                     return true;
                 }
                 current = read_checked(current + reflection::USTRUCT_SUPER).unwrap_or(0);

@@ -285,6 +285,26 @@ pub enum NativeAction {
     /// encontros): escondido, sem colisão, sem movimento e sem IA. O mundo do servidor só tem as
     /// entidades dele.
     Hide,
+    /// Objeto do modo história que não é personagem: barreira de passagem (armaduras que cruzam
+    /// as armas na escada, bloqueios de progresso) ou figurante leve de multidão (alunos
+    /// sentados). Sai de cena: invisível e sem colisão, junto com os atores filhos (as armas).
+    Clear,
+}
+
+/// Objetos do modo história que não são personagens e saem de cena no multiplayer, pelo nome da
+/// classe (ou de uma ancestral): conferidos no dump do build 1613387.
+pub fn is_story_prop(class_name: &str) -> bool {
+    /// Classes exatas: figurante de multidão (`Phoenix.Tier4_Actor`, os alunos sentados), as
+    /// armaduras que cruzam as alabardas na escada do dormitório e o campo de força de bloqueio.
+    const EXACT: [&str; 3] = [
+        "Tier4_Actor",
+        "BP_HW_RavenclawArmor_C",
+        "BP_ForcefieldBlocker_C",
+    ];
+    /// Famílias: bloqueios de progresso da história (`BP_ProgressBlocker_C`, `_A2_C`, ...).
+    const PREFIXES: [&str; 1] = ["BP_ProgressBlocker"];
+    EXACT.iter().any(|e| class_name.eq_ignore_ascii_case(e))
+        || PREFIXES.iter().any(|p| class_name.starts_with(p))
 }
 
 /// Decide pelo nome da classe e pela distância até as estações de venda do mapa.
@@ -372,6 +392,29 @@ mod tests {
             classify_movement(EMovementMode(200), Vec3::ZERO),
             MovementMode::Idle
         );
+    }
+
+    #[test]
+    fn story_props_leave_and_decor_stays() {
+        for class in [
+            "Tier4_Actor",
+            "BP_HW_RavenclawArmor_C",
+            "BP_ProgressBlocker_Generic_C",
+            "BP_ProgressBlocker_A2_C",
+            "BP_ForcefieldBlocker_C",
+        ] {
+            assert!(is_story_prop(class), "{class}");
+        }
+        // Armaduras de enfeite nas paredes, a viagem rápida e os bancos ficam.
+        for class in [
+            "BP_HW_Armor_Kit_C",
+            "BP_FastTravel_C",
+            "BP_Couch2p_C",
+            "BP_Tier3_Character_C",
+            "BP_SimpleDungeonBlocker_C",
+        ] {
+            assert!(!is_story_prop(class), "{class}");
+        }
     }
 
     #[test]

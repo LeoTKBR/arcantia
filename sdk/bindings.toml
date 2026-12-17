@@ -84,6 +84,7 @@ classes = [
 
     # --- Mundo sem a população do modo história (só entidades do servidor) ---
     "Phoenix.AmbientCreatureSpawnManager", # SetSpawningEnabled, CullAllCreatures: sem bichos nativos
+    "Phoenix.PopulationManager",    # Get, EnableSeatFillers: sem figurantes sentados (Tier4_Actor)
 
     # --- Vida (decidida pelo servidor) ---
     "Phoenix.ObjectStateInfo",      # SetInvulnerableToDamage, SetHealth, GetMaxHealth
