@@ -30,7 +30,32 @@
       "Edit(sdk/dumps/**)",
       "Write(sdk/dumps/**)",
       "Edit(crates/hlmp-sdk/src/generated.rs)",
-      "Write(crates/hlmp-sdk/src/generated.rs)"
+      "Write(crates/hlmp-sdk/src/generated.rs)",
+      "Read(keys/**)",
+      "Edit(keys/**)",
+      "Write(keys/**)",
+      "Read(**/*.env)",
+      "Edit(**/*.env)",
+      "Write(**/*.env)",
+      "Read(**/.env*)",
+      "Edit(**/.env*)",
+      "Write(**/.env*)"
+    ]
+  },
+  "enableAllProjectMcpServers": false,
+  "enabledMcpjsonServers": ["pixellab"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-env.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

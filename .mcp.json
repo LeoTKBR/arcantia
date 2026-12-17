@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "pixellab": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["tools/secrets/pixellab-mcp.mjs"]
+    }
+  }
+}

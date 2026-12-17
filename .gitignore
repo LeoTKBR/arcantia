@@ -1,5 +1,8 @@
 # Build
 /target/
+/dist/
+# Saída do build.bat (launcher, servidor com data\ do dono, zips)
+/builds/
 **/*.rs.bk
 
 # Dumps brutos de memória (GNames/GObjects): grandes (~230 MB) e presos a uma sessão do jogo.
@@ -11,6 +14,19 @@
 *.pem
 *.der
 *.key
+
+# Chaves privadas do usuário (não comitar). Segredos ficam SÓ em keys/*.env — ver
+# .claude/skills/env-secrets/SKILL.md. Qualquer .env em qualquer pasta também é ignorado.
+/keys/
+*.env
+.env*
+!*.env.example
+
+# Cache de downloads do build.bat (MySQL etc.)
+/.cache/
+
+# Assets gerados localmente antes de revisão (os aprovados vão para assets/)
+/assets/generated/
 
 # Configurações locais (copie dos exemplos em config/)
 /config/*.local.toml

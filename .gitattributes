@@ -3,9 +3,19 @@
 *.toml text eol=lf
 *.md text eol=lf
 *.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Scripts POSIX: com CRLF o sh quebra ("$'\r': command not found").
+*.sh text eol=lf
+*.service text eol=lf
 
 # Dump do jogo: manter byte a byte como foi gerado (CRLF), sem normalização, fora de diffs e estatísticas.
 sdk/headers/** -text -diff linguist-vendored
 
 # Código gerado por `cargo sdk-gen`
 crates/hlmp-sdk/src/generated.rs linguist-generated
+
+# Pacotes (packaging/): scripts e textos lidos no Windows
+packaging/** text eol=crlf
+# ...exceto o pacote Linux (regra posterior vence): LF
+packaging/server-linux/** text eol=lf
