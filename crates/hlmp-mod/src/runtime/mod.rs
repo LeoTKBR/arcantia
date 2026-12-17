@@ -425,6 +425,7 @@ impl<'a> Client<'a> {
                 self.bridge.show_message(&format!("{name}: {text}"));
                 self.hud.chat(&name, &text, now);
             }
+            ServerMessage::ChatHistory(entries) => self.hud.chat_history(&entries, now),
             ServerMessage::Notice { text } => {
                 self.bridge.show_message(&text);
                 self.hud.system(&text, now);

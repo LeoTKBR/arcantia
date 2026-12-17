@@ -165,7 +165,8 @@ async fn exercise(store: Store) {
             gained,
             victim,
             hlmp_protocol::PvpMode::PvpEnforced,
-            150,
+            // Maior que 32 bits (migração 0012).
+            5_000_000_000,
             20,
         )
         .await
@@ -220,6 +221,60 @@ async fn exercise(store: Store) {
     };
     store.save_progress(id, progress, 32).await.unwrap();
     assert_eq!(store.progress(id).await.unwrap(), progress);
+
+    // Chat global
+    use crate::world::chat::ChatRecord;
+    let said = |account_id, text: &str, sent_at| ChatRecord {
+        account_id,
+        nickname: name.clone(),
+        text: text.into(),
+        sent_at,
+    };
+    let longest = "👩".repeat(hlmp_protocol::validate::CHAT_MAX);
+    store
+        .save_chat(&[
+            said(id, "olá 🧙 ação", 100),
+            said(victim, "oi", 200),
+            said(id, &longest, 300),
+        ])
+        .await
+        .unwrap();
+    let texts = |list: &[ChatMessage]| {
+        list.iter()
+            .map(|m| m.record.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let all = store.chat_log(None, None, 3).await.unwrap();
+    assert_eq!(texts(&all), [longest.as_str(), "oi", "olá 🧙 ação"]);
+    assert_eq!(all[2].record, said(id, "olá 🧙 ação", 100));
+    assert!(all[0].id > all[1].id && all[1].id > all[2].id);
+    let older = store.chat_log(None, Some(all[0].id), 1).await.unwrap();
+    assert_eq!(texts(&older), ["oi"], "página seguinte");
+    let mine = store.chat_log(Some(id), None, 10).await.unwrap();
+    assert_eq!(texts(&mine), [longest.as_str(), "olá 🧙 ação"]);
+    let recent = store.recent_chat(2).await.unwrap();
+    assert_eq!(
+        recent.iter().map(|e| e.sent_at).collect::<Vec<_>>(),
+        [200, 300],
+        "mais antiga primeiro"
+    );
+    assert!(store.recent_chat(0).await.unwrap().is_empty());
+    // Conta inexistente: o lote inteiro é desfeito (a chave estrangeira só existe no MySQL).
+    if store.is_persistent() {
+        let batch = [said(id, "perdida?", 400), said(u64::MAX, "fantasma", 400)];
+        assert!(store.save_chat(&batch).await.is_err());
+        assert_eq!(store.chat_log(Some(id), None, 10).await.unwrap().len(), 2);
+    }
+    assert!(store.purge_chat(200).await.unwrap() >= 1);
+    assert_eq!(
+        texts(&store.chat_log(Some(id), None, 10).await.unwrap()),
+        [longest.as_str()],
+        "100 saiu, 200 e 300 ficaram"
+    );
+    assert_eq!(
+        store.chat_log(Some(victim), None, 10).await.unwrap().len(),
+        1
+    );
 
     // Sessões de jogo e estatísticas
     let play = store

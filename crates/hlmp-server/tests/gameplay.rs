@@ -215,7 +215,6 @@ async fn pvp_damage_death_and_respawn_in_every_mode() {
         let s = TestServer::start_with_content(
             config(GameplayConfig {
                 pvp_mode: mode,
-                pvp_kill_xp: 100,
                 respawn_secs: 1,
                 respawn_protection_secs: 30,
                 simulate_creatures: false,
@@ -226,7 +225,9 @@ async fn pvp_damage_death_and_respawn_in_every_mode() {
         .await
         .unwrap();
         let mut harry = join(&s, "Harry").await;
-        let mut draco = join(&s, "Draco").await;
+        let grant = s.create_player("Draco").await.unwrap();
+        s.set_experience("Draco", 60).await.unwrap();
+        let mut draco = s.connect(&grant.session_token).await.unwrap();
         let (h, d) = (harry.welcome.player_id, draco.welcome.player_id);
         assert_eq!(draco.welcome.vitals, Vitals::full(500.0));
         let (mut hs, mut ds) = (0, 0);
@@ -267,7 +268,7 @@ async fn pvp_damage_death_and_respawn_in_every_mode() {
                 _ => None,
             })
             .await;
-            assert_eq!((amount, total), (100, 100));
+            assert_eq!((amount, total), (60, 60), "diferença entre os dois");
         }
 
         // Derrotado: não apanha mais, não lança.
@@ -301,7 +302,7 @@ async fn pvp_damage_death_and_respawn_in_every_mode() {
             s.store.progress(account(&s, "Draco").await).await.unwrap(),
         );
         assert_eq!((kp.pvp_kills, vp.pvp_deaths), (1, 1), "{mode:?}");
-        let xp = if mode == PvpMode::PvpEnforced { 100 } else { 0 };
+        let xp = if mode == PvpMode::PvpEnforced { 60 } else { 0 };
         assert_eq!(kp.experience, xp, "{mode:?}");
         s.shutdown().await;
     }

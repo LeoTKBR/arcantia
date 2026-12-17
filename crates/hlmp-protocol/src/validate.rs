@@ -35,9 +35,11 @@ pub fn nickname(name: &str) -> Result<(), String> {
             "deve ter entre {NICKNAME_MIN} e {NICKNAME_MAX} caracteres"
         ));
     }
+    // Alguns caracteres invisíveis contam como letra no Unicode: sem esta checagem, "Luna" e
+    // "Luna" + invisível seriam duas contas com o mesmo nome na tela.
     if let Some(c) = name
         .chars()
-        .find(|c| !(c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')))
+        .find(|&c| !(c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')) || is_deceptive(c))
     {
         return Err(format!("caractere não permitido: {c:?}"));
     }
@@ -121,9 +123,51 @@ pub fn saved_transform(t: &SavedTransform) -> bool {
         && p.z.abs() <= WORLD_BOUND
 }
 
-/// Normaliza e valida uma mensagem de chat. Retorna o texto limpo.
+/// Caracteres invisíveis que só servem para enganar quem lê: largura zero, marcas e inversões de
+/// direção do texto, separadores de linha/parágrafo, BOM. O ZWJ (U+200D) fica, pois compõe emojis.
+fn is_deceptive(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{17B4}'
+            | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'
+            | '\u{200C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
+}
+
+/// Normaliza e valida uma mensagem de chat. Retorna o texto limpo: uma linha só, sem caracteres de
+/// controle nem invisíveis enganosos, sem espaço nas pontas.
 pub fn chat(text: &str) -> Result<String, String> {
-    let clean: String = text.trim().chars().filter(|c| !c.is_control()).collect();
+    let clean: String = text
+        .chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => ' ',
+            c => c,
+        })
+        .filter(|&c| !c.is_control() && !is_deceptive(c))
+        .collect();
+    let clean = clean
+        // ZWJ e seletores de variação só fazem sentido depois de um caractere visível.
+        .trim_start_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '\u{200D}' | '\u{FE00}'..='\u{FE0F}')
+        })
+        .trim_end()
+        .to_owned();
     if clean.is_empty() {
         return Err("mensagem vazia".into());
     }
@@ -225,6 +269,9 @@ mod tests {
     #[test]
     fn nicknames() {
         assert!(nickname("Sebastian").is_ok());
+        for invisible in ['\u{3164}', '\u{115F}', '\u{1160}', '\u{FFA0}'] {
+            assert!(nickname(&format!("Luna{invisible}")).is_err());
+        }
         assert!(nickname("Poção-de_Wiggen 2").is_ok());
         assert!(nickname("ab").is_err());
         assert!(nickname(" Ominis").is_err());
@@ -276,6 +323,26 @@ mod tests {
     fn chat_strips_control_chars() {
         assert_eq!(chat("  olá\u{7}  ").unwrap(), "olá");
         assert!(chat("   ").is_err());
+        assert_eq!(
+            chat("\u{7} oi \u{7}").unwrap(),
+            "oi",
+            "apara depois de limpar"
+        );
+        assert_eq!(chat("olá\nmundo\u{2028}fim").unwrap(), "olá mundo fim");
+        assert!(
+            chat("\u{200B}\u{200D}\u{FEFF}\u{3164}").is_err(),
+            "só invisíveis = vazia"
+        );
+        assert!(chat("\u{FE0F} \u{E0020}\u{34F}").is_err());
+        assert_eq!(chat("❤\u{FE0F}").unwrap(), "❤\u{FE0F}");
+        assert_eq!(chat("a\u{202E}b").unwrap(), "ab", "sem inverter o texto");
+        assert_eq!(
+            chat("👩\u{200D}🚀").unwrap(),
+            "👩\u{200D}🚀",
+            "emoji inteiro"
+        );
+        assert!(chat(&"x".repeat(CHAT_MAX)).is_ok());
+        assert!(chat(&"x".repeat(CHAT_MAX + 1)).is_err());
     }
 
     #[test]

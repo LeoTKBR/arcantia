@@ -253,11 +253,9 @@ fn world_summary(ui: &mut egui::Ui, s: &ServerStatus, rtt_ms: u128) {
         ui.label(s.rules.pvp.description());
     });
     if s.rules.pvp.rewards_kills() {
-        widgets::hint(
-            ui,
-            format!("Experiência base por abate: {} XP.", s.rules.pvp_kill_xp),
-        );
+        widgets::hint(ui, s.rules.kill_xp_label());
     }
+    widgets::hint(ui, format!("Rates: {}", s.rules.rates_label()));
     let signup = match (s.registration_open, s.invite_required) {
         (false, _) => "Cadastro fechado: só contas existentes podem entrar.",
         (true, true) => "Cadastro com código de convite.",

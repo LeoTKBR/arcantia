@@ -73,6 +73,12 @@ pub struct Host {
 impl Host {
     /// Sobe tudo. Em caso de erro, desfaz o que já tinha subido.
     pub async fn start(config: ServerConfig) -> anyhow::Result<Self> {
+        for option in config.obsolete_options() {
+            warn!(
+                "{option} não tem mais efeito e pode ser apagada do server.toml: a experiência por \
+                 abate agora é a diferença entre os jogadores (veja pvp_max_level_diff e [rates])"
+            );
+        }
         let content = ContentPack::load(&config.content_dir)?;
         info!(
             criaturas = content.creatures.len(),

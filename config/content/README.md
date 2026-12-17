@@ -25,6 +25,9 @@ eles aparecem, os itens (saque e lojas) e os feitiços. Tudo fica em arquivos `.
   O servidor não conhece o terreno: o movimento é em linha reta e o jogo ajusta ao chão.
 - **Derrota**: o corpo fica 5 s e a criatura reaparece em casa depois de `respawn_secs`. Quem deu o
   golpe final recebe `experience`, o `gold` e o `loot` sorteados (gravados no banco).
+- **Rates** (`[rates]` do `server.toml`): os valores daqui são a base 1x. `exp` multiplica `experience`;
+  `loot` multiplica a `chance` de cada item e o `gold`; `spawn` divide o `respawn_secs` das criaturas (nunca
+  abaixo de 6 s, a não ser que o próprio conteúdo peça menos). `count` e NPCs não mudam.
 - **Dano**: `amount` do feitiço × (1 − resistência da escola) × diferença de nível (±5% por nível,
   entre 50% e 150%).
 - **Lojas**: NPCs `merchant` vendem o `shop` para quem estiver a até 5 m; o estoque é por NPC e não
@@ -105,7 +108,8 @@ O catálogo tem no máximo 256 itens (vai inteiro para o jogador ao entrar).
 | `max_stack` | inteiro | `99` | máximo de unidades no inventário (1 a 9999) |
 | `value` | inteiro | `0` | valor de referência em ouro |
 
-Cada personagem tem até 64 itens diferentes. Saque que não cabe é perdido.
+Cada personagem tem até 64 itens diferentes. Saque que não cabe (inventário cheio ou acima do
+`max_stack`) é perdido.
 
 ## `[[spell]]`: feitiços
 

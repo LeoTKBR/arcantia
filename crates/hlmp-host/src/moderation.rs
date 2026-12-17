@@ -540,7 +540,7 @@ fn cell(ui: &mut egui::Ui, width: f32, text: &str) {
     .on_hover_text(text);
 }
 
-fn ago(now: u64, t: u64) -> String {
+pub(crate) fn ago(now: u64, t: u64) -> String {
     match now.saturating_sub(t) {
         s if s < 60 => "agora".into(),
         s => format!("há {}", describe_duration(s)),

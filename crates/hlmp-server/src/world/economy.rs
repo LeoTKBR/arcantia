@@ -103,14 +103,32 @@ pub fn buy(
     Ok(total)
 }
 
+/// Aplica o rate de saque: a parte inteira é garantida e a fração é sorteada, então a média fica
+/// exata mesmo em valores pequenos (chance 0,8 com rate 2 = 1,6 ⇒ uma vez sempre e outra em 60%
+/// dos casos; 2 de ouro com rate 0,1 ⇒ 1 de ouro em 20% das vezes).
+fn scaled(amount: f64, rate: f64, rng: &mut Rng) -> u64 {
+    let expected = amount * rate;
+    let sure = expected.floor();
+    sure as u64 + u64::from(rng.chance((expected - sure) as f32))
+}
+
 /// Sorteia o saque de uma criatura: cada entrada com sua chance; ouro entre `min` e `max`.
-pub fn roll_loot(loot: &[LootDef], gold: GoldRange, rng: &mut Rng) -> (Vec<ItemStack>, u64) {
+/// `rate` (`[rates] loot`) multiplica a chance e o ouro (ver [`scaled`]); 0 = sem saque.
+pub fn roll_loot(
+    loot: &[LootDef],
+    gold: GoldRange,
+    rate: f64,
+    rng: &mut Rng,
+) -> (Vec<ItemStack>, u64) {
     let mut items: Vec<ItemStack> = Vec::new();
     for l in loot {
-        if !rng.chance(l.chance) {
+        let hits = scaled(f64::from(l.chance), rate, rng);
+        if hits == 0 {
             continue;
         }
-        let quantity = rng.range_u32(l.min, l.max);
+        let quantity = (0..hits).fold(0u32, |sum, _| {
+            sum.saturating_add(rng.range_u32(l.min, l.max))
+        });
         match items.iter_mut().find(|s| s.item == l.item) {
             Some(s) => s.quantity = s.quantity.saturating_add(quantity),
             None => items.push(ItemStack {
@@ -122,7 +140,8 @@ pub fn roll_loot(loot: &[LootDef], gold: GoldRange, rng: &mut Rng) -> (Vec<ItemS
     let gold = if gold.max == 0 {
         0
     } else {
-        u64::from(rng.range_u32(gold.min, gold.max))
+        let amount = rng.range_u32(gold.min, gold.max);
+        scaled(f64::from(amount), rate, rng)
     };
     (items, gold)
 }
@@ -230,13 +249,61 @@ mod tests {
         ];
         let mut rng = Rng::new(5);
         for _ in 0..100 {
-            let (items, gold) = roll_loot(&loot, GoldRange { min: 2, max: 4 }, &mut rng);
+            let (items, gold) = roll_loot(&loot, GoldRange { min: 2, max: 4 }, 1.0, &mut rng);
             assert_eq!(items.len(), 1);
             assert!((1..=3).contains(&items[0].quantity));
             assert!((2..=4).contains(&gold));
         }
-        let (_, gold) = roll_loot(&[], GoldRange::default(), &mut rng);
+        let (_, gold) = roll_loot(&[], GoldRange::default(), 1.0, &mut rng);
         assert_eq!(gold, 0);
+    }
+
+    #[test]
+    fn loot_rate_scales_chance_and_gold() {
+        let one = |chance| LootDef {
+            item: "osso".into(),
+            chance,
+            min: 1,
+            max: 1,
+        };
+        let gold = GoldRange { min: 10, max: 10 };
+        let mut rng = Rng::new(9);
+        // Soma de itens e ouro em 10 mil derrotas.
+        let mut total = |chance: f32, rate: f64| {
+            let mut items = 0;
+            let mut coins = 0;
+            for _ in 0..10_000 {
+                let (got, g) = roll_loot(&[one(chance)], gold, rate, &mut rng);
+                items += got.iter().map(|s| s.quantity).sum::<u32>();
+                coins += g;
+            }
+            (items, coins)
+        };
+        assert_eq!(total(1.0, 1.0), (10_000, 100_000));
+        assert_eq!(total(1.0, 3.0), (30_000, 300_000));
+        assert_eq!(total(1.0, 0.0), (0, 0), "0 = sem saque");
+        assert_eq!(total(0.0, 100.0).0, 0, "chance 0 continua 0");
+        let (items, coins) = total(0.25, 2.0);
+        assert!((4_700..5_300).contains(&items), "{items}");
+        assert_eq!(coins, 200_000);
+        let (items, _) = total(0.8, 2.0);
+        assert!((15_700..16_300).contains(&items), "{items}");
+        let (items, coins) = total(1.0, 0.5);
+        assert!((4_700..5_300).contains(&items), "{items}");
+        assert_eq!(coins, 50_000);
+        let (_, coins) = total(1.0, 0.01);
+        assert!(
+            (850..1_150).contains(&coins),
+            "0,1 de ouro em média: {coins}"
+        );
+        // Quantidade absurda não estoura.
+        let huge = LootDef {
+            max: u32::MAX,
+            min: u32::MAX,
+            ..one(1.0)
+        };
+        let (got, _) = roll_loot(&[huge], gold, 100.0, &mut rng);
+        assert_eq!(got[0].quantity, u32::MAX);
     }
 
     #[test]

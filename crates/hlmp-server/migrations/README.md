@@ -14,6 +14,8 @@ Aplicadas automaticamente pelo `hlmp-server` ao iniciar (`sqlx::migrate!`, embut
 | `0008_progressao.sql` | `character_progress` (XP, nível, abates/mortes em PvP) e `pvp_kills` (registro de cada abate com o modo PvP e o XP concedido) |
 | `0009_inventario.sql` | `character_wallet` (ouro) e `character_items` (itens por personagem, na ordem do inventário): saque de criaturas e compras nas lojas |
 | `0010_convites.sql` | `invite_codes`: convites de uso único gerados no painel. Guarda só o **SHA-256 do código normalizado** (`code_hash`, único), anotação, validade opcional (`expires_at`), uso (`used_at`, `used_by` → `accounts`, cascata) e revogação (`revoked_at`). Consumido na mesma transação que cria a conta |
+| `0011_chat.sql` | `chat_messages`: todas as mensagens do chat global (conta, apelido no momento do envio, texto já limpo, data). Retenção em `[chat] retention_days` (0 = para sempre) |
+| `0012_xp_de_abate_64_bits.sql` | `pvp_kills.xp_awarded` em `BIGINT UNSIGNED`: com a diferença entre jogadores e o rate, o valor passa de 32 bits |
 
 > As migrações 0002 e 0005 chamam o portal de contas de "lobby" nos comentários (nome antigo). Elas não
 > foram corrigidas de propósito: mudar um arquivo já aplicado muda o checksum e impede o servidor de
@@ -22,7 +24,7 @@ Aplicadas automaticamente pelo `hlmp-server` ao iniciar (`sqlx::migrate!`, embut
 Regras:
 
 - **Nunca edite uma migração já distribuída**, nem os comentários. O sqlx guarda o checksum de cada
-  uma em `_sqlx_migrations` e recusa iniciar se um arquivo aplicado mudar. Crie o próximo número livre (`0011_...sql`).
+  uma em `_sqlx_migrations` e recusa iniciar se um arquivo aplicado mudar. Crie o próximo número livre (`0013_...sql`).
 - O sqlx 0.9 só aceita SQL estático em `query()`: nada de `format!` para montar consultas.
 - Datas em `BIGINT` (segundos desde UNIX_EPOCH).
 - Dados sensíveis: senha só como hash Argon2id, token de sessão só como SHA-256 e IPs cifrados com

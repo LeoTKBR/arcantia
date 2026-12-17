@@ -1,5 +1,5 @@
 //! Administração do servidor pelo painel (`hlmp-host`): banir/desbanir contas, convites de uso
-//! único e avisos globais. Os métodos ficam em `impl Host` para ter acesso ao banco e ao servidor.
+//! único, avisos globais e consulta do registro do chat. Os métodos ficam em `impl Host` para ter acesso ao banco e ao servidor.
 //!
 //! **Convites:** o código é gerado aqui ([`generate_invite_code`]), mostrado uma única vez ao
 //! administrador e gravado só como SHA-256 do código normalizado ([`invite_hash`]). O portal de
@@ -20,7 +20,7 @@ use hlmp_protocol::validate;
 use sha2::{Digest, Sha256};
 use tracing::info;
 
-use crate::db::AccountId;
+use crate::db::{AccountId, ChatMessage};
 use crate::host::Host;
 use crate::security::auth;
 
@@ -298,6 +298,27 @@ impl Host {
         let clean = validate::chat(text).map_err(|e| anyhow::anyhow!("aviso inválido: {e}"))?;
         self.server.notice(&clean).await;
         Ok(clean)
+    }
+
+    /// Registro do chat global, das mensagens mais novas para as mais antigas, até [`LIST_LIMIT`]
+    /// por vez. `username` vazio = todos; `before_id` continua a partir da última recebida.
+    pub async fn chat_log(
+        &self,
+        username: &str,
+        before_id: Option<u64>,
+    ) -> anyhow::Result<Vec<ChatMessage>> {
+        let username = username.trim();
+        let account = if username.is_empty() {
+            None
+        } else {
+            let account = self
+                .store
+                .find_account(&validate::username_key(username))
+                .await?
+                .with_context(|| format!("a conta \"{username}\" não existe"))?;
+            Some(account.id)
+        };
+        Ok(self.store.chat_log(account, before_id, LIST_LIMIT).await?)
     }
 
     /// Gera um convite de uso único. `valid_for = None` = sem validade.

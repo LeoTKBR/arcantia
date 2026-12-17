@@ -489,7 +489,6 @@ async fn pvp_modes_control_kill_rewards() {
         let s = server(ServerConfig {
             gameplay: GameplayConfig {
                 pvp_mode: mode,
-                pvp_kill_xp: 100,
                 ..Default::default()
             },
             ..Default::default()
@@ -497,6 +496,7 @@ async fn pvp_modes_control_kill_rewards() {
         .await;
         let a = s.create_player("Harry").await.unwrap();
         let b = s.create_player("Draco").await.unwrap();
+        s.set_experience("Draco", 60).await.unwrap();
         let mut harry = s.connect(&a.session_token).await.unwrap();
         let draco = s.connect(&b.session_token).await.unwrap();
         assert_eq!(harry.welcome.rules.pvp, mode);
@@ -530,10 +530,10 @@ async fn pvp_modes_control_kill_rewards() {
             }
             PvpMode::PvpEnforced => {
                 assert_eq!((kp.pvp_kills, vp.pvp_deaths), (1, 1));
-                assert_eq!(kp.experience, 100, "mesmo nível ⇒ XP base");
+                assert_eq!(kp.experience, 60, "mesmo nível, vítima com mais XP");
                 match recv(&mut harry).await {
                     ServerMessage::ExperienceGained { amount, total, .. } => {
-                        assert_eq!((amount, total), (100, 100));
+                        assert_eq!((amount, total), (60, 60));
                     }
                     other => panic!("esperava ExperienceGained, veio {other:?}"),
                 }

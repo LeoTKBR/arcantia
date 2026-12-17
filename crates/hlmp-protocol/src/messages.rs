@@ -36,7 +36,8 @@ pub enum ClientMessage {
     /// Primeira (e única) mensagem de uma consulta de status via QUIC. O launcher usa o portal de contas
     /// ([`crate::accounts::AccountAction::Status`]); esta variante serve a ferramentas como o bot.
     StatusRequest,
-    /// Mensagem de chat para todos os jogadores.
+    /// Mensagem do chat global. Limpa e validada no servidor ([`crate::validate::chat`]), que
+    /// também limita a quantidade por jogador (a recusa volta como [`ServerMessage::Notice`]).
     Chat { text: String },
     /// Saída voluntária. O servidor encerra a conexão em seguida.
     Leave,
@@ -74,6 +75,7 @@ pub enum ServerMessage {
         player_id: PlayerId,
     },
     PlayerUpdated(PlayerInfo),
+    /// Chat global: vai para todos, inclusive quem enviou.
     Chat {
         from: PlayerId,
         text: String,
@@ -95,7 +97,8 @@ pub enum ServerMessage {
     /// O jogador ganhou experiência (ex.: abate em PvP Enforced). Valores já somados pelo
     /// servidor, que é a fonte de verdade.
     ExperienceGained {
-        amount: u32,
+        /// Já multiplicado pelo rate do servidor (u64 desde a v4).
+        amount: u64,
         total: u64,
         level: u32,
         reason: String,
@@ -155,6 +158,22 @@ pub enum ServerMessage {
     },
     /// Hora do dia e clima (no `Welcome`, a cada minuto e quando o clima muda).
     WorldTime(WorldTime),
+    // --- v4 ---
+    /// Últimas mensagens do chat global, da mais antiga para a mais nova. Vem uma vez, logo depois
+    /// do `Welcome` (só se houver alguma); as seguintes chegam como [`ServerMessage::Chat`].
+    ChatHistory(Vec<ChatEntry>),
+}
+
+/// Máximo de mensagens em [`ServerMessage::ChatHistory`] (cabe com folga num quadro de controle).
+pub const CHAT_HISTORY_MAX: usize = 100;
+
+/// Uma mensagem antiga do chat. Traz o apelido, e não o id: quem falou pode já ter saído.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatEntry {
+    pub nickname: String,
+    pub text: String,
+    /// Quando o servidor recebeu (segundos UNIX).
+    pub sent_at: u64,
 }
 
 /// Máximo de entidades por [`ServerMessage::EntitiesSpawned`] / `EntitiesDespawned`.

@@ -5,7 +5,8 @@
 //!
 //! Com `--spell <id>`, cada bot lança esse feitiço (de `content/`) a cada `--cast-every`
 //! segundos na criatura atacável mais perto que conhece (ou em si mesmo, se for de cura) e
-//! reaparece sozinho quando é derrotado: bom para testar combate e IA sem o jogo.
+//! reaparece sozinho quando é derrotado: bom para testar combate e IA sem o jogo. Com `--pvp`, o
+//! alvo passa a ser o jogador mais perto. Com `--chat-every <s>`, cada bot fala no chat global.
 //!
 //! ```text
 //! cargo run -p hlmp-bot -- --address 127.0.0.1:7777 --count 3
@@ -23,7 +24,7 @@ use hlmp_protocol::accounts::{
     AccountAction, AccountError, AccountResponse, CharacterCreation, Credentials, Registration,
 };
 use hlmp_protocol::{
-    Actor, ClientMessage, EntityId, Gender, Hello, House, MovementMode, PROTOCOL_VERSION,
+    Actor, ClientMessage, EntityId, Gender, Hello, House, MovementMode, PROTOCOL_VERSION, PlayerId,
     PlayerState, Rot3, ServerDatagram, ServerMessage, SpellKind, Target, Vec3,
 };
 use tracing::{debug, info, warn};
@@ -56,6 +57,12 @@ struct Args {
     /// Intervalo entre lançamentos (s).
     #[arg(long, default_value_t = 2.0)]
     cast_every: f32,
+    /// Ataca o jogador mais perto em vez das criaturas (exige `pvp_mode` que permita).
+    #[arg(long)]
+    pvp: bool,
+    /// Envia uma mensagem no chat global a cada N segundos (0 = calado).
+    #[arg(long, default_value_t = 0.0)]
+    chat_every: f32,
 }
 
 /// Comportamento de cada bot.
@@ -66,6 +73,8 @@ struct Behavior {
     phase: f32,
     spell: Option<String>,
     cast_every: Duration,
+    pvp: bool,
+    chat_every: Option<Duration>,
 }
 
 #[tokio::main]
@@ -102,6 +111,9 @@ async fn main() -> anyhow::Result<()> {
             phase: i as f32 * std::f32::consts::TAU / args.count as f32,
             spell: args.spell.clone(),
             cast_every: Duration::from_secs_f32(args.cast_every.max(0.1)),
+            pvp: args.pvp,
+            chat_every: (args.chat_every > 0.0)
+                .then(|| Duration::from_secs_f32(args.chat_every.max(0.1))),
         };
         tasks.push(tokio::spawn(async move {
             let result = async {
@@ -184,6 +196,14 @@ async fn futures_join(tasks: Vec<tokio::task::JoinHandle<()>>) {
     }
 }
 
+/// O mais perto de `from`.
+fn nearest(positions: &HashMap<u32, Vec3>, from: Vec3) -> Option<u32> {
+    positions
+        .iter()
+        .min_by(|a, b| a.1.distance(from).total_cmp(&b.1.distance(from)))
+        .map(|(&id, _)| id)
+}
+
 async fn run_bot(
     address: &str,
     verification: CertVerification,
@@ -197,6 +217,8 @@ async fn run_bot(
         %nickname,
         player_id = me,
         level = session.welcome.level,
+        experiencia = session.welcome.experience,
+        rates = %session.welcome.rules.rates_label(),
         vitals = ?session.welcome.vitals,
         hora = session.welcome.world_time.hour,
         clima = session.welcome.world_time.weather.label(),
@@ -230,7 +252,12 @@ async fn run_bot(
     let mut position = behavior.center;
     // Criaturas atacáveis conhecidas (id → posição).
     let mut targets: HashMap<EntityId, Vec3> = HashMap::new();
+    // Outros jogadores por perto (posição do último snapshot).
+    let mut players: HashMap<PlayerId, Vec3> = HashMap::new();
     let mut dead = false;
+    let mut talker =
+        tokio::time::interval(behavior.chat_every.unwrap_or(Duration::from_secs(3600)));
+    let mut said = 0u32;
 
     loop {
         tokio::select! {
@@ -253,14 +280,18 @@ async fn run_bot(
                 };
                 hlmp_net::client::send_datagram(&connection, &hlmp_protocol::ClientDatagram::State(state))?;
             }
+            _ = talker.tick(), if behavior.chat_every.is_some() => {
+                said += 1;
+                let text = format!("mensagem {said} de {nickname}");
+                send.send(&ClientMessage::Chat { text }).await?;
+            }
             _ = caster.tick(), if behavior.spell.is_some() && !dead => {
                 let target = if heal {
                     Some(Target::Caster)
+                } else if behavior.pvp {
+                    nearest(&players, position).map(Target::Player)
                 } else {
-                    targets
-                        .iter()
-                        .min_by(|a, b| a.1.distance(position).total_cmp(&b.1.distance(position)))
-                        .map(|(&id, _)| Target::Entity(id))
+                    nearest(&targets, position).map(Target::Entity)
                 };
                 if let (Some(spell), Some(target)) = (behavior.spell.clone(), target) {
                     send.send(&ClientMessage::CastSpell { spell, target }).await?;
@@ -269,6 +300,12 @@ async fn run_bot(
             msg = messages.recv() => match msg {
                 Some(Ok(msg)) => match msg {
                     ServerMessage::Chat { from, text } => info!(%nickname, from, %text, "chat"),
+                    ServerMessage::ChatHistory(list) => {
+                        info!(%nickname, mensagens = list.len(), ultima = ?list.last(), "histórico do chat");
+                    }
+                    ServerMessage::PlayerLeft { player_id } => {
+                        players.remove(&player_id);
+                    }
                     ServerMessage::Kicked { reason } => anyhow::bail!("removido: {reason}"),
                     ServerMessage::EntitiesSpawned(list) => {
                         for e in list.into_iter().filter(|e| e.attackable) {
@@ -324,7 +361,11 @@ async fn run_bot(
                         }
                     }
                 }
-                Ok(ServerDatagram::Snapshot(_)) => {}
+                Ok(ServerDatagram::Snapshot(snap)) => {
+                    for p in snap.players {
+                        players.insert(p.player_id, p.state.position);
+                    }
+                }
                 Err(e) => anyhow::bail!("conexão: {e}"),
             }
         }

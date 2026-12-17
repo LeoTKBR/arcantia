@@ -51,11 +51,51 @@ impl PvpMode {
 }
 
 /// Regras públicas do servidor (enviadas no status e no `Welcome`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ServerRules {
     pub pvp: PvpMode,
-    /// Experiência base por abate de jogador (só em [`PvpMode::PvpEnforced`]).
-    pub pvp_kill_xp: u32,
+    /// Em [`PvpMode::PvpEnforced`], quantos níveis acima do matador a vítima pode estar para o
+    /// abate render experiência. `0` = sem limite.
+    pub pvp_max_level_diff: u32,
+    /// Multiplicadores do servidor (`1.0` = normal).
+    pub exp_rate: f64,
+    pub loot_rate: f64,
+    pub spawn_rate: f64,
+}
+
+impl Default for ServerRules {
+    fn default() -> Self {
+        Self {
+            pvp: PvpMode::default(),
+            pvp_max_level_diff: 5,
+            exp_rate: 1.0,
+            loot_rate: 1.0,
+            spawn_rate: 1.0,
+        }
+    }
+}
+
+impl ServerRules {
+    /// Resumo dos multiplicadores (pt-BR): `"EXP 2x · Saque 1x · Spawn 1.5x"`.
+    pub fn rates_label(&self) -> String {
+        format!(
+            "EXP {}x · Saque {}x · Spawn {}x",
+            self.exp_rate, self.loot_rate, self.spawn_rate
+        )
+    }
+
+    /// Como a experiência por abate funciona (pt-BR). Só faz sentido em
+    /// [`PvpMode::PvpEnforced`].
+    pub fn kill_xp_label(&self) -> String {
+        let limit = match self.pvp_max_level_diff {
+            0 => "sem limite de diferença de nível".to_owned(),
+            1 => "até 1 nível acima do seu".to_owned(),
+            n => format!("até {n} níveis acima do seu"),
+        };
+        format!(
+            "Derrotar quem tem mais experiência que você rende a diferença entre os dois ({limit})."
+        )
+    }
 }
 
 #[cfg(test)]
@@ -71,5 +111,16 @@ mod tests {
         );
         let parsed: PvpMode = serde_json::from_str("\"pvp_enforced\"").unwrap();
         assert_eq!(parsed, PvpMode::PvpEnforced);
+    }
+
+    #[test]
+    fn labels() {
+        let mut r = ServerRules::default();
+        assert_eq!(r.rates_label(), "EXP 1x · Saque 1x · Spawn 1x");
+        r.exp_rate = 2.5;
+        assert!(r.rates_label().starts_with("EXP 2.5x"));
+        assert!(r.kill_xp_label().contains("até 5 níveis"));
+        r.pvp_max_level_diff = 0;
+        assert!(r.kill_xp_label().contains("sem limite"));
     }
 }

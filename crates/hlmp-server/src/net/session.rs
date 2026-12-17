@@ -22,10 +22,12 @@ use crate::Shared;
 use crate::db::{Account, AccountId};
 use crate::security::auth;
 use crate::security::crypto::context;
-use crate::world::{JoinRequest, OUTBOUND_CAPACITY, WorldCmd};
+use crate::world::{JoinRequest, Joined, OUTBOUND_CAPACITY, WorldCmd};
 
 /// Tempo que o cliente tem para abrir o stream e mandar a primeira mensagem.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maior texto de chat (bytes) que segue inteiro para o mundo, que limpa e valida.
+const CHAT_RAW_MAX: usize = validate::CHAT_MAX * 16;
 /// Tempo de espera para o cliente ler a resposta antes de fecharmos a conexão.
 const LINGER: Duration = Duration::from_secs(2);
 
@@ -200,12 +202,10 @@ async fn enter(
         Err(_) => return Err(NetError::StreamClosed),
     };
     let player_id = joined.welcome.player_id;
-    control
-        .send(&ServerMessage::Welcome(Box::new(joined.welcome)))
-        .await?;
-    // Resto da lista de jogadores antes de qualquer mensagem da fila (que é posterior à entrada).
-    for info in joined.roster_rest {
-        control.send(&ServerMessage::PlayerJoined(info)).await?;
+    if let Err(e) = send_welcome(&mut control, joined).await {
+        // Já está no mundo: sem o `Leave`, ficaria online sem ninguém do outro lado.
+        let _ = shared.world.send(WorldCmd::Leave { player_id }).await;
+        return Err(e);
     }
 
     let now = crate::now_unix();
@@ -237,6 +237,23 @@ async fn enter(
             .await
     {
         warn!("falha ao fechar sessão de jogo: {e}");
+    }
+    Ok(())
+}
+
+/// Tudo o que o cliente precisa antes das mensagens da fila (que são posteriores à entrada):
+/// `Welcome`, resto da lista de jogadores e histórico do chat.
+async fn send_welcome(control: &mut ControlStream, joined: Joined) -> Result<(), NetError> {
+    control
+        .send(&ServerMessage::Welcome(Box::new(joined.welcome)))
+        .await?;
+    for info in joined.roster_rest {
+        control.send(&ServerMessage::PlayerJoined(info)).await?;
+    }
+    if !joined.chat_history.is_empty() {
+        control
+            .send(&ServerMessage::ChatHistory(joined.chat_history))
+            .await?;
     }
     Ok(())
 }
@@ -323,7 +340,7 @@ async fn submit_look(ctx: &PlayerCtx, look: CharacterLook) -> Result<(), &'stati
                 ctx.shared
                     .world
                     .send(WorldCmd::LookSaved {
-                        player_id: ctx.player_id,
+                        account_id: ctx.account_id,
                         look: look.clone(),
                     })
                     .await
@@ -352,8 +369,14 @@ async fn read_inbound(connection: &Connection, recv: ControlRecv, ctx: &PlayerCt
     let mut control = recv.spawn_reader::<ClientMessage>();
     loop {
         tokio::select! {
+            // O controle primeiro: se a conexão cair logo depois de um chat, ele ainda é entregue.
+            biased;
             msg = control.recv() => match msg.unwrap_or(Err(NetError::StreamClosed)) {
-                Ok(ClientMessage::Chat { text }) => {
+                Ok(ClientMessage::Chat { mut text }) => {
+                    // Um quadro leva até 256 KiB: só segue o bastante para o mundo recusar.
+                    if text.len() > CHAT_RAW_MAX {
+                        text = text.chars().take(CHAT_RAW_MAX / 4).collect();
+                    }
                     if world.send(WorldCmd::Chat { player_id, text }).await.is_err() {
                         return "world closed";
                     }

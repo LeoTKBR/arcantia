@@ -10,7 +10,7 @@
 //! - ataca com a habilidade pronta de maior dano ao alcance, senão com o golpe básico
 //!   (`damage`), respeitando as recargas;
 //! - derrotada ⇒ fica como corpo por [`CORPSE_SECS`] e reaparece em casa depois de
-//!   `respawn_secs` (do spawn ou da criatura).
+//!   `respawn_secs` (do spawn ou da criatura), dividido por `[rates] spawn` ([`respawn_delay`]).
 //!
 //! O servidor não conhece o terreno: o movimento é em linha reta e o cliente ajusta ao chão.
 
@@ -31,6 +31,9 @@ use crate::content::{
 
 /// Tempo que o corpo fica visível depois de derrotado.
 pub const CORPSE_SECS: f64 = 5.0;
+/// Menor espera para renascer quando o rate de spawn acelera: o corpo some, os clientes recebem o
+/// `EntitiesDespawned` e só então a criatura volta (em casa, como uma nova).
+pub const FASTEST_RESPAWN_SECS: f64 = CORPSE_SECS + 1.0;
 /// Vida dos NPCs que podem ser atacados (`invulnerable = false`).
 pub const NPC_HEALTH: f32 = 500.0;
 /// Reaparecimento de NPCs derrotados, se o spawn não disser outro.
@@ -180,7 +183,8 @@ pub struct Entity {
     pub action: EntityAction,
     pub ai: Ai,
     pub died_at: Option<f64>,
-    pub respawn_secs: u32,
+    /// Segundos até reaparecer, já com o rate de spawn aplicado.
+    pub respawn_secs: f64,
     pub cooldowns: Cooldowns,
     /// Autor do último golpe (recebe XP e saque se for o golpe final).
     pub last_hit_by: Option<PlayerId>,
@@ -197,7 +201,7 @@ impl Entity {
         spawn_id: &str,
         home: Vec3,
         yaw: f32,
-        respawn_secs: u32,
+        respawn_secs: f64,
     ) -> Self {
         let stock = profile
             .shop
@@ -232,7 +236,7 @@ impl Entity {
     pub fn visible(&self, now: f64) -> bool {
         match self.died_at {
             None => true,
-            Some(t) => now - t < CORPSE_SECS.min(f64::from(self.respawn_secs)),
+            Some(t) => now - t < CORPSE_SECS.min(self.respawn_secs),
         }
     }
 
@@ -394,7 +398,7 @@ pub enum AiEvent {
 /// Um passo da IA (`dt` em segundos).
 pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> Option<AiEvent> {
     if let Some(died_at) = e.died_at {
-        if now >= died_at + f64::from(e.respawn_secs) {
+        if now >= died_at + e.respawn_secs {
             e.died_at = None;
             e.health = e.profile.max_health;
             e.position = e.home;
@@ -504,10 +508,18 @@ fn choose_attack(e: &mut Entity, dist: f32, now: f64, rng: &mut Rng) -> Option<A
     None
 }
 
+/// Segundos até reaparecer com o rate de spawn: `respawn_secs / rate`. Acelerar nunca deixa a
+/// espera menor que [`FASTEST_RESPAWN_SECS`], a não ser que o conteúdo já peça menos.
+pub fn respawn_delay(respawn_secs: u32, rate: f64) -> f64 {
+    let base = f64::from(respawn_secs);
+    (base / rate).max(base.min(FASTEST_RESPAWN_SECS))
+}
+
 /// Cria as entidades de todos os spawns habilitados. Ids começam em 1. Com `count > 1` e
 /// `radius > 0`, as entidades se espalham uniformemente no círculo (padrão "girassol"), com
-/// rotação sorteada.
-pub fn spawn_all(pack: &ContentPack, rng: &mut Rng) -> Vec<Entity> {
+/// rotação sorteada. `spawn_rate` (`[rates] spawn`) acelera o renascimento das criaturas; NPCs
+/// (lojas) mantêm o tempo do conteúdo.
+pub fn spawn_all(pack: &ContentPack, spawn_rate: f64, rng: &mut Rng) -> Vec<Entity> {
     let mut profiles: BTreeMap<&str, Arc<Profile>> = BTreeMap::new();
     for c in pack.creatures.values() {
         profiles.insert(&c.id, Arc::new(Profile::creature(c)));
@@ -524,7 +536,11 @@ pub fn spawn_all(pack: &ContentPack, rng: &mut Rng) -> Vec<Entity> {
         };
         let [x, y, z] = spawn.position;
         let center = Vec3::new(x, y, z);
-        let respawn = spawn.respawn_secs.unwrap_or(profile.respawn_secs);
+        let rate = match profile.kind {
+            EntityKind::Creature => spawn_rate,
+            EntityKind::Npc => 1.0,
+        };
+        let respawn = respawn_delay(spawn.respawn_secs.unwrap_or(profile.respawn_secs), rate);
         let rotation = rng.next_f32() * std::f32::consts::TAU;
         for i in 0..spawn.count {
             let home = if spawn.count > 1 && spawn.radius > 0.0 {
@@ -593,7 +609,7 @@ mod tests {
             "s",
             Vec3::ZERO,
             0.0,
-            30,
+            30.0,
         )
     }
 
@@ -775,7 +791,7 @@ mod tests {
         };
         let p = Arc::new(Profile::npc(&npc));
         assert!(p.interactive() && !p.fights() && !p.attackable);
-        let mut e = Entity::new(1, p, "s", Vec3::ZERO, 0.0, 60);
+        let mut e = Entity::new(1, p, "s", Vec3::ZERO, 0.0, 60.0);
         assert_eq!(e.take_damage(100.0, Some(1), 0.0).applied, 0.0);
         assert_eq!(e.stock_of("pocao"), Some(3));
         assert!(e.offer("pocao").is_some() && e.offer("outro").is_none());
@@ -786,6 +802,55 @@ mod tests {
         };
         assert_eq!(think(&mut e, 0.0, 0.05, s, &mut rng), None);
         assert!(e.info().interactive && !e.info().attackable);
+    }
+
+    #[test]
+    fn spawn_rate_changes_the_respawn_delay() {
+        assert_eq!(respawn_delay(300, 1.0), 300.0);
+        assert_eq!(respawn_delay(300, 2.0), 150.0);
+        assert_eq!(respawn_delay(300, 0.5), 600.0);
+        assert_eq!(
+            respawn_delay(300, 100.0),
+            FASTEST_RESPAWN_SECS,
+            "o corpo some antes"
+        );
+        assert_eq!(respawn_delay(3, 1.0), 3.0, "conteúdo já pedia menos");
+        assert_eq!(respawn_delay(3, 10.0), 3.0);
+        assert_eq!(respawn_delay(0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn npc_respawn_ignores_the_spawn_rate() {
+        let mut pack = ContentPack::default();
+        pack.npcs.insert(
+            "guarda".into(),
+            NpcDef {
+                id: "guarda".into(),
+                name: "Guarda".into(),
+                archetype: "NPC_Character".into(),
+                role: NpcRole::Merchant,
+                attitude: Attitude::Friendly,
+                dialogue: Vec::new(),
+                shop: Vec::new(),
+                invulnerable: false,
+                tags: Vec::new(),
+            },
+        );
+        pack.spawns.insert(
+            "g".into(),
+            SpawnDef {
+                id: "g".into(),
+                entity: "guarda".into(),
+                position: [0.0; 3],
+                yaw: 0.0,
+                count: 1,
+                radius: 0.0,
+                respawn_secs: None,
+                enabled: true,
+            },
+        );
+        let all = spawn_all(&pack, 10.0, &mut Rng::new(1));
+        assert_eq!(all[0].respawn_secs, f64::from(NPC_RESPAWN_SECS));
     }
 
     #[test]
@@ -806,7 +871,7 @@ mod tests {
         pack.spawns.insert("a".into(), spawn("a", 10, 500.0, true));
         pack.spawns.insert("b".into(), spawn("b", 1, 0.0, true));
         pack.spawns.insert("c".into(), spawn("c", 4, 0.0, false));
-        let all = spawn_all(&pack, &mut Rng::new(8));
+        let all = spawn_all(&pack, 1.0, &mut Rng::new(8));
         assert_eq!(all.len(), 11);
         let ids: Vec<_> = all.iter().map(|e| e.id).collect();
         assert_eq!(ids, (1..=11).collect::<Vec<_>>());
@@ -824,8 +889,12 @@ mod tests {
         );
         assert!(
             all.iter()
-                .all(|e| e.respawn_secs == 5 && e.home_yaw == 90.0)
+                .all(|e| e.respawn_secs == 5.0 && e.home_yaw == 90.0)
         );
+        // O rate muda só a espera: mesma quantidade, no dobro do tempo com 0.5.
+        let slow = spawn_all(&pack, 0.5, &mut Rng::new(8));
+        assert_eq!(slow.len(), all.len());
+        assert!(slow.iter().all(|e| e.respawn_secs == 10.0));
         assert_eq!(all.iter().find(|e| e.spawn_id == "b").unwrap().home, center);
     }
 }

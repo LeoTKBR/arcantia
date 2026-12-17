@@ -30,12 +30,18 @@ fn default_config_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("server.toml"))
 }
 
-fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+/// Guarde o retorno até o fim: ao ser descartado, os registros pendentes são escritos.
+fn init_logging(log_dir: &Path) -> Vec<tracing_appender::non_blocking::WorkerGuard> {
     let filter = || {
         EnvFilter::try_from_default_env()
             .unwrap_or_else(|_| "info,quinn=warn,sqlx=warn,igd_next=warn".into())
     };
-    let console = tracing_subscriber::fmt::layer().with_filter(filter());
+    // Em outra thread: no Windows, selecionar texto na janela do console trava quem escreve nela, e
+    // o mundo inteiro pararia junto.
+    let (stdout, console_guard) = tracing_appender::non_blocking(std::io::stdout());
+    let console = tracing_subscriber::fmt::layer()
+        .with_writer(stdout)
+        .with_filter(filter());
     let (file_layer, guard) = match std::fs::create_dir_all(log_dir) {
         Ok(()) => {
             let appender = tracing_appender::rolling::daily(log_dir, "server.log");
@@ -52,7 +58,7 @@ fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::Worker
         .with(console)
         .with(file_layer)
         .init();
-    guard
+    [Some(console_guard), guard].into_iter().flatten().collect()
 }
 
 #[tokio::main]
@@ -135,18 +141,27 @@ fn print_banner(host: &Host) {
         g.pvp_mode.label(),
         g.pvp_mode.description()
     );
+    let rules = c.rules();
     if g.pvp_mode.rewards_kills() {
-        println!(
-            "                {} XP por abate{} · nível máximo {}",
-            g.pvp_kill_xp,
-            if g.pvp_level_scaling {
-                " (ajustado pela diferença de nível)"
-            } else {
-                ""
-            },
-            g.max_level
-        );
+        println!("                {}", rules.kill_xp_label());
     }
+    println!(
+        "  Rates       : {} · nível máximo {} (nível 1 = 0 a {} XP)",
+        rules.rates_label(),
+        g.max_level,
+        g.level_xp_base
+    );
+    let chat = &c.chat;
+    println!(
+        "  Chat        : global · {} mensagens ao entrar · até {} a cada {} s por jogador · guardado {}",
+        chat.history_on_join,
+        chat.flood_max_messages,
+        chat.flood_window_secs,
+        match chat.retention_days {
+            0 => "para sempre".to_owned(),
+            d => format!("por {d} dias"),
+        }
+    );
     println!(
         "  Mundo       : visão de {:.0} m · até {} jogadores e {} criaturas/NPCs visíveis por pessoa",
         g.view_distance / 100.0,

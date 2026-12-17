@@ -12,7 +12,7 @@ use hlmp_net::{CertVerification, ClientSession};
 use hlmp_protocol::accounts::{
     AccountAction, AccountError, AccountResponse, CharacterCreation, Registration,
 };
-use hlmp_protocol::{Gender, House, ServerMessage};
+use hlmp_protocol::{ClientMessage, Gender, House, ServerMessage};
 use hlmp_server::ServerConfig;
 use hlmp_server::admin::InviteState;
 use hlmp_server::config::DatabaseMode;
@@ -245,6 +245,25 @@ async fn notice_ban_and_unban_with_player_online() {
         ServerMessage::Notice { text } => assert_eq!(text, "Reinício em 5 minutos"),
         other => panic!("{other:?}"),
     }
+
+    // Registro do chat: tudo, ou só de uma conta (sem diferenciar maiúsculas).
+    session
+        .control
+        .send(&ClientMessage::Chat {
+            text: "alguém aí?".into(),
+        })
+        .await
+        .unwrap();
+    wait_for(&mut session, |m| matches!(m, ServerMessage::Chat { .. })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    for filter in ["", " DRACO "] {
+        let log = h.host.chat_log(filter, None).await.unwrap();
+        assert_eq!(log.len(), 1, "{filter:?}");
+        assert_eq!(log[0].record.text, "alguém aí?");
+        let older = h.host.chat_log(filter, Some(log[0].id)).await.unwrap();
+        assert!(older.is_empty());
+    }
+    assert!(h.host.chat_log("Ninguem", None).await.is_err());
 
     // Banir derruba o jogador online.
     assert!(h.host.ban_username("Ninguem", "x", None).await.is_err());

@@ -182,6 +182,18 @@ impl Hud {
         self.push_line(format!("{from}: {text}"), palette::TEXT, now);
     }
 
+    /// Mensagens antigas, recebidas ao entrar. Numa reconexão, as que já estão na tela são puladas.
+    pub fn chat_history(&mut self, entries: &[hlmp_protocol::ChatEntry], now: Instant) {
+        // Só as mais novas: o resto da tela (boas-vindas, regras) precisa continuar visível.
+        let skip = entries.len().saturating_sub(CHAT_HISTORY / 2);
+        for e in &entries[skip..] {
+            let line = format!("{}: {}", e.nickname, e.text);
+            if !self.chat.iter().any(|l| l.text == line) {
+                self.push_line(line, palette::TEXT, now);
+            }
+        }
+    }
+
     /// Linha de sistema no chat (avisos do servidor, entradas/saídas).
     pub fn system(&mut self, text: &str, now: Instant) {
         self.push_line(text.to_owned(), palette::GOLD, now);

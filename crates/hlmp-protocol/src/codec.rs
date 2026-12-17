@@ -172,6 +172,39 @@ mod tests {
     }
 
     #[test]
+    fn v4_messages_roundtrip_and_chat_history_fits() {
+        let worst = ChatEntry {
+            nickname: "👩".repeat(validate::NICKNAME_MAX),
+            text: "👩".repeat(validate::CHAT_MAX),
+            sent_at: u64::MAX,
+        };
+        let history = ServerMessage::ChatHistory(vec![worst; CHAT_HISTORY_MAX]);
+        let frame = encode_frame(&history).unwrap();
+        assert!(frame.len() < MAX_FRAME_SIZE / 2, "{} bytes", frame.len());
+        assert_eq!(decode::<ServerMessage>(&frame[4..]).unwrap(), history);
+
+        let xp = ServerMessage::ExperienceGained {
+            amount: u64::from(u32::MAX) + 1,
+            total: u64::MAX,
+            level: 40,
+            reason: "abate em PvP".into(),
+        };
+        assert_eq!(decode::<ServerMessage>(&encode(&xp).unwrap()).unwrap(), xp);
+
+        let rules = ServerRules {
+            pvp: PvpMode::PvpEnforced,
+            pvp_max_level_diff: 0,
+            exp_rate: 2.5,
+            loot_rate: 0.0,
+            spawn_rate: 0.1,
+        };
+        assert_eq!(
+            decode::<ServerRules>(&encode(&rules).unwrap()).unwrap(),
+            rules
+        );
+    }
+
+    #[test]
     fn v3_messages_roundtrip() {
         let client = [
             ClientMessage::CastSpell {

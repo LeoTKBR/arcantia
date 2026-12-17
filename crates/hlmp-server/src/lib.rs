@@ -40,13 +40,27 @@ pub use db::Store;
 pub use net::accounts::{LOCK_SECS, MAX_FAILED_LOGINS};
 pub use security::crypto::DataKey;
 
+use crate::db::StoreResult;
 use crate::security::auth::RateLimiter;
-use crate::world::{PersistCmd, WorldHandle};
+use crate::world::chat::ChatRecord;
+use crate::world::{PersistCmd, WorldHandle, WorldIo};
 
 /// Retenção da auditoria de login.
 pub const AUDIT_RETENTION_SECS: u64 = 90 * 24 * 60 * 60;
 /// Frequência da limpeza do banco (sessões vencidas, auditoria antiga).
 const MAINTENANCE_PERIOD: Duration = Duration::from_secs(60 * 60);
+/// Fila de mensagens do chat à espera de gravação e quantas vão por transação.
+const CHAT_QUEUE: usize = 4096;
+const CHAT_BATCH: usize = 128;
+/// Esperas entre tentativas quando o banco não responde. O chat insiste por minutos (a fila dele é
+/// só dele); os saves, por poucos segundos (há outros esperando, e XP e itens voltam no próximo
+/// save).
+const CHAT_RETRY_SECS: &[u64] = &[1, 2, 5, 10, 30, 30, 60, 60, 60, 60];
+const PERSIST_RETRY_SECS: &[u64] = &[1, 2, 4];
+/// Prazo para esvaziar as filas ao desligar (com o servidor cheio são milhares de gravações).
+const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Gravações que cabem na fila, no mínimo (no desligamento são até 3 por jogador de uma vez).
+const PERSIST_QUEUE_MIN: usize = 4096;
 /// Tentativas de cadastro/login por IP por minuto.
 const ATTEMPTS_PER_MINUTE: usize = 10;
 
@@ -81,7 +95,9 @@ pub struct ServerHandle {
     world: WorldHandle,
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
+    /// Gravação dos saves e do chat: terminam quando o mundo fecha os canais.
     persist_task: JoinHandle<()>,
+    chat_task: JoinHandle<()>,
 }
 
 impl ServerHandle {
@@ -156,11 +172,18 @@ impl ServerHandle {
             let _ = task.await;
         }
         // O mundo grava as posições ao encerrar; o canal fecha quando ele termina.
-        if tokio::time::timeout(Duration::from_secs(15), self.persist_task)
+        let writers = async {
+            let _ = self.persist_task.await;
+            let _ = self.chat_task.await;
+        };
+        if tokio::time::timeout(SHUTDOWN_WRITE_TIMEOUT, writers)
             .await
             .is_err()
         {
-            warn!("persistência não terminou em 15 s");
+            warn!(
+                "persistência não terminou em {} s",
+                SHUTDOWN_WRITE_TIMEOUT.as_secs()
+            );
         }
     }
 }
@@ -201,13 +224,24 @@ pub async fn start(
     }
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (persist_tx, persist_rx) = mpsc::channel(4096);
+    let (persist_tx, persist_rx) =
+        mpsc::channel(PERSIST_QUEUE_MIN.max(usize::from(config.max_players) * 4));
     let persist_task = tokio::spawn(persist_loop(store.clone(), persist_rx));
+    let recent_chat = store
+        .recent_chat(u32::from(config.chat.history_on_join))
+        .await?;
+    let chat_config = config.chat.clone();
+    let (chat_tx, chat_rx) = mpsc::channel(CHAT_QUEUE);
+    let chat_task = tokio::spawn(chat_loop(store.clone(), chat_rx));
     let world = world::spawn(
         config.clone(),
         content,
         local_addr.port(),
-        persist_tx,
+        WorldIo {
+            persist: persist_tx,
+            chat: chat_tx,
+            recent_chat,
+        },
         shutdown_rx.clone(),
     );
 
@@ -252,7 +286,12 @@ pub async fn start(
     ));
     let save_retention = world::persistence::SavePolicy::new(shared.config.persistence.clone())
         .history_retention_secs();
-    let maintenance_task = tokio::spawn(maintenance_loop(store, save_retention, shutdown_rx));
+    let maintenance_task = tokio::spawn(maintenance_loop(
+        store,
+        save_retention,
+        chat_config,
+        shutdown_rx,
+    ));
 
     Ok(ServerHandle {
         local_addr,
@@ -262,7 +301,70 @@ pub async fn start(
         shutdown: shutdown_tx,
         tasks: vec![quic_task, accounts_task, maintenance_task],
         persist_task,
+        chat_task,
     })
+}
+
+/// Grava o chat em lotes, até o canal fechar (mundo encerrado).
+async fn chat_loop(store: Store, mut rx: mpsc::Receiver<ChatRecord>) {
+    let mut batch = Vec::with_capacity(CHAT_BATCH);
+    while rx.recv_many(&mut batch, CHAT_BATCH).await > 0 {
+        let saved = retry(
+            "o chat",
+            CHAT_RETRY_SECS,
+            || rx.is_closed(),
+            || store.save_chat(&batch),
+        );
+        match saved.await {
+            Ok(()) => {}
+            Err(e) if e.is_transient() => warn!(
+                mensagens = batch.len(),
+                "banco indisponível: mensagens do chat só no log: {e}"
+            ),
+            // Uma linha ruim não pode levar as outras junto.
+            Err(_) => {
+                for record in &batch {
+                    if let Err(e) = store.save_chat(std::slice::from_ref(record)).await {
+                        warn!(
+                            account_id = record.account_id,
+                            "mensagem do chat não gravada no banco (está no log): {e}"
+                        );
+                    }
+                }
+            }
+        }
+        batch.clear();
+    }
+}
+
+/// Executa `attempt` e repete, com as esperas dadas, enquanto a falha for passageira
+/// ([`db::StoreError::is_transient`]). Com o servidor encerrando, não espera mais.
+async fn retry<F, Fut>(
+    what: &str,
+    waits: &[u64],
+    closing: impl Fn() -> bool,
+    mut attempt: F,
+) -> StoreResult<()>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = StoreResult<()>>,
+{
+    for &secs in waits {
+        match attempt().await {
+            Err(e) if e.is_transient() && !closing() => {
+                warn!("banco indisponível ao gravar {what}; nova tentativa em {secs} s: {e}");
+                // Aos poucos, para o desligamento não ficar preso numa espera longa.
+                for _ in 0..secs {
+                    if closing() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            result => return result,
+        }
+    }
+    attempt().await
 }
 
 /// Grava o que o mundo pede, até o canal fechar (mundo encerrado).
@@ -292,10 +394,14 @@ async fn persist_loop(store: Store, mut rx: mpsc::Receiver<PersistCmd>) {
                 mode,
                 xp,
             } => {
-                if let Err(e) = store
-                    .record_pvp_kill(killer, killer_progress, victim, mode, xp, now_unix())
-                    .await
-                {
+                let now = now_unix();
+                let saved = retry(
+                    "um abate",
+                    PERSIST_RETRY_SECS,
+                    || rx.is_closed(),
+                    || store.record_pvp_kill(killer, killer_progress, victim, mode, xp, now),
+                );
+                if let Err(e) = saved.await {
                     warn!(killer, victim, "falha ao registrar abate: {e}");
                 }
             }
@@ -303,7 +409,14 @@ async fn persist_loop(store: Store, mut rx: mpsc::Receiver<PersistCmd>) {
                 account_id,
                 progress,
             } => {
-                if let Err(e) = store.save_progress(account_id, progress, now_unix()).await {
+                let now = now_unix();
+                let saved = retry(
+                    "o progresso",
+                    PERSIST_RETRY_SECS,
+                    || rx.is_closed(),
+                    || store.save_progress(account_id, progress, now),
+                );
+                if let Err(e) = saved.await {
                     warn!(account_id, "falha ao salvar progresso: {e}");
                 }
             }
@@ -311,10 +424,14 @@ async fn persist_loop(store: Store, mut rx: mpsc::Receiver<PersistCmd>) {
                 account_id,
                 inventory,
             } => {
-                if let Err(e) = store
-                    .save_inventory(account_id, &inventory, now_unix())
-                    .await
-                {
+                let now = now_unix();
+                let saved = retry(
+                    "o inventário",
+                    PERSIST_RETRY_SECS,
+                    || rx.is_closed(),
+                    || store.save_inventory(account_id, &inventory, now),
+                );
+                if let Err(e) = saved.await {
                     warn!(account_id, "falha ao salvar inventário: {e}");
                 }
             }
@@ -322,8 +439,14 @@ async fn persist_loop(store: Store, mut rx: mpsc::Receiver<PersistCmd>) {
     }
 }
 
-/// Limpeza periódica: sessões vencidas, auditoria antiga e histórico de saves antigo.
-async fn maintenance_loop(store: Store, save_retention: u64, mut shutdown: watch::Receiver<bool>) {
+/// Limpeza periódica: sessões vencidas, auditoria antiga, histórico de saves antigo e, se o dono
+/// definiu uma retenção, mensagens antigas do chat.
+async fn maintenance_loop(
+    store: Store,
+    save_retention: u64,
+    chat: config::ChatConfig,
+    mut shutdown: watch::Receiver<bool>,
+) {
     let mut interval = tokio::time::interval(MAINTENANCE_PERIOD);
     loop {
         tokio::select! {
@@ -339,8 +462,74 @@ async fn maintenance_loop(store: Store, save_retention: u64, mut shutdown: watch
                     Ok(saves) => info!(saves, "histórico de saves antigo removido"),
                     Err(e) => warn!("limpeza do histórico de saves falhou: {e}"),
                 }
+                // Em lotes, atenta ao desligamento: pode haver milhões de mensagens vencidas.
+                let cutoff = chat.cutoff(now);
+                let mut removed = 0;
+                let mut more = cutoff > 0;
+                while more {
+                    match store.purge_chat(cutoff).await {
+                        Ok(n) => {
+                            removed += n;
+                            more = n >= db::PURGE_BATCH;
+                        }
+                        Err(e) => {
+                            warn!("limpeza do chat falhou: {e}");
+                            more = false;
+                        }
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                        _ = shutdown.changed() => return,
+                    }
+                }
+                if removed > 0 {
+                    info!(mensagens = removed, "mensagens antigas do chat removidas");
+                }
             }
             _ = shutdown.changed() => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    fn offline() -> StoreResult<()> {
+        Err(db::StoreError::Database(sqlx::Error::PoolTimedOut))
+    }
+
+    #[tokio::test]
+    async fn retry_insists_only_on_passing_failures() {
+        let calls = Cell::new(0);
+        let run = |fail_until: i32| {
+            calls.set(0);
+            let calls = &calls;
+            move || {
+                calls.set(calls.get() + 1);
+                let result = if calls.get() < fail_until {
+                    offline()
+                } else {
+                    Ok(())
+                };
+                async move { result }
+            }
+        };
+        assert!(retry("x", &[0, 0, 0], || false, run(3)).await.is_ok());
+        assert_eq!(calls.get(), 3, "voltou na terceira");
+        assert!(retry("x", &[0, 0, 0], || false, run(99)).await.is_err());
+        assert_eq!(calls.get(), 4, "desiste depois das esperas");
+        assert!(retry("x", &[0, 0, 0], || true, run(99)).await.is_err());
+        assert_eq!(calls.get(), 1, "encerrando: não espera");
+
+        calls.set(0);
+        let bad_data = || {
+            calls.set(calls.get() + 1);
+            async { Err(db::StoreError::NoCharacter) }
+        };
+        assert!(retry("x", &[0, 0], || false, bad_data).await.is_err());
+        assert_eq!(calls.get(), 1, "erro do próprio dado não melhora");
     }
 }

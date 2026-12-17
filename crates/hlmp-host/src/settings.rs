@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use hlmp_protocol::{PvpMode, Weather};
 use hlmp_server::ServerConfig;
-use hlmp_server::config::WeatherWeights;
+use hlmp_server::config::{ChatConfig, RatesConfig, WeatherWeights};
 use toml_edit::{Array, DocumentMut, value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,9 +23,11 @@ pub struct SettingsForm {
     pub tls_signature: hlmp_server::config::CertAlgorithm,
     pub upnp: bool,
     pub pvp_mode: PvpMode,
-    pub pvp_kill_xp: u32,
-    pub pvp_level_scaling: bool,
+    pub pvp_max_level_diff: u32,
+    pub level_xp_base: u32,
     pub max_level: u32,
+    pub rates: RatesConfig,
+    pub chat: ChatConfig,
     /// Em metros na tela; gravado em cm.
     pub view_distance_m: f32,
     pub max_visible_players: u16,
@@ -68,9 +70,11 @@ impl SettingsForm {
             tls_signature: c.tls_signature,
             upnp: c.upnp,
             pvp_mode: c.gameplay.pvp_mode,
-            pvp_kill_xp: c.gameplay.pvp_kill_xp,
-            pvp_level_scaling: c.gameplay.pvp_level_scaling,
+            pvp_max_level_diff: c.gameplay.pvp_max_level_diff,
+            level_xp_base: c.gameplay.level_xp_base,
             max_level: c.gameplay.max_level,
+            rates: c.rates,
+            chat: c.chat.clone(),
             view_distance_m: c.gameplay.view_distance / 100.0,
             max_visible_players: c.gameplay.max_visible_players,
             max_visible_entities: c.gameplay.max_visible_entities,
@@ -127,8 +131,13 @@ impl SettingsForm {
             PvpMode::PvpEnforced => "pvp_enforced",
         };
         doc["gameplay"]["pvp_mode"] = value(pvp);
-        doc["gameplay"]["pvp_kill_xp"] = value(i64::from(self.pvp_kill_xp));
-        doc["gameplay"]["pvp_level_scaling"] = value(self.pvp_level_scaling);
+        doc["gameplay"]["pvp_max_level_diff"] = value(i64::from(self.pvp_max_level_diff));
+        doc["gameplay"]["level_xp_base"] = value(i64::from(self.level_xp_base));
+        // Opções de versões anteriores, sem efeito.
+        if let Some(g) = doc.get_mut("gameplay").and_then(|g| g.as_table_like_mut()) {
+            g.remove("pvp_kill_xp");
+            g.remove("pvp_level_scaling");
+        }
         doc["gameplay"]["max_level"] = value(i64::from(self.max_level));
         doc["gameplay"]["view_distance"] = value(f64::from(self.view_distance_m) * 100.0);
         doc["gameplay"]["max_visible_players"] = value(i64::from(self.max_visible_players));
@@ -151,6 +160,20 @@ impl SettingsForm {
         doc["gameplay"]["starting_gold"] =
             value(i64::try_from(self.starting_gold).unwrap_or(i64::MAX));
         doc["gameplay"]["simulate_creatures"] = value(self.simulate_creatures);
+
+        // Seções que um server.toml antigo não tem (sem isto viriam como tabela em linha).
+        for section in ["rates", "chat"] {
+            if !doc.contains_key(section) {
+                doc[section] = toml_edit::table();
+            }
+        }
+        doc["rates"]["exp"] = value(self.rates.exp);
+        doc["rates"]["loot"] = value(self.rates.loot);
+        doc["rates"]["spawn"] = value(self.rates.spawn);
+        doc["chat"]["history_on_join"] = value(i64::from(self.chat.history_on_join));
+        doc["chat"]["flood_max_messages"] = value(i64::from(self.chat.flood_max_messages));
+        doc["chat"]["flood_window_secs"] = value(i64::from(self.chat.flood_window_secs));
+        doc["chat"]["retention_days"] = value(i64::from(self.chat.retention_days));
 
         doc["world"]["day_length_minutes"] = value(float(self.day_length_minutes));
         doc["world"]["start_hour"] = value(float(self.start_hour));
@@ -306,6 +329,40 @@ mod tests {
         form.respawn_fixed = false;
         let back: ServerConfig = toml::from_str(&form.apply_to(&text).unwrap()).unwrap();
         assert_eq!(back.gameplay.respawn_point, None);
+    }
+
+    #[test]
+    fn rates_and_chat_roundtrip_even_in_an_old_file() {
+        // server.toml de uma versão anterior: sem [rates] nem [chat], com opções que saíram.
+        let old = "name = \"Castelo\"\n\n[gameplay]\npvp_mode = \"pvp_enforced\"\n\
+                   # Experiência base\npvp_kill_xp = 100\npvp_level_scaling = true\n\
+                   max_level = 40\n\n[database]\nmode = \"memory\"\n";
+        for original in [old, hlmp_server::config::TEMPLATE] {
+            let config: ServerConfig = toml::from_str(original).unwrap();
+            let mut form = SettingsForm::from_config(&config);
+            form.rates = RatesConfig {
+                exp: 2.5,
+                loot: 0.1,
+                spawn: 3.0,
+            };
+            form.pvp_max_level_diff = 0;
+            form.level_xp_base = 250;
+            form.chat.retention_days = 30;
+            form.chat.history_on_join = 10;
+            form.chat.flood_max_messages = 8;
+            form.chat.flood_window_secs = 20;
+            let text = form.apply_to(original).unwrap();
+            assert!(
+                text.contains("[rates]") && text.contains("[chat]"),
+                "{text}"
+            );
+            assert!(text.contains("exp = 2.5") && text.contains("loot = 0.1"));
+            let back: ServerConfig = toml::from_str(&text).unwrap();
+            assert!(back.obsolete_options().is_empty(), "{text}");
+            assert_eq!(back.rates, form.rates);
+            assert_eq!(back.rules().pvp_max_level_diff, 0);
+            assert_eq!(SettingsForm::from_config(&back), form);
+        }
     }
 
     #[test]

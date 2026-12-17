@@ -11,13 +11,15 @@
 //! Regras puras, cada uma testada no próprio módulo:
 //! [`combat`] (vida, dano, recargas, morte, proteção), [`entities`] (spawns e IA das
 //! criaturas/NPCs), [`economy`] (inventário, lojas, saque), [`clock`] (hora e clima),
-//! [`progression`] (XP/nível/PvP), [`interest`] (quem vê o quê) e [`rng`].
+//! [`progression`] (XP/nível/PvP), [`chat`] (histórico e limite de envio), [`interest`] (quem vê
+//! o quê) e [`rng`].
 //!
 //! Escala: tudo que é por tick usa grades espaciais ([`interest::Grid`]) — a IA só procura
 //! jogadores perto de cada criatura e os eventos (dano, morte, feitiço) só vão para quem está a
 //! até `view_distance`. Mensagens de controle passam por uma caixa de saída ([`World::flush`])
 //! que conta o que foi enviado e desconecta quem não dá conta da própria fila.
 
+pub mod chat;
 pub mod clock;
 pub mod combat;
 pub mod economy;
@@ -27,11 +29,11 @@ pub mod persistence;
 pub mod progression;
 pub mod rng;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use hlmp_protocol::{
-    Actor, Character, CharacterLook, DamageEvent, Dialogue, ENTITY_BATCH_MAX, EntityId,
+    Actor, Character, CharacterLook, ChatEntry, DamageEvent, Dialogue, ENTITY_BATCH_MAX, EntityId,
     EntitySnapshot, EntityState, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo, PlayerSnapshot,
     PlayerState, RejectReason, SavedTransform, ServerDatagram, ServerMessage, ServerStatus,
     ShopOffer, Snapshot, SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
@@ -44,6 +46,7 @@ use crate::config::ServerConfig;
 use crate::content::ContentPack;
 use crate::db::{AccountId, SaveReason};
 
+use self::chat::{ChatHistory, ChatRecord, Flood, FloodGuard};
 use self::clock::Clock;
 use self::combat::{CastError, Cooldowns, Life};
 use self::economy::PurchaseError;
@@ -59,7 +62,8 @@ const PLAYERS_PER_DATAGRAM: usize = 16;
 pub const ENTITIES_PER_DATAGRAM: usize = 32;
 
 /// Capacidade da fila de saída por jogador. Se encher, o cliente é lento demais e é removido.
-pub const OUTBOUND_CAPACITY: usize = 128;
+/// A folga cobre alguns segundos de rede travada mesmo com o chat global movimentado.
+pub const OUTBOUND_CAPACITY: usize = 512;
 
 /// Jogadores enviados dentro do [`Welcome`]. O restante da lista segue logo depois, como
 /// `PlayerJoined`, escrito pela própria sessão: assim o `Welcome` cabe num quadro de controle
@@ -73,6 +77,9 @@ const VISIBILITY_HZ: u16 = 4;
 const SPAWN_BATCHES_PER_PASS: usize = 4;
 /// Vagas livres mínimas na fila de saída para mandar lotes de entidades a um jogador.
 const OUTBOUND_HEADROOM: usize = 32;
+/// Por quanto tempo, no mínimo, o mundo lembra de quem saiu ([`Departed`]). Folgado em relação à
+/// fila de gravações, que termina em segundos.
+const DEPARTED_MIN_SECS: f64 = 120.0;
 /// Intervalo do `WorldTime` periódico (o cliente avança o relógio sozinho entre um e outro).
 const TIME_BROADCAST_SECS: f64 = 60.0;
 
@@ -82,6 +89,9 @@ pub struct Joined {
     pub welcome: Welcome,
     /// Restante da lista de jogadores (além de [`WELCOME_ROSTER_MAX`]), na ordem de envio.
     pub roster_rest: Vec<PlayerInfo>,
+    /// Últimas mensagens do chat até o instante da entrada (as seguintes vão pela fila de saída:
+    /// nenhuma se perde nem se repete).
+    pub chat_history: Vec<ChatEntry>,
 }
 
 /// Divide a lista de jogadores entre o `Welcome` e os `PlayerJoined` seguintes.
@@ -124,7 +134,7 @@ pub enum WorldCmd {
     },
     /// O visual do personagem foi gravado no banco (pela sessão): atualizar e avisar todos.
     LookSaved {
-        player_id: PlayerId,
+        account_id: AccountId,
         look: CharacterLook,
     },
     Status {
@@ -236,7 +246,7 @@ pub enum PersistCmd {
         killer_progress: Progress,
         victim: AccountId,
         mode: hlmp_protocol::PvpMode,
-        xp: u32,
+        xp: u64,
     },
     /// Progresso mudou fora de PvP (abate de criatura).
     SaveProgress {
@@ -248,6 +258,17 @@ pub enum PersistCmd {
         account_id: AccountId,
         inventory: Inventory,
     },
+}
+
+/// Ligação do mundo com o banco.
+#[derive(Debug)]
+pub struct WorldIo {
+    pub persist: mpsc::Sender<PersistCmd>,
+    /// Mensagens do chat a gravar. Fila separada: um pico de conversa não atrasa nem derruba os
+    /// saves.
+    pub chat: mpsc::Sender<ChatRecord>,
+    /// Últimas mensagens gravadas, da mais antiga para a mais nova.
+    pub recent_chat: Vec<ChatEntry>,
 }
 
 /// Handle clonável para enviar comandos ao mundo.
@@ -316,9 +337,41 @@ struct Player {
     inventory: Inventory,
     /// Entidades que este jogador conhece (recebeu `EntitiesSpawned`).
     known: BTreeSet<EntityId>,
+    /// Ganhou ou gastou algo nesta sessão: XP e inventário vão junto nos saves (cobre uma gravação
+    /// na hora que tenha falhado).
+    touched: bool,
+    /// Posição salva com que entrou (vale até chegar o primeiro estado).
+    spawn: Option<SavedTransform>,
+}
+
+/// Estado de quem saiu há pouco. Quem volta continua daqui, e não do banco: a gravação pode ainda
+/// estar na fila, e sair e entrar não pode devolver a vida nem desfazer uma derrota.
+#[derive(Debug)]
+struct Departed {
+    left_at: f64,
+    /// Ver [`Player::touched`]: gravado de novo antes de ser esquecido.
+    touched: bool,
+    look: Option<CharacterLook>,
+    transform: Option<SavedTransform>,
+    progress: Progress,
+    inventory: Inventory,
+    life: Life,
+    cooldowns: Cooldowns,
+    death_position: Option<Vec3>,
 }
 
 impl Player {
+    /// Avisa da expulsão. Direto (não pela caixa de saída): quem chama tira o jogador do mapa em
+    /// seguida. Com a fila cheia o aviso se perde, mas a conexão não pode ficar aberta.
+    fn kick(&self, reason: &str) {
+        let msg = ServerMessage::Kicked {
+            reason: reason.to_owned(),
+        };
+        if self.outbound.try_send(msg).is_err() {
+            self.connection.close(1u32.into(), b"kicked");
+        }
+    }
+
     fn transform(&self) -> Option<SavedTransform> {
         self.state.map(|s| SavedTransform {
             position: s.position,
@@ -352,6 +405,13 @@ pub struct World {
     next_id: PlayerId,
     tick: u64,
     persist: mpsc::Sender<PersistCmd>,
+    chat_log: mpsc::Sender<ChatRecord>,
+    chat_history: ChatHistory,
+    /// Limite de envio por conta (sobrevive à reconexão).
+    chat_guards: HashMap<AccountId, FloodGuard>,
+    departed: HashMap<AccountId, Departed>,
+    /// Cobre a espera para reaparecer e a maior recarga: ficar fora não pode encurtá-las.
+    departed_secs: f64,
     policy: SavePolicy,
     /// Criaturas e NPCs; `entities[i].id == i + 1`.
     entities: Vec<Entity>,
@@ -371,12 +431,12 @@ pub fn spawn(
     config: ServerConfig,
     content: ContentPack,
     game_port: u16,
-    persist: mpsc::Sender<PersistCmd>,
+    io: WorldIo,
     mut shutdown: watch::Receiver<bool>,
 ) -> WorldHandle {
     let (tx, mut rx) = mpsc::channel(1024);
     let tick_period = Duration::from_secs_f64(1.0 / f64::from(config.tick_rate));
-    let mut world = World::new(config, content, game_port, persist, Rng::from_time());
+    let mut world = World::new(config, content, game_port, io, Rng::from_time());
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(tick_period);
@@ -405,11 +465,11 @@ impl World {
         config: ServerConfig,
         content: ContentPack,
         game_port: u16,
-        persist: mpsc::Sender<PersistCmd>,
+        io: WorldIo,
         mut rng: Rng,
     ) -> Self {
         let policy = SavePolicy::new(config.persistence.clone());
-        let entities = entities::spawn_all(&content, &mut rng);
+        let entities = entities::spawn_all(&content, config.rates.spawn, &mut rng);
         if !entities.is_empty() {
             info!(
                 entidades = entities.len(),
@@ -431,6 +491,12 @@ impl World {
         let clock = Clock::new(config.world.clone());
         let grid_cell = config.gameplay.view_distance;
         let items = content.item_infos();
+        let departed_secs = content
+            .spells
+            .values()
+            .map(|s| f64::from(s.cooldown_secs))
+            .fold(f64::from(config.gameplay.respawn_secs), f64::max)
+            .max(DEPARTED_MIN_SECS);
         Self {
             policy,
             spells,
@@ -441,7 +507,15 @@ impl World {
             players: BTreeMap::new(),
             next_id: 1,
             tick: 0,
-            persist,
+            persist: io.persist,
+            chat_log: io.chat,
+            chat_history: ChatHistory::new(
+                usize::from(config.chat.history_on_join),
+                io.recent_chat,
+            ),
+            chat_guards: HashMap::new(),
+            departed: HashMap::new(),
+            departed_secs,
             entities,
             started: Instant::now(),
             last_time_broadcast: 0.0,
@@ -467,13 +541,7 @@ impl World {
             WorldCmd::Leave { player_id } => self.leave(player_id),
             WorldCmd::State { player_id, state } => self.update_state(player_id, state),
             WorldCmd::Chat { player_id, text } => self.chat(player_id, &text),
-            WorldCmd::LookSaved { player_id, look } => {
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.info.look = Some(look);
-                    let info = player.info.clone();
-                    self.broadcast(ServerMessage::PlayerUpdated(info), Some(player_id));
-                }
-            }
+            WorldCmd::LookSaved { account_id, look } => self.look_saved(account_id, look),
             WorldCmd::Status { reply } => {
                 let _ = reply.send(self.status());
             }
@@ -486,10 +554,7 @@ impl World {
             }
             WorldCmd::Kick { player_id, reason } => {
                 if let Some(player) = self.players.get(&player_id) {
-                    // Direto (não pela caixa de saída): o jogador sai do mapa logo abaixo.
-                    let _ = player.outbound.try_send(ServerMessage::Kicked {
-                        reason: reason.clone(),
-                    });
+                    player.kick(&reason);
                     info!(player_id, %reason, "jogador expulso");
                 }
                 self.leave(player_id);
@@ -565,11 +630,11 @@ impl World {
             game_port: self.game_port,
             registration_open: self.config.registration_open,
             invite_required: self.config.invite_required(),
-            rules: self.config.gameplay.rules(),
+            rules: self.config.rules(),
         }
     }
 
-    fn join(&mut self, req: JoinRequest) -> Result<Joined, RejectReason> {
+    fn join(&mut self, mut req: JoinRequest) -> Result<Joined, RejectReason> {
         // Mesma conta conectada (ex.: o jogo travou e a conexão antiga ainda não caiu):
         // a sessão nova vence.
         if let Some((&old_id, _)) = self
@@ -583,15 +648,38 @@ impl World {
                 "conta reconectou; derrubando a sessão antiga"
             );
             if let Some(old) = self.players.get(&old_id) {
-                let _ = old.outbound.try_send(ServerMessage::Kicked {
-                    reason: "sua conta entrou em outro lugar".into(),
-                });
+                old.kick("sua conta entrou em outro lugar");
             }
             self.leave(old_id);
         }
         if self.players.len() >= usize::from(self.config.max_players) {
             return Err(RejectReason::ServerFull {
                 max_players: self.config.max_players,
+            });
+        }
+
+        let departed = self.departed.remove(&req.account_id);
+        if let Some(d) = &departed {
+            req.progress = d.progress;
+            req.inventory = d.inventory.clone();
+            req.character.look = d.look.clone().or(req.character.look);
+            req.character.spawn = d.transform.or(req.character.spawn);
+        }
+        let touched = departed.as_ref().is_some_and(|d| d.touched);
+        let spawn = req.character.spawn;
+
+        // A curva de níveis (ou o nível máximo) pode ter mudado desde a última gravação.
+        let stored_level = req.progress.level;
+        if req.progress.sync_level(&self.config.gameplay.curve()) {
+            info!(
+                account_id = req.account_id,
+                antes = stored_level,
+                agora = req.progress.level,
+                "nível recalculado pela curva atual"
+            );
+            self.persist(PersistCmd::SaveProgress {
+                account_id: req.account_id,
+                progress: req.progress,
             });
         }
 
@@ -603,10 +691,12 @@ impl World {
             appearance: req.character.appearance.clone(),
             look: req.character.look.clone(),
         };
-        let life = Life::new(combat::max_health(
-            &self.config.gameplay,
-            req.progress.level,
-        ));
+        let max_health = combat::max_health(&self.config.gameplay, req.progress.level);
+        let (life, cooldowns, death_position) = match departed {
+            Some(d) => (d.life, d.cooldowns, d.death_position),
+            None => (Life::new(max_health), Cooldowns::default(), None),
+        };
+        let defeated = life.is_dead();
 
         let (players, roster_rest) = split_roster(
             self.players.values().map(|p| p.info.clone()).collect(),
@@ -620,7 +710,7 @@ impl World {
             tick_rate: self.config.tick_rate,
             players,
             character: req.character,
-            rules: self.config.gameplay.rules(),
+            rules: self.config.rules(),
             vitals: life.vitals,
             level: req.progress.level,
             experience: req.progress.experience,
@@ -644,15 +734,29 @@ impl World {
                 joined_at: Instant::now(),
                 progress: req.progress,
                 life,
-                death_position: None,
-                cooldowns: Cooldowns::default(),
+                death_position,
+                cooldowns,
                 inventory: req.inventory,
                 known: BTreeSet::new(),
+                touched,
+                spawn,
             },
         );
+        if defeated {
+            // Voltou ainda derrotado: o cliente mostra a derrota e pede para reaparecer.
+            self.send(
+                player_id,
+                ServerMessage::Died {
+                    actor: Actor::Player(player_id),
+                    killer: None,
+                },
+            );
+        }
+        let cutoff = self.config.chat.cutoff(crate::now_unix());
         Ok(Joined {
             welcome,
             roster_rest,
+            chat_history: self.chat_history.since(cutoff),
         })
     }
 
@@ -660,6 +764,23 @@ impl World {
         if let Some(player) = self.players.remove(&player_id) {
             info!(player_id, nickname = %player.info.nickname, "jogador saiu");
             self.persist_player(&player, SaveReason::Logout);
+            self.departed.insert(
+                player.account_id,
+                Departed {
+                    left_at: self.now(),
+                    touched: player.touched,
+                    transform: player
+                        .transform()
+                        .filter(validate::saved_transform)
+                        .or(player.spawn),
+                    look: player.info.look,
+                    progress: player.progress,
+                    inventory: player.inventory,
+                    life: player.life,
+                    cooldowns: player.cooldowns,
+                    death_position: player.death_position,
+                },
+            );
             self.broadcast(ServerMessage::PlayerLeft { player_id }, None);
         }
     }
@@ -670,7 +791,53 @@ impl World {
         }
     }
 
+    /// Visual gravado no banco. Pela conta: a gravação pode terminar depois de uma reconexão.
+    fn look_saved(&mut self, account_id: AccountId, look: CharacterLook) {
+        let online = self
+            .players
+            .iter_mut()
+            .find(|(_, p)| p.account_id == account_id);
+        if let Some((&id, player)) = online {
+            player.info.look = Some(look);
+            let info = player.info.clone();
+            self.broadcast(ServerMessage::PlayerUpdated(info), Some(id));
+        } else if let Some(d) = self.departed.get_mut(&account_id) {
+            d.look = Some(look);
+        }
+    }
+
+    fn persist_gains(&self, account_id: AccountId, progress: Progress, inventory: &Inventory) {
+        self.persist(PersistCmd::SaveProgress {
+            account_id,
+            progress,
+        });
+        self.persist(PersistCmd::SaveInventory {
+            account_id,
+            inventory: inventory.clone(),
+        });
+    }
+
+    /// Esquece quem saiu há muito tempo, garantindo antes que o que ganhou está gravado.
+    fn forget_departed(&mut self, now: f64) {
+        let mut departed = std::mem::take(&mut self.departed);
+        departed.retain(|&account_id, d| {
+            let keep = now - d.left_at < self.departed_secs;
+            if !keep && d.touched {
+                self.persist_gains(account_id, d.progress, &d.inventory);
+            }
+            keep
+        });
+        self.departed = departed;
+    }
+
     fn persist_player(&self, player: &Player, reason: SaveReason) {
+        self.persist_transform(player, reason);
+        if player.touched {
+            self.persist_gains(player.account_id, player.progress, &player.inventory);
+        }
+    }
+
+    fn persist_transform(&self, player: &Player, reason: SaveReason) {
         if !self.policy.enabled(reason) {
             return;
         }
@@ -688,8 +855,18 @@ impl World {
     }
 
     fn save_all(&self, reason: SaveReason) {
+        // Posições primeiro: XP e itens já foram gravados na hora em que mudaram, e o desligamento
+        // tem prazo.
         for player in self.players.values() {
-            self.persist_player(player, reason);
+            self.persist_transform(player, reason);
+        }
+        for p in self.players.values().filter(|p| p.touched) {
+            self.persist_gains(p.account_id, p.progress, &p.inventory);
+        }
+        if reason == SaveReason::Shutdown {
+            for (&account_id, d) in self.departed.iter().filter(|(_, d)| d.touched) {
+                self.persist_gains(account_id, d.progress, &d.inventory);
+            }
         }
         if !self.players.is_empty() {
             info!(
@@ -721,20 +898,63 @@ impl World {
         }
     }
 
+    /// Chat global: confere o limite de envio e o texto, registra (log e banco), guarda no
+    /// histórico e distribui a todos.
     fn chat(&mut self, player_id: PlayerId, text: &str) {
-        if !self.players.contains_key(&player_id) {
+        let now = self.now();
+        let Some(player) = self.players.get(&player_id) else {
             return;
+        };
+        let guard = self.chat_guards.entry(player.account_id).or_default();
+        // O limite vem antes: texto inválido também gasta a cota (e rende no máximo um aviso).
+        let refused = match guard.check(now, &self.config.chat) {
+            Flood::Allowed => validate::chat(text).map_err(|why| Some(format!("Chat: {why}."))),
+            Flood::Refused { wait_secs, warn } => Err(warn.then(|| {
+                format!("Você está enviando mensagens rápido demais. Espere {wait_secs} s.")
+            })),
+        };
+        let text = match refused {
+            Ok(text) => text,
+            Err(notice) => {
+                debug!(player_id, motivo = notice.as_deref(), "chat recusado");
+                if let Some(text) = notice {
+                    self.send(player_id, ServerMessage::Notice { text });
+                }
+                return;
+            }
+        };
+        let record = ChatRecord {
+            account_id: player.account_id,
+            nickname: player.info.nickname.clone(),
+            text: text.clone(),
+            sent_at: crate::now_unix(),
+        };
+        // `?texto` escapa aspas e afins: uma mensagem não consegue forjar campos do log.
+        info!(
+            player_id,
+            account_id = record.account_id,
+            apelido = %record.nickname,
+            texto = ?record.text,
+            "chat"
+        );
+        self.chat_history.push(ChatEntry {
+            nickname: record.nickname.clone(),
+            text: record.text.clone(),
+            sent_at: record.sent_at,
+        });
+        if self.chat_log.try_send(record).is_err() {
+            warn!(
+                player_id,
+                "fila do chat cheia; mensagem só no log, não no banco"
+            );
         }
-        match validate::chat(text) {
-            Ok(text) => self.broadcast(
-                ServerMessage::Chat {
-                    from: player_id,
-                    text,
-                },
-                None,
-            ),
-            Err(why) => debug!(player_id, why, "chat descartado"),
-        }
+        self.broadcast(
+            ServerMessage::Chat {
+                from: player_id,
+                text,
+            },
+            None,
+        );
     }
 
     // -----------------------------------------------------------------------------------
@@ -864,6 +1084,11 @@ impl World {
         let visibility_every = (tick_rate / u64::from(VISIBILITY_HZ)).max(1);
         if self.tick.is_multiple_of(visibility_every) {
             self.update_visibility(now);
+        }
+        if self.tick.is_multiple_of(tick_rate * 10) {
+            self.forget_departed(now);
+            let chat = &self.config.chat;
+            self.chat_guards.retain(|_, g| !g.idle(now, chat));
         }
         self.send_player_snapshots();
         self.send_entity_states(self.tick.is_multiple_of(tick_rate));
@@ -1416,19 +1641,24 @@ impl World {
 
     /// XP, ouro e itens para quem deu o golpe final numa criatura.
     fn reward(&mut self, player_id: PlayerId, profile: &entities::Profile) {
-        let max_level = self.config.gameplay.max_level;
-        let (items, gold) = economy::roll_loot(&profile.loot, profile.gold, &mut self.rng);
+        let curve = self.config.gameplay.curve();
+        let rates = self.config.rates;
+        let (items, gold) =
+            economy::roll_loot(&profile.loot, profile.gold, rates.loot, &mut self.rng);
         let Some(p) = self.players.get_mut(&player_id) else {
             return;
         };
+        p.touched = true;
         let account_id = p.account_id;
         let mut messages = Vec::new();
         let mut level_before = None;
-        if profile.experience > 0 {
-            level_before = Some(p.progress.level);
-            p.progress.gain(profile.experience, max_level);
+        let xp = progression::scale(u64::from(profile.experience), rates.exp);
+        let before = p.progress.level;
+        let gained = p.progress.gain(xp, &curve);
+        if gained > 0 {
+            level_before = Some(before);
             messages.push(ServerMessage::ExperienceGained {
-                amount: profile.experience,
+                amount: gained,
                 total: p.progress.experience,
                 level: p.progress.level,
                 reason: format!("derrotou {}", profile.name),
@@ -1550,25 +1780,32 @@ impl World {
             );
             return;
         }
-        let (Some(victim_p), true) = (
-            self.players.get(&victim),
-            self.players.contains_key(&killer),
-        ) else {
+        let Some((victim_account, victim_progress)) = self
+            .players
+            .get(&victim)
+            .map(|v| (v.account_id, v.progress))
+        else {
             return;
         };
-        let (victim_account, victim_level) = (victim_p.account_id, victim_p.progress.level);
-        let g = self.config.gameplay.clone();
+        let curve = self.config.gameplay.curve();
         let Some(k) = self.players.get_mut(&killer) else {
             return;
         };
         let level_before = k.progress.level;
-        let xp = progression::pvp_kill_xp(&g, k.progress.level, victim_level);
+        let reward = progression::pvp_kill_xp(
+            &self.config.gameplay,
+            &self.config.rates,
+            &k.progress,
+            &victim_progress,
+        );
         k.progress.pvp_kills = k.progress.pvp_kills.saturating_add(1);
-        k.progress.gain(xp, g.max_level);
+        let xp = k.progress.gain(reward.xp(), &curve);
+        k.touched = true;
         let progress = k.progress;
         let killer_account = k.account_id;
         if let Some(v) = self.players.get_mut(&victim) {
             v.progress.pvp_deaths = v.progress.pvp_deaths.saturating_add(1);
+            v.touched = true;
         }
         if xp > 0 {
             self.send(
@@ -1585,7 +1822,10 @@ impl World {
             killer,
             victim,
             xp,
-            level = progress.level,
+            motivo = reward.label(),
+            nivel_matador = level_before,
+            nivel_vitima = victim_progress.level,
+            nivel_novo = progress.level,
             "abate entre jogadores"
         );
         self.persist(PersistCmd::PvpKill {
@@ -1724,6 +1964,7 @@ impl World {
             .ok_or(PurchaseError::Dead)?;
         let mut stock = e.stock_of(item);
         let total = economy::buy(&mut p.inventory, def, price, &mut stock, quantity)?;
+        p.touched = true;
         if let Some(left) = stock {
             e.stock.insert(item.to_owned(), left);
         }

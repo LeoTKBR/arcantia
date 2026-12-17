@@ -49,7 +49,7 @@ impl Store {
         killer_progress: Progress,
         victim: AccountId,
         mode: hlmp_protocol::PvpMode,
-        xp: u32,
+        xp: u64,
         now: u64,
     ) -> StoreResult<()> {
         let mode = match mode {

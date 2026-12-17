@@ -2,7 +2,7 @@
 //!
 //! Organização (um arquivo por domínio, todos `impl Store`):
 //! `accounts`, `sessions`, `moderation`, `audit`, `characters`, `saves`, `progress`, `inventory`,
-//! `play`.
+//! `play`, `chat`.
 //!
 //! - [`Store::MySql`]: o padrão. O banco é o MySQL gerenciado pelo próprio servidor
 //!   (`crate::db::managed`) ou um MySQL externo (`database.mode = "external"`).
@@ -23,6 +23,8 @@ use sqlx::Row;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlRow};
 
 use crate::security::auth::TokenHash;
+
+pub use chat::{ChatMessage, PURGE_BATCH};
 
 /// Id de conta no banco.
 pub type AccountId = u64;
@@ -174,6 +176,22 @@ pub enum StoreError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
+impl StoreError {
+    /// Falha que pode passar sozinha (banco fora do ar, disco cheio, só leitura): vale repetir.
+    /// Chave estrangeira, restrição e afins são culpa do próprio dado e não melhoram.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Database(sqlx::Error::Database(e)) => {
+                // SQLSTATE 22xxx: valor inválido ou grande demais para a coluna.
+                matches!(e.kind(), sqlx::error::ErrorKind::Other)
+                    && e.code().is_none_or(|c| !c.starts_with("22"))
+            }
+            Self::Database(_) => true,
+            _ => false,
+        }
+    }
+}
+
 pub type StoreResult<T> = Result<T, StoreError>;
 
 /// Banco de dados do servidor. Clonar é barato (pool / `Arc`).
@@ -198,7 +216,9 @@ pub struct MemoryDb {
     save_log: Vec<SaveEntry>,
     progress: HashMap<AccountId, crate::world::progression::Progress>,
     inventories: HashMap<AccountId, hlmp_protocol::Inventory>,
-    pvp_kills: Vec<(AccountId, AccountId, u32, u64)>,
+    pvp_kills: Vec<(AccountId, AccountId, u64, u64)>,
+    chat: Vec<ChatMessage>,
+    chat_next_id: u64,
     audit: Vec<(u64, AuditEvent)>,
     play_sessions: BTreeMap<u64, (AccountId, u64, Option<u64>)>,
     stats: HashMap<AccountId, (u64, u32)>,
@@ -330,6 +350,7 @@ impl Store {
 mod accounts;
 mod audit;
 mod characters;
+mod chat;
 mod inventory;
 pub mod managed;
 mod moderation;

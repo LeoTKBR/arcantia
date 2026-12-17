@@ -12,6 +12,8 @@ use hlmp_protocol::accounts::{
 use hlmp_protocol::{Character, Gender, Hello, House, PROTOCOL_VERSION};
 
 use crate::content::ContentPack;
+use crate::db::AccountId;
+use crate::world::progression::Progress;
 use crate::{DataKey, ServerConfig, ServerHandle, Store};
 
 /// Senha usada pelos jogadores de teste.
@@ -36,13 +38,22 @@ impl TestServer {
         config: ServerConfig,
         content: ContentPack,
     ) -> anyhow::Result<Self> {
+        Self::start_with_store(config, content, Store::memory()).await
+    }
+
+    /// Sobre um banco já existente (ex.: o de um [`TestServer`] desligado, para simular um
+    /// reinício).
+    pub async fn start_with_store(
+        config: ServerConfig,
+        content: ContentPack,
+        store: Store,
+    ) -> anyhow::Result<Self> {
         let config = ServerConfig {
             bind: ([127, 0, 0, 1], 0).into(),
             accounts_port: Some(0),
             upnp: false,
             ..config
         };
-        let store = Store::memory();
         let handle = crate::start(
             config,
             content,
@@ -52,6 +63,28 @@ impl TestServer {
         )
         .await?;
         Ok(Self { handle, store })
+    }
+
+    /// Id da conta de um jogador já cadastrado.
+    pub async fn account_id(&self, username: &str) -> anyhow::Result<AccountId> {
+        let key = hlmp_protocol::validate::username_key(username);
+        match self.store.find_account(&key).await? {
+            Some(account) => Ok(account.id),
+            None => anyhow::bail!("conta {username} não existe"),
+        }
+    }
+
+    /// Grava a experiência total de um jogador (antes de ele entrar). O nível é recalculado pelo
+    /// servidor na entrada.
+    pub async fn set_experience(&self, username: &str, experience: u64) -> anyhow::Result<()> {
+        let progress = Progress {
+            experience,
+            level: 1,
+            ..Progress::default()
+        };
+        let id = self.account_id(username).await?;
+        self.store.save_progress(id, progress, 1).await?;
+        Ok(())
     }
 
     pub fn game_address(&self) -> String {

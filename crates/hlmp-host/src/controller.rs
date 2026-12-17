@@ -13,7 +13,7 @@ use hlmp_protocol::{PlayerId, ServerStatus};
 use hlmp_server::ServerConfig;
 use hlmp_server::admin::{BanRecord, CreatedInvite, InviteRecord, describe_duration};
 use hlmp_server::config::PersistenceConfig;
-use hlmp_server::db::AccountId;
+use hlmp_server::db::{AccountId, ChatMessage};
 use hlmp_server::host::{Host, Reachability};
 use hlmp_server::world::OnlinePlayer;
 use tokio::sync::mpsc;
@@ -62,6 +62,12 @@ pub enum Command {
     },
     RevokeInvite(u64),
     RefreshModeration,
+    /// Registro do chat. `before_id` = continuar da mensagem mais antiga já carregada.
+    LoadChat {
+        /// Vazio = todos os jogadores.
+        username: String,
+        before_id: Option<u64>,
+    },
 }
 
 /// Resumo fixo de uma execução.
@@ -94,6 +100,11 @@ pub enum Event {
     Moderation {
         bans: Vec<BanRecord>,
         invites: Vec<InviteRecord>,
+    },
+    /// Página do registro do chat (mais novas primeiro); `older` = continuação da anterior.
+    Chat {
+        result: Result<Vec<ChatMessage>, String>,
+        older: bool,
     },
     InviteCreated(CreatedInvite),
     /// Resultado de uma ação de administração: `Ok(mensagem)` ou `Err(erro)`.
@@ -263,6 +274,17 @@ async fn admin(h: &Host, cmd: Command) -> Vec<Event> {
                     "Esse convite já foi usado ou revogado.".into()
                 }
             })
+        }
+        Command::LoadChat {
+            username,
+            before_id,
+        } => {
+            let result = h.chat_log(&username, before_id).await;
+            events.push(Event::Chat {
+                result: result.map_err(|e| format!("{e:#}")),
+                older: before_id.is_some(),
+            });
+            return events;
         }
         Command::RefreshModeration => {
             events.push(moderation(h).await);

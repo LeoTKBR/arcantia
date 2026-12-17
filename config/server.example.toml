@@ -57,14 +57,27 @@ content_dir = "content"   # no repositório: config/content (exemplos)
 # Combate entre jogadores:
 #   "no_pvp"       = ninguém fere ninguém
 #   "pvp"          = duelos livres, sem recompensa
-#   "pvp_enforced" = combate livre e derrotar outro jogador concede experiência
+#   "pvp_enforced" = combate livre e derrotar quem tem mais experiência que você rende a
+#                    diferença entre os dois
 pvp_mode = "no_pvp"
-# Experiência base por abate (só em pvp_enforced).
-pvp_kill_xp = 100
-# Abater alguém de nível maior rende mais (e de nível menor, menos).
-pvp_level_scaling = true
+
+# Curva de níveis. Cada nível tem a própria barra, de 0 até level_xp_base × nível²:
+#   nível 1 = 0 a 100 · nível 2 = 0 a 400 · nível 3 = 0 a 900 · ... · nível 10 = 0 a 10000
+# (1 a 1000000)
+level_xp_base = 100
 # Nível máximo do personagem.
 max_level = 40
+
+# Experiência por abate (só em pvp_enforced):
+#   1. soma-se toda a experiência de cada um (todos os níveis + a barra atual);
+#   2. se a vítima tiver mais (mesmo nível com mais experiência, ou nível maior), o matador ganha a
+#      diferença, multiplicada por [rates] exp; se tiver igual ou menos, não ganha nada.
+# Ex.: nível 5 derrota nível 10 = barras dos níveis 5 a 9 = 2500+3600+4900+6400+8100 = 25500.
+#
+# Limite de distância: quantos níveis ACIMA do matador a vítima pode estar para o abate render.
+# 5 = um nível 5 ganha ao derrotar até um nível 10; um nível 11 já não rende. 0 = sem limite.
+pvp_max_level_diff = 5
+
 # Distância (cm) até onde cada jogador vê os outros. 20000 = 200 m. Menor = menos banda.
 view_distance = 20000.0
 # Máximo de jogadores próximos enviados a cada um, por tick (os mais perto primeiro).
@@ -90,6 +103,37 @@ respawn_protection_secs = 5
 
 # Ouro de cada personagem novo (usado nas lojas dos NPCs).
 starting_gold = 100
+
+[rates]
+# Multiplicadores do servidor. 1.0 = normal, 2.0 = dobro, 0.5 = metade.
+#
+# Experiência: multiplica TODO ganho (criaturas e abates em pvp_enforced). 0 a 1000; 0 = ninguém
+# ganha experiência.
+# Atenção: com exp acima de 1, dois jogadores combinados em pvp_enforced conseguem subir
+# derrotando um ao outro em sequência (cada um passa o outro a cada abate).
+exp = 1.0
+# Saque das criaturas: multiplica a chance de cada item e o ouro. 0 a 100; 0 = sem saque. Quando a
+# chance passa de 100%, o excedente vira sorteio extra (chance 0.8 com loot 2.0 = 160% = um sorteio
+# garantido e mais um com 60% de chance). O que passar do max_stack do item se perde.
+loot = 1.0
+# Spawn: velocidade com que criaturas derrotadas renascem. 2.0 = na metade do respawn_secs;
+# 0.5 = no dobro. 0.01 a 100. Acelerar nunca deixa a espera menor que 6 s (o corpo fica 5 s).
+# A quantidade de criaturas no mapa continua sendo a de content/spawns (count).
+spawn = 1.0
+
+[chat]
+# Chat global: todos os jogadores veem tudo. Cada mensagem vai para o banco (tabela chat_messages)
+# e para o log do servidor (data/logs).
+#
+# Quantas das últimas mensagens quem entra recebe (0 a 100; 0 = nenhuma).
+history_on_join = 50
+# Contra flood: cada jogador envia no máximo flood_max_messages (1 a 100) mensagens a cada
+# flood_window_secs (1 a 3600) segundos. O que passar disso não é enviado e o jogador é avisado.
+flood_max_messages = 5
+flood_window_secs = 10
+# Dias que as mensagens ficam guardadas no banco (0 = para sempre). Os arquivos de data/logs não são
+# apagados pelo servidor: se definir um prazo aqui, limpe também os logs antigos.
+retention_days = 0
 
 [world]
 # Duração de um dia do jogo em minutos reais (1 a 10080). 0 = relógio parado em start_hour.

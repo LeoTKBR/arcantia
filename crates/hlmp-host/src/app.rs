@@ -2,7 +2,7 @@
 //!
 //! Abas: **Painel** (iniciar/parar, endereço para divulgar, rede, saves, conteúdo),
 //! **Jogadores** (lista virtualizada com busca, ordenação, expulsar e banir), **Moderação**
-//! (aviso global, banimentos, convites), **Desempenho** (métricas locais com histórico curto),
+//! (aviso global, banimentos, convites), **Chat** (registro do chat global), **Desempenho** (métricas locais com histórico curto),
 //! **Configurações** (server.toml) e **Registro** (log).
 //! Fechar a janela com o servidor ligado salva todos e desliga com segurança antes de sair.
 
@@ -16,6 +16,7 @@ use hlmp_ui::widgets::{self, Status};
 use hlmp_ui::{Icon, theme};
 use tokio::sync::mpsc;
 
+use crate::chat::ChatTab;
 use crate::controller::{self, Command, Event, RunInfo};
 use crate::logbuf::LogBuffer;
 use crate::metrics::History;
@@ -28,6 +29,7 @@ enum Tab {
     Dashboard,
     Players,
     Moderation,
+    Chat,
     Performance,
     Settings,
     Log,
@@ -55,6 +57,7 @@ pub struct HostApp {
     players: PlayerList,
     history: History,
     moderation: ModerationTab,
+    chat: ChatTab,
     /// Janela de banimento aberta pela lista de jogadores.
     ban_dialog: Option<BanForm>,
     /// Resultado da última ação de administração (aparece no rodapé).
@@ -88,6 +91,7 @@ impl HostApp {
             players: PlayerList::default(),
             history: History::default(),
             moderation: ModerationTab::default(),
+            chat: ChatTab::default(),
             ban_dialog: None,
             admin_message: None,
             form: None,
@@ -137,6 +141,7 @@ impl HostApp {
                     self.moderation.invites = invites;
                     self.moderation.loaded = true;
                 }
+                Event::Chat { result, older } => self.chat.receive(result, older),
                 Event::InviteCreated(invite) => self.moderation.new_invite = Some(invite),
                 Event::Admin(result) => {
                     let message = match result {
@@ -154,6 +159,7 @@ impl HostApp {
                     self.status = None;
                     self.players.clear();
                     self.moderation.clear();
+                    self.chat.clear();
                     self.ban_dialog = None;
                     if self.quitting {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -173,6 +179,7 @@ impl HostApp {
                 (Tab::Dashboard, Icon::Crystal, "Painel"),
                 (Tab::Players, Icon::Hat, "Jogadores"),
                 (Tab::Moderation, Icon::Shield, "Moderação"),
+                (Tab::Chat, Icon::Scroll, "Chat"),
                 (Tab::Performance, Icon::Wand, "Desempenho"),
                 (Tab::Settings, Icon::Potion, "Configurações"),
                 (Tab::Log, Icon::Scroll, "Registro"),
@@ -338,8 +345,9 @@ impl HostApp {
                         };
                         widgets::status_line(ui, pvp_status, format!("{} — {}", pvp.label(), pvp.description()));
                         if pvp.rewards_kills() {
-                            widgets::hint(ui, format!("{} XP base por abate", s.rules.pvp_kill_xp));
+                            widgets::hint(ui, s.rules.kill_xp_label());
                         }
+                        widgets::hint(ui, format!("Rates: {}", s.rules.rates_label()));
                         widgets::status_line(
                             ui,
                             if s.registration_open { Status::Ok } else { Status::Off },
@@ -642,17 +650,22 @@ impl HostApp {
                 });
                 widgets::hint(ui, form.pvp_mode.description());
                 egui::Grid::new("pvp").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                    ui.label("XP por abate (PvP Enforced)");
+                    ui.label("Limite de níveis acima (PvP Enforced)");
                     ui.add_enabled(
                         form.pvp_mode.rewards_kills(),
-                        egui::DragValue::new(&mut form.pvp_kill_xp).range(0..=1_000_000),
+                        egui::DragValue::new(&mut form.pvp_max_level_diff).range(0..=1000),
+                    )
+                    .on_hover_text(
+                        "Quantos níveis acima do matador a vítima pode estar para o abate render \
+                         experiência. 0 = sem limite.",
                     );
-                    ui.end_row();
-                    ui.label("Ajustar XP pela diferença de nível");
-                    ui.add_enabled(form.pvp_mode.rewards_kills(), egui::Checkbox::new(&mut form.pvp_level_scaling, ""));
                     ui.end_row();
                     ui.label("Nível máximo");
                     ui.add(egui::DragValue::new(&mut form.max_level).range(1..=1000));
+                    ui.end_row();
+                    ui.label("XP do nível 1");
+                    ui.add(egui::DragValue::new(&mut form.level_xp_base).range(1..=1_000_000))
+                        .on_hover_text("A barra de cada nível vai de 0 até este valor × nível².");
                     ui.end_row();
                     ui.label("Alcance de visão (m)");
                     ui.add(egui::DragValue::new(&mut form.view_distance_m).range(10.0..=10_000.0).speed(5.0));
@@ -671,6 +684,40 @@ impl HostApp {
                     ui.end_row();
                 });
                 widgets::hint(ui, "Sem a IA, as criaturas ficam paradas no ponto de spawn (bom para testes).");
+            });
+            widgets::card(ui, |ui| {
+                ui.label(RichText::new("Rates").color(theme::GOLD));
+                egui::Grid::new("rates").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                    for (label, rate, range) in [
+                        ("Experiência", &mut form.rates.exp, 0.0..=1000.0),
+                        ("Saque (itens e ouro)", &mut form.rates.loot, 0.0..=100.0),
+                        ("Spawn (velocidade de renascer)", &mut form.rates.spawn, 0.01..=100.0),
+                    ] {
+                        ui.label(label);
+                        ui.add(egui::DragValue::new(rate).range(range).speed(0.05).max_decimals(2).suffix("x"));
+                        ui.end_row();
+                    }
+                });
+                widgets::hint(ui, "1x = normal. A experiência vale para criaturas e abates. Acima de 1x no PvP Enforced, dois jogadores combinados conseguem subir derrotando um ao outro.");
+            });
+            widgets::card(ui, |ui| {
+                ui.label(RichText::new("Chat global").color(theme::GOLD));
+                egui::Grid::new("chat").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                    ui.label("Mensagens antigas ao entrar");
+                    ui.add(egui::DragValue::new(&mut form.chat.history_on_join).range(0..=hlmp_protocol::CHAT_HISTORY_MAX));
+                    ui.end_row();
+                    ui.label("Limite por jogador");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut form.chat.flood_max_messages).range(1..=100));
+                        ui.label("mensagens a cada");
+                        ui.add(egui::DragValue::new(&mut form.chat.flood_window_secs).range(1..=3600).suffix(" s"));
+                    });
+                    ui.end_row();
+                    ui.label("Guardar por (dias)");
+                    ui.add(egui::DragValue::new(&mut form.chat.retention_days).range(0..=36_500));
+                    ui.end_row();
+                });
+                widgets::hint(ui, "0 dias = guardar para sempre. As mensagens ficam no banco e aparecem na aba Chat.");
             });
             widgets::card(ui, |ui| {
                 ui.label(RichText::new("Vida e reaparecimento").color(theme::GOLD));
@@ -796,6 +843,17 @@ impl HostApp {
         }
     }
 
+    fn chat_tab(&mut self, ui: &mut egui::Ui) {
+        widgets::section(ui, &self.art, Icon::Scroll, "Chat global");
+        if !self.is_running() {
+            widgets::hint(ui, "Inicie o servidor para ver o registro do chat.");
+            return;
+        }
+        if let Some(cmd) = self.chat.show(ui, hlmp_server::now_unix()) {
+            self.send(cmd);
+        }
+    }
+
     fn log_tab(&mut self, ui: &mut egui::Ui) {
         widgets::section(ui, &self.art, Icon::Scroll, "Registro");
         let lines = self.log.snapshot();
@@ -856,6 +914,7 @@ impl eframe::App for HostApp {
             }
             Tab::Players => self.players_tab(ui),
             Tab::Moderation => self.moderation_tab(ui),
+            Tab::Chat => self.chat_tab(ui),
             Tab::Performance => self.performance_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),

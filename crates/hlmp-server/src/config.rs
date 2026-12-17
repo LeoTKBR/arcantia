@@ -8,8 +8,11 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 pub use hlmp_net::tls::CertAlgorithm;
-use hlmp_protocol::{PvpMode, ServerRules, Weather};
+use hlmp_protocol::{CHAT_HISTORY_MAX, PvpMode, ServerRules, Weather};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
+
+use crate::world::progression::LevelCurve;
 
 /// Modelo comentado usado para criar o `server.toml` na primeira execução.
 pub const TEMPLATE: &str = include_str!("../../../config/server.example.toml");
@@ -54,6 +57,10 @@ pub struct ServerConfig {
     pub persistence: PersistenceConfig,
     /// Regras de jogo: PvP, experiência, vida, reaparecimento e alcance de visão.
     pub gameplay: GameplayConfig,
+    /// Multiplicadores de experiência, saque e spawn.
+    pub rates: RatesConfig,
+    /// Chat global: histórico, limite de envio e retenção do registro.
+    pub chat: ChatConfig,
     /// Relógio e clima do mundo.
     pub world: WorldConfig,
 }
@@ -62,14 +69,23 @@ pub struct ServerConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GameplayConfig {
-    /// `"no_pvp"`, `"pvp"` ou `"pvp_enforced"` (abater jogador concede experiência).
+    /// `"no_pvp"`, `"pvp"` ou `"pvp_enforced"` (abater quem tem mais experiência rende a
+    /// diferença entre os dois; ver `world::progression`).
     pub pvp_mode: PvpMode,
-    /// Experiência base por abate de jogador (só em `pvp_enforced`).
-    pub pvp_kill_xp: u32,
-    /// Ajusta a experiência pela diferença de nível (abater alguém mais forte rende mais).
-    pub pvp_level_scaling: bool,
+    /// Em `pvp_enforced`, quantos níveis acima do matador a vítima pode estar para o abate render
+    /// experiência. `0` = sem limite.
+    pub pvp_max_level_diff: u32,
+    /// Curva de níveis: a barra do nível N vai de 0 a `level_xp_base × N²`.
+    pub level_xp_base: u32,
     /// Nível máximo de personagem.
     pub max_level: u32,
+    /// Opção antiga, sem efeito (a experiência por abate passou a ser a diferença entre os dois).
+    /// Continua aceita para um `server.toml` de versão anterior não impedir o servidor de subir.
+    #[serde(skip_serializing)]
+    pub pvp_kill_xp: Option<IgnoredAny>,
+    /// Opção antiga, sem efeito (ver `pvp_kill_xp`).
+    #[serde(skip_serializing)]
+    pub pvp_level_scaling: Option<IgnoredAny>,
     /// Distância (cm) até onde um jogador recebe a posição dos outros. 20000 = 200 m.
     pub view_distance: f32,
     /// Máximo de jogadores próximos enviados a cada jogador por tick (os mais perto vencem).
@@ -98,9 +114,11 @@ impl Default for GameplayConfig {
     fn default() -> Self {
         Self {
             pvp_mode: PvpMode::NoPvp,
-            pvp_kill_xp: 100,
-            pvp_level_scaling: true,
+            pvp_max_level_diff: 5,
+            level_xp_base: 100,
             max_level: 40,
+            pvp_kill_xp: None,
+            pvp_level_scaling: None,
             view_distance: 20_000.0,
             max_visible_players: 64,
             player_base_health: 500.0,
@@ -113,6 +131,65 @@ impl Default for GameplayConfig {
             starting_gold: 100,
             simulate_creatures: true,
         }
+    }
+}
+
+/// Multiplicadores do servidor (`[rates]`). `1.0` = normal.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RatesConfig {
+    /// Toda experiência ganha (criaturas e abates em `pvp_enforced`). `0` = ninguém ganha.
+    pub exp: f64,
+    /// Saque das criaturas: chance dos itens e quantidade de ouro. `0` = sem saque.
+    pub loot: f64,
+    /// Velocidade com que criaturas derrotadas renascem (2 = na metade do tempo).
+    pub spawn: f64,
+}
+
+impl Default for RatesConfig {
+    fn default() -> Self {
+        Self {
+            exp: 1.0,
+            loot: 1.0,
+            spawn: 1.0,
+        }
+    }
+}
+
+/// Chat global (`[chat]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChatConfig {
+    /// Quantas das últimas mensagens quem entra recebe. `0` = nenhuma.
+    pub history_on_join: u16,
+    /// Cada jogador envia no máximo `flood_max_messages` mensagens...
+    pub flood_max_messages: u32,
+    /// ...a cada `flood_window_secs` segundos.
+    pub flood_window_secs: u32,
+    /// Dias que as mensagens ficam no banco (tabela `chat_messages`). `0` = para sempre.
+    pub retention_days: u32,
+}
+
+impl Default for ChatConfig {
+    fn default() -> Self {
+        Self {
+            history_on_join: 50,
+            flood_max_messages: 5,
+            flood_window_secs: 10,
+            retention_days: 0,
+        }
+    }
+}
+
+impl ChatConfig {
+    /// Mensagens mais antigas que isto (segundos UNIX) já venceram; `0` = nenhuma vence.
+    pub fn cutoff(&self, now: u64) -> u64 {
+        self.retention_secs().map_or(0, |r| now.saturating_sub(r))
+    }
+
+    /// Retenção em segundos; `None` = guardar para sempre.
+    pub fn retention_secs(&self) -> Option<u64> {
+        (self.retention_days > 0).then(|| u64::from(self.retention_days) * 24 * 60 * 60)
     }
 }
 
@@ -201,11 +278,11 @@ impl WeatherWeights {
 }
 
 impl GameplayConfig {
-    /// Regras públicas (status e `Welcome`).
-    pub fn rules(&self) -> ServerRules {
-        ServerRules {
-            pvp: self.pvp_mode,
-            pvp_kill_xp: self.pvp_kill_xp,
+    /// Curva de níveis (`level_xp_base` e `max_level`).
+    pub fn curve(&self) -> LevelCurve {
+        LevelCurve {
+            base: self.level_xp_base,
+            max_level: self.max_level,
         }
     }
 }
@@ -294,6 +371,8 @@ impl Default for ServerConfig {
             database: DatabaseConfig::default(),
             persistence: PersistenceConfig::default(),
             gameplay: GameplayConfig::default(),
+            rates: RatesConfig::default(),
+            chat: ChatConfig::default(),
             world: WorldConfig::default(),
         }
     }
@@ -374,6 +453,45 @@ impl ServerConfig {
             (1..=1000).contains(&g.max_level),
             "gameplay.max_level deve estar entre 1 e 1000"
         );
+        anyhow::ensure!(
+            g.pvp_max_level_diff <= 1000,
+            "gameplay.pvp_max_level_diff deve estar entre 0 (sem limite) e 1000"
+        );
+        anyhow::ensure!(
+            (1..=1_000_000).contains(&g.level_xp_base),
+            "gameplay.level_xp_base deve estar entre 1 e 1000000"
+        );
+        let r = &self.rates;
+        // `contains` é falso para NaN e infinito.
+        anyhow::ensure!(
+            (0.0..=1000.0).contains(&r.exp),
+            "rates.exp deve estar entre 0 e 1000"
+        );
+        anyhow::ensure!(
+            (0.0..=100.0).contains(&r.loot),
+            "rates.loot deve estar entre 0 e 100"
+        );
+        anyhow::ensure!(
+            (0.01..=100.0).contains(&r.spawn),
+            "rates.spawn deve estar entre 0.01 e 100"
+        );
+        let c = &self.chat;
+        anyhow::ensure!(
+            usize::from(c.history_on_join) <= CHAT_HISTORY_MAX,
+            "chat.history_on_join deve estar entre 0 e {CHAT_HISTORY_MAX}"
+        );
+        anyhow::ensure!(
+            (1..=100).contains(&c.flood_max_messages),
+            "chat.flood_max_messages deve estar entre 1 e 100"
+        );
+        anyhow::ensure!(
+            (1..=3600).contains(&c.flood_window_secs),
+            "chat.flood_window_secs deve estar entre 1 e 3600"
+        );
+        anyhow::ensure!(
+            c.retention_days <= 36_500,
+            "chat.retention_days deve estar entre 0 (para sempre) e 36500"
+        );
         let finite_in = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
         anyhow::ensure!(
             finite_in(g.player_base_health, 1.0, 1_000_000.0),
@@ -449,6 +567,30 @@ impl ServerConfig {
         Ok(())
     }
 
+    /// Regras públicas (status e `Welcome`).
+    pub fn rules(&self) -> ServerRules {
+        ServerRules {
+            pvp: self.gameplay.pvp_mode,
+            pvp_max_level_diff: self.gameplay.pvp_max_level_diff,
+            exp_rate: self.rates.exp,
+            loot_rate: self.rates.loot,
+            spawn_rate: self.rates.spawn,
+        }
+    }
+
+    /// Opções de versões anteriores presentes no arquivo, que não têm mais efeito.
+    pub fn obsolete_options(&self) -> Vec<&'static str> {
+        let g = &self.gameplay;
+        let mut out = Vec::new();
+        if g.pvp_kill_xp.is_some() {
+            out.push("gameplay.pvp_kill_xp");
+        }
+        if g.pvp_level_scaling.is_some() {
+            out.push("gameplay.pvp_level_scaling");
+        }
+        out
+    }
+
     /// Porta TCP do portal de contas para um jogo escutando em `game_port`.
     pub fn accounts_port_for(&self, game_port: u16) -> u16 {
         self.accounts_port
@@ -487,6 +629,9 @@ mod tests {
         assert_eq!(config.persistence, PersistenceConfig::default());
         assert_eq!(config.gameplay, GameplayConfig::default());
         assert_eq!(config.world, WorldConfig::default());
+        assert_eq!(config.rates, RatesConfig::default());
+        assert_eq!(config.chat, ChatConfig::default());
+        assert!(config.obsolete_options().is_empty());
         assert!(config.content_dir.ends_with("content"));
     }
 
@@ -541,14 +686,69 @@ mod tests {
         assert!(c.validate().is_ok());
         let parsed: ServerConfig = toml::from_str(
             "[persistence]\nautosave_interval_secs = 600\nsave_on_login = false\n\
-             [gameplay]\npvp_mode = \"pvp_enforced\"\npvp_kill_xp = 250",
+             [gameplay]\npvp_mode = \"pvp_enforced\"\npvp_max_level_diff = 0",
         )
         .unwrap();
-        assert_eq!(parsed.gameplay.rules().pvp, PvpMode::PvpEnforced);
-        assert_eq!(parsed.gameplay.pvp_kill_xp, 250);
+        assert_eq!(parsed.rules().pvp, PvpMode::PvpEnforced);
+        assert_eq!(parsed.rules().pvp_max_level_diff, 0);
         assert_eq!(parsed.persistence.autosave_interval_secs, 600);
         assert!(!parsed.persistence.save_on_login);
         assert!(parsed.persistence.save_on_logout);
+    }
+
+    #[test]
+    fn rates_and_chat_are_validated() {
+        // Inteiro também vale ("exp = 3"); o que não aparece fica no padrão.
+        let parsed: ServerConfig = toml::from_str(
+            "[rates]\nexp = 3\nloot = 1.5\n[chat]\nretention_days = 30\nhistory_on_join = 0",
+        )
+        .unwrap();
+        assert!(parsed.validate().is_ok());
+        let rules = parsed.rules();
+        assert_eq!(
+            (rules.exp_rate, rules.loot_rate, rules.spawn_rate),
+            (3.0, 1.5, 1.0)
+        );
+        assert_eq!(parsed.chat.retention_secs(), Some(30 * 86_400));
+        assert_eq!(ChatConfig::default().retention_secs(), None, "para sempre");
+
+        let ok = |f: fn(&mut ServerConfig)| {
+            let mut c = ServerConfig::default();
+            f(&mut c);
+            c.validate().is_ok()
+        };
+        assert!(ok(|c| c.rates.exp = 0.0) && ok(|c| c.rates.loot = 0.0));
+        assert!(!ok(|c| c.rates.spawn = 0.0), "nada renasceria nunca");
+        for bad in [f64::NAN, f64::INFINITY, -1.0, 1e9] {
+            for field in 0..3 {
+                let mut c = ServerConfig::default();
+                let r = &mut c.rates;
+                *[&mut r.exp, &mut r.loot, &mut r.spawn][field] = bad;
+                assert!(c.validate().is_err(), "{bad}");
+            }
+        }
+        assert!(ok(|c| c.gameplay.pvp_max_level_diff = 0));
+        assert!(!ok(|c| c.gameplay.pvp_max_level_diff = 1001));
+        assert!(!ok(|c| c.gameplay.level_xp_base = 0));
+        assert!(ok(|c| c.chat.history_on_join = 100) && !ok(|c| c.chat.history_on_join = 101));
+        assert!(!ok(|c| c.chat.flood_max_messages = 0));
+        assert!(!ok(|c| c.chat.flood_window_secs = 0));
+    }
+
+    /// Um `server.toml` criado por uma versão anterior continua subindo o servidor.
+    #[test]
+    fn options_from_older_versions_are_accepted_and_reported() {
+        let parsed: ServerConfig = toml::from_str(
+            "[gameplay]\npvp_mode = \"pvp_enforced\"\npvp_kill_xp = 250\npvp_level_scaling = true",
+        )
+        .unwrap();
+        assert!(parsed.validate().is_ok());
+        assert_eq!(
+            parsed.obsolete_options(),
+            ["gameplay.pvp_kill_xp", "gameplay.pvp_level_scaling"]
+        );
+        let text = toml::to_string(&parsed).unwrap();
+        assert!(!text.contains("pvp_kill_xp") && !text.contains("pvp_level_scaling"));
     }
 
     #[test]
