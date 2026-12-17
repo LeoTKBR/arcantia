@@ -19,14 +19,14 @@ Leia antes de mudanças grandes: [docs/architecture.md](docs/architecture.md), [
 | `crates/hlmp-mod` | DLL injetada: `handoff/` (ticket, status, config), `runtime/` (orquestração, bootstrap, rede, reconexão), `sync/` (bonecos, entidades, feitiços, relógio), `hud/`, `game/`, `ue/` | Windows (lógica pura testável em todas) |
 | `crates/hlmp-launcher` | GUI egui: `ui/` (servidores, conta, personagem, jogar) e `platform/` (detectar jogo, abrir pela loja, injetar) | Windows |
 | `crates/hlmp-server/migrations` | Migrações SQL numeradas (nunca edite uma já aplicada) | — |
-| `tools/sdk-gen` | Lê `sdk/headers` → gera `hlmp-sdk/src/generated.rs`; comandos `inspect`/`find` | todas |
+| `tools/sdk-gen` | Lê `sdk/headers-1613387` → gera `hlmp-sdk/src/generated.rs`; comandos `inspect`/`find` | todas |
 | `tools/hlmp-bot` | Jogadores falsos andando em círculo (testes sem o jogo) | todas |
 | `tools/secrets`, `tools/assets` | Wrappers que carregam chaves de `keys/` no processo filho; geração de artes no Pixellab | Node |
 | `assets/` | Artes aprovadas: `ui/*.png` (embutidas), `icons/*.ico` (ícones dos `.exe`), `pixellab/assets.json` | — |
 | `config/` | `server.example.toml` (modelo comentado) e `content/` (criaturas, NPCs, itens, feitiços, spawns + README) e `mods/` (exemplos de mod, nossos) | — |
 | `packaging/` | LEIA-ME e scripts copiados pelo `build.bat` (Windows, CRLF) e pelo `build.sh` (`server-linux/`, LF) | — |
-| `.github/workflows` | `ci.yml` (Windows + Linux) e `release.yml` (tag `v*` → release em rascunho com os pacotes) | — |
-| `sdk/headers` | Dump bruto do jogo (7.380 headers). **Somente leitura.** | — |
+| `sdk/headers-1613387` | Dump em uso, gerado por nós no jogo real (2.757 headers). **Somente leitura.** | — |
+| `sdk/headers` | Dump antigo, para consulta (7.380 headers; `--headers sdk/headers`). **Somente leitura.** | — |
 | `sdk/dumps` | GNames/GObjects (~230 MB, fora do git). **Somente leitura.** | — |
 | `sdk/bindings.toml` | Lista de tipos do dump expostos ao Rust | — |
 | `docs/` | Arquitetura, protocolo, mods do servidor, runtime do mod, SDK, roadmap, ADRs | — |
@@ -41,8 +41,9 @@ O **servidor nunca depende de `hlmp-sdk`** (não conhece a memória do jogo) **n
 ```bash
 cargo build                         # membros padrão (sem mod/launcher)
 cargo build --workspace             # tudo
-cargo test --workspace              # todos os testes (inclui e2e servidor↔mod sem o jogo)
-cargo ci-check                      # clippy --workspace --all-targets -D warnings
+cargo test -p <crate>               # testes do crate alterado (ver "Testes")
+cargo clippy -p <crate> --all-targets -- -D warnings
+cargo ci-check                      # lint do workspace inteiro (só em mudança ampla ou release)
 cargo fmt --all
 cargo sdk-gen                       # regenera crates/hlmp-sdk/src/generated.rs
 cargo sdk-check                     # falha se generated.rs estiver desatualizado
@@ -67,13 +68,30 @@ sobrescrever `builds\server\data`, `server.toml`, `content\` ou `mods\` do dono 
 ## Definição de pronto (obrigatório antes de dizer que terminou)
 
 1. `cargo fmt --all` aplicado.
-2. `cargo ci-check` sem avisos.
-3. `cargo test --workspace` passando.
+2. `cargo clippy -p <crate> --all-targets -- -D warnings` sem avisos nos crates alterados.
+3. Testes dos crates alterados, e dos que dependem do que mudou, passando (seção **Testes**).
 4. Se mexeu em `sdk/bindings.toml` ou em `tools/sdk-gen`: `cargo sdk-gen` e commit do `generated.rs` junto.
 5. Se mudou o protocolo: regras da seção **Protocolo** abaixo cumpridas.
 6. Documentação afetada atualizada (`docs/`, este arquivo, `README.md`).
 7. Código que só roda dentro do jogo **não pode ser declarado "funcionando"** sem teste no jogo real: diga
    explicitamente "compila, mas não foi validado no jogo".
+
+## Testes: locais e objetivos
+
+- **Sem CI.** O GitHub Actions está desativado por decisão do dono: não crie workflows nem dependa deles. Tudo é
+  validado localmente, antes do commit.
+- **Teste só o que mudou e o que depende disso.** Mexeu em um crate: rode os testes dele. Mudou algo que outros
+  crates usam (protocolo, `hlmp-net`): rode também os deles. `--workspace` só em mudança ampla ou antes de release.
+- Rode uma vez, depois da última edição. Documentação, artes e textos não pedem testes de código.
+- **Teste novo só quando prova um comportamento novo ou evita a volta de um erro real.** Nada de testar getter,
+  constante, biblioteca de terceiros ou código que não foi alterado.
+- O que depende do jogo se valida **no jogo**, com servidor de teste próprio e banco em memória (passo a passo em
+  [docs/mod-runtime.md](docs/mod-runtime.md#como-testar)). Nunca deixe o caminho do jogo fixo no código: cada pessoa
+  o instala em um lugar, e o launcher o procura ou pergunta.
+
+## Git
+
+- Todo trabalho vai **direto na `main`**: sem branches permanentes, pull requests, issues ou milestones.
 
 ## Convenções
 
@@ -128,7 +146,7 @@ sobrescrever `builds\server\data`, `server.toml`, `content\` ou `mods\` do dono 
 
 ## SDK do jogo (`sdk/` e `crates/hlmp-sdk`)
 
-- `sdk/headers/**` e `sdk/dumps/**` são **somente leitura**: nunca edite, reformate nem "corrija" esses arquivos.
+- `sdk/headers-*/**`, `sdk/headers/**` e `sdk/dumps/**` são **somente leitura**: nunca edite, reformate nem "corrija" esses arquivos.
 - `crates/hlmp-sdk/src/generated.rs` é **gerado**: nunca edite à mão. Mude `sdk/bindings.toml` (ou o gerador)
   e rode `cargo sdk-gen`.
 - Antes de usar um campo/função do jogo, confirme no dump: `cargo sdk-inspect <Classe>` ou
@@ -138,7 +156,7 @@ sobrescrever `builds\server\data`, `server.toml`, `content\` ou `mods\` do dono 
 - Offsets valem para a versão do jogo do dump. Prefira resolver via reflexão em runtime quando possível
   (`hlmp_sdk::ue::reflection`).
 - Inclua em `bindings.toml` apenas o que o código usa, com um comentário dizendo para quê.
-- Buscas no dump bruto: use `Grep` com `glob: "*.h"` em `sdk/headers`; os dumps em `sdk/dumps` têm ~50 MB cada,
+- Buscas no dump bruto: use `Grep` com `glob: "*.h"` em `sdk/headers-1613387`; os dumps em `sdk/dumps` têm ~50 MB cada,
   então nunca os leia inteiros (use Grep com padrão específico e `head_limit`).
 
 ## Segredos (.env) — regra absoluta

@@ -27,7 +27,7 @@ combate ficam no banco dele. O jogo só executa o que o servidor manda.
 | Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, chat, mods, métricas, configurações, registro |
 | Launcher | ✅ cadastro/login, criação de personagem, regras do servidor, detecção Steam/Epic, abrir + injetar, status do mod |
 | Mod: rede, sincronização, HUD (lógica), reconexão | ✅ testado ponta a ponta **sem o jogo** (jogadores, feitiços, criaturas) |
-| Mod: engine (mundo, visual, bonecos, criaturas, feitiços, HUD no canvas, hora/clima) | 🧪 implementado, **compila, mas não foi validado no jogo** — roteiro em [mod-runtime.md](docs/mod-runtime.md) |
+| Mod: engine (entrada direta no mundo, criador, visual, bonecos, criaturas, feitiços, HUD, hora/clima) | ✅ provado no jogo real (conteúdo 1613387); o que falta conferir está em [mod-runtime.md](docs/mod-runtime.md#o-que-já-foi-provado-no-jogo) |
 
 Detalhes em [docs/roadmap.md](docs/roadmap.md).
 
@@ -78,9 +78,6 @@ build.bat --check    :: roda antes fmt, sdk-check, clippy e testes
 ```bash
 sh ./build.sh        # Linux: builds/server-linux + tarball do servidor
 ```
-
-Releases: o workflow `.github/workflows/release.yml` gera um rascunho de release com os pacotes ao
-enviar uma tag `v*`.
 
 Passo a passo completo: [docs/development.md](docs/development.md).
 

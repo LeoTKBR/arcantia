@@ -18,7 +18,7 @@ lentas de compilar e cheias de tipos que nunca usaremos.
 - Structs POD viram `#[repr(C)]` com `assert!` de layout em tempo de compilação; enums viram newtypes.
 - **Funções são localizadas por nome** no GObjects em runtime e chamadas via `ProcessEvent`. Endereços do dump
   nunca são usados.
-- O arquivo gerado é versionado e verificado no CI (`cargo sdk-check`).
+- O arquivo gerado é versionado e verificado com `cargo sdk-check`.
 
 ## Consequências
 

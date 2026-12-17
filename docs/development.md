@@ -122,27 +122,24 @@ sh ./build.sh --mysql-only   # só baixa/confere/enxuga o MySQL em .cache/mysql-
   `packaging/server-linux/hlmp-server.service`.
 - **Compilação cruzada a partir do Windows não é suportada:** `cargo check -p hlmp-server --target
   x86_64-unknown-linux-gnu` para no `aws-lc-sys` (precisa de `x86_64-linux-gnu-gcc`). Use Linux, WSL ou
-  um contêiner (ex.: `docker run --rm -v "${PWD}:/src" -w /src rust:1-bookworm sh ./build.sh`). O CI
-  (`.github/workflows/ci.yml`, job *Linux*) roda clippy, testes, release e o `build.sh --no-mysql`.
+  um contêiner (ex.: `docker run --rm -v "${PWD}:/src" -w /src rust:1-bookworm sh ./build.sh`).
 - No git do Windows o bit de execução não é gravado: rode com `sh ./build.sh` (ou marque com
   `git add --chmod=+x build.sh packaging/server-linux/iniciar-servidor.sh`).
 
-## Releases (GitHub Actions)
+## Publicar uma versão
 
-`.github/workflows/release.yml`:
+O GitHub Actions está **desativado** neste projeto: a versão é montada e conferida na máquina de quem publica.
 
-- **Tag `v*`** (ex.: `git tag v0.2.0 && git push origin v0.2.0`): roda `build.bat --check` num runner
-  Windows e `build.sh --check` num runner Ubuntu 22.04, e cria uma release **em rascunho** com
-  `hlmp-launcher-<versão>-windows.zip`, `hlmp-server-<versão>-windows.zip`,
-  `hlmp-server-<versão>-linux-x86_64.tar.gz` e `SHA256SUMS.txt`, com notas (downloads + lista de PRs
-  gerada pelo GitHub). O dono revisa e publica.
-- A tag precisa bater com a versão do `Cargo.toml` (`v0.2.0` ⇔ `version = "0.2.0"`), senão o job falha.
-- **Execução manual** (*Actions → Release → Run workflow*): sem `tag`, só gera os pacotes como artefatos;
-  com `tag`, cria o rascunho apontando para o commit escolhido.
-- Usa apenas `GITHUB_TOKEN`; `contents: write` só no job de publicação; ações fixadas por SHA; o MySQL
-  enxuto fica no cache do Actions (chave = hash do `build.bat`/`build.sh`).
+1. Atualize `version` no `Cargo.toml` da raiz.
+2. `build.bat --check` (roda formatação, `sdk-check`, lint e todos os testes) e, para o pacote Linux, `sh ./build.sh
+   --check` em Linux, WSL ou contêiner.
+3. Abra o launcher e o painel gerados em `builds\` e entre no jogo pelo menos uma vez.
+4. Publique os `.zip`/`.tar.gz` de `builds\` onde preferir. Servidor, launcher e mod da mesma versão andam juntos.
 
 ## Testes
+
+Só locais e objetivos: rode os dos crates que você alterou e dos que dependem da mudança
+(`cargo test -p <crate>`). A suíte inteira fica para mudanças amplas e versões.
 
 | Tipo | Onde | Precisa do jogo? |
 |---|---|---|
@@ -151,7 +148,7 @@ sh ./build.sh --mysql-only   # só baixa/confere/enxuga o MySQL em .cache/mysql-
 | Banco real | os mesmos testes de `db::tests` com `HLMP_TEST_MYSQL_URL=mysql://...` | não |
 | E2E mod sem jogo | `crates/hlmp-mod/tests/sync_e2e.rs` (servidor + mods com `GameBridge` falso) | não |
 | Interface | `cargo run -p hlmp-host` / `hlmp-launcher` (manual) | não |
-| No jogo | manual, via `mod.log` e status no launcher | **sim** |
+| No jogo | [passo a passo](mod-runtime.md#como-testar), com servidor de teste em memória | **sim** |
 
 ## Arquivos locais
 
@@ -159,10 +156,10 @@ sh ./build.sh --mysql-only   # só baixa/confere/enxuga o MySQL em .cache/mysql-
 |---|---|
 | `<pasta do server.toml>/data/` | servidor: `tls/`, `mysql/` (banco + `credentials.toml`), chave mestra, `logs/` |
 | `%APPDATA%\hlmp\config\launcher.toml` | launcher (servidores e fingerprints; sem senha nem token) |
-| `%LOCALAPPDATA%\hlmp\session.json` | launcher → mod (token; apagado pelo mod ao conectar) |
-| `%LOCALAPPDATA%\hlmp\mod-status.json` | mod → launcher |
-| `%LOCALAPPDATA%\hlmp\mod.toml` | você (opcional) |
-| `%LOCALAPPDATA%\hlmp\logs\mod.log` | mod |
+| `%LOCALAPPDATA%\hlmp\data\session.json` | launcher → mod (token; apagado pelo mod ao conectar) |
+| `%LOCALAPPDATA%\hlmp\data\mod-status.json` | mod → launcher |
+| `%LOCALAPPDATA%\hlmp\data\mod.toml` | você (opcional) |
+| `%LOCALAPPDATA%\hlmp\data\logs\mod.log` | mod |
 
 ## Artes (Pixellab)
 
@@ -175,5 +172,5 @@ wrapper, nunca lida diretamente (veja `.claude/skills/env-secrets/SKILL.md`).
 ## Trabalhando com agentes (Claude Code)
 
 - As regras estão em `CLAUDE.md` (raiz), `crates/hlmp-mod/CLAUDE.md` e `sdk/CLAUDE.md`.
-- Peça tarefas pelo roadmap (`docs/roadmap.md`) e pelas issues/milestones do GitHub, um item por vez.
+- Peça tarefas pelo roadmap (`docs/roadmap.md`). O trabalho vai direto na `main`, sem issues nem pull requests.
 - Decisões de arquitetura novas viram um ADR em `docs/adr/` (copie o formato dos existentes).
