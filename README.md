@@ -23,8 +23,8 @@ combate ficam no banco dele. O jogo só executa o que o servidor manda.
 
 | Peça | Situação |
 |---|---|
-| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP, saves, MySQL gerenciado, UPnP; Windows e Linux |
-| Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, métricas, configurações, registro |
+| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP e níveis, rates (experiência, saque, spawn), chat global gravado, saves, MySQL gerenciado, UPnP; Windows e Linux |
+| Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, chat, métricas, configurações, registro |
 | Launcher | ✅ cadastro/login, criação de personagem, regras do servidor, detecção Steam/Epic, abrir + injetar, status do mod |
 | Mod: rede, sincronização, HUD (lógica), reconexão | ✅ testado ponta a ponta **sem o jogo** (jogadores, feitiços, criaturas) |
 | Mod: engine (mundo, visual, bonecos, criaturas, feitiços, HUD no canvas, hora/clima) | 🧪 implementado, **compila, mas não foi validado no jogo** — roteiro em [mod-runtime.md](docs/mod-runtime.md) |
@@ -44,7 +44,7 @@ Detalhes em [docs/roadmap.md](docs/roadmap.md).
 2. Abra **`hlmp-host.exe`** → **Iniciar servidor**. O MySQL, o certificado e a chave de dados são criados
    sozinhos em `data\`.
 3. Ajuste `server.toml` (ou a aba **Configurações**): nome, vagas, cadastro (aberto, código fixo ou só com
-   convite), **modo de combate** (`no_pvp`, `pvp`, `pvp_enforced`), vida e reaparecimento, saves (autosave
+   convite), **modo de combate** (`no_pvp`, `pvp`, `pvp_enforced`), **rates** de experiência, saque e spawn, chat, vida e reaparecimento, saves (autosave
    padrão de 1 h), área de visão, hora do dia e clima.
 4. Portas: **UDP 7777** (jogo) e **TCP 7778** (contas). O UPnP tenta abri-las no roteador; para o Firewall
    do Windows, rode `liberar-firewall.bat` uma vez.

@@ -89,12 +89,14 @@ host.rs        Host::start: conteúdo → TLS → chave mestra → banco → ser
                bin de console e pelo painel)
 lib.rs         start(): sobe portal de contas, endpoint QUIC, mundo e tarefas de persistência
 config.rs      server.toml: [gameplay] (PvP, nível, vida, reaparecimento, área de interesse),
+               [rates] (exp, saque, spawn), [chat] (histórico, flood, retenção),
                [world] (relógio e clima), [persistence], [database]...
 net/           accounts.rs (portal TCP) · session.rs (sessão QUIC) · upnp.rs
 world/         mod.rs (ator) · combat.rs (vida, dano, recargas, morte, proteção)
                · entities.rs (spawns e IA de criaturas/NPCs) · economy.rs (inventário, lojas, saque)
                · clock.rs (hora e clima) · interest.rs (grades espaciais) · rng.rs (SplitMix64)
-               · persistence.rs (política de saves) · progression.rs (XP/nível/PvP)
+               · persistence.rs (política de saves) · progression.rs (curva de
+               níveis, XP por abate, rates) · chat.rs (histórico em memória e limite de envio)
 db/            Store (MySQL | memória) · um arquivo por domínio · managed.rs (MySQL gerenciado)
 security/      auth.rs (Argon2id, tokens, limite por IP) · crypto.rs (AES-256-GCM, chave mestra)
 content/       model.rs (TOML: criaturas, NPCs, spawns, itens, feitiços) · validate.rs · carga
@@ -110,6 +112,7 @@ flowchart LR
     W -- ServerMessage<br/>fila por jogador --> S1
     W -- Snapshot por<br/>área de interesse --> C[(conexões)]
     W -- PersistCmd --> P[persist_loop] --> DB
+    W -- ChatRecord --> K[chat_loop<br/>em lotes] --> DB
 ```
 
 - **Mundo = ator.** O estado de jogo só muda dentro de `world/`, via `WorldCmd`. Sem `Mutex` em estado de
@@ -118,6 +121,14 @@ flowchart LR
   emite `PersistCmd` (saves, abates) para `persist_loop`, que grava sem travar o tick.
 - **Saves:** ao entrar (primeira posição válida), ao sair, no autosave (padrão 1 h), ao desligar e pelo
   botão "Salvar agora". Tudo configurável em `[persistence]` e registrado em `save_log`.
+- **Banco fora do ar:** falhas passageiras são repetidas (saves por alguns segundos, chat por alguns
+  minutos); XP e inventário de quem ganhou ou gastou algo vão de novo em cada save. Quem sai e volta em
+  até 2 minutos continua do estado em memória (`World::departed`): vida, recargas, derrota, XP e itens, sem
+  depender de a gravação já ter terminado. Reconectar não devolve a vida nem desfaz uma derrota.
+- **Chat global:** `World::chat` limita por conta, limpa o texto, manda a **todos** os jogadores e registra
+  em dois lugares: o log do servidor (`data/logs`) e a tabela `chat_messages`, por uma fila própria que não
+  atrasa os saves. As últimas mensagens ficam em memória (relidas do banco ao ligar) e vão a quem entra em
+  `ChatHistory`. Opções em `[chat]`; consulta pela aba Chat do painel (`Host::chat_log`).
 - **Mundo público:** até `max_players` (padrão 1000). A lista de jogadores é global; os snapshots usam
   a área de interesse (`view_distance`, `max_visible_players`).
 - **Combate autoritativo:** o mod só **relata** (`CastSpell { spell, target }`). O mundo confere
@@ -126,8 +137,13 @@ flowchart LR
   `SpellRejected` com o motivo em pt-BR. Eventos (`SpellCast`, `Damaged`, `VitalsChanged`, `Died`,
   `Respawned`) só para quem está a até `view_distance`.
 - **PvP:** `pvp_mode` = `no_pvp` | `pvp` | `pvp_enforced`. Vida chegando a zero por feitiço de outro
-  jogador chama `World::player_killed`; no Enforced, o matador ganha XP (`ExperienceGained`) e o abate
-  fica em `pvp_kills`.
+  jogador chama `World::player_killed`, e o abate fica em `pvp_kills`. No Enforced, derrotar quem tem mais
+  experiência rende a diferença entre os dois × `[rates] exp`, se a vítima estiver no máximo
+  `pvp_max_level_diff` níveis acima (0 = sem limite).
+- **Níveis e rates:** o banco guarda a experiência **total**; o nível é sempre derivado dela pela curva
+  (`LevelCurve`: a barra do nível N vai de 0 a `level_xp_base × N²`) e recalculado ao entrar. `[rates]`
+  multiplica experiência (criaturas e abates), saque (chance e ouro) e a velocidade com que criaturas
+  renascem. Ver [ADR 0013](adr/0013-chat-e-rates.md).
 - **Morte e reaparecimento:** derrotado, o jogador pede `Respawn` (atendido assim que passar
   `respawn_secs`), volta em `respawn_point` (ou onde caiu) com vida cheia e fica
   `respawn_protection_secs` sem receber dano (atacar encerra a proteção). Fora de combate, regenera
@@ -203,3 +219,5 @@ flowchart TB
 - [ADR 0009 — Mundo público único com área de interesse e modos PvP](adr/0009-mundo-publico.md)
 - [ADR 0010 — Saves e conteúdo configuráveis em TOML](adr/0010-saves-e-conteudo.md)
 - [ADR 0011 — UPnP e endereço compartilhável](adr/0011-upnp.md)
+- [ADR 0012 — Assinatura pós-quântica](adr/0012-assinatura-pos-quantica.md)
+- [ADR 0013 — Chat global gravado, curva de níveis, XP por diferença e rates](adr/0013-chat-e-rates.md)

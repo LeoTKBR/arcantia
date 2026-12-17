@@ -12,7 +12,7 @@ Leia antes de mudanças grandes: [docs/architecture.md](docs/architecture.md), [
 |---|---|---|
 | `crates/hlmp-protocol` | Mensagens, codec (postcard), validação, ticket do launcher. **Puro, sem IO.** | todas |
 | `crates/hlmp-net` | Transporte QUIC (quinn), TLS com fingerprint, stream de controle, cliente | todas |
-| `crates/hlmp-server` | Servidor (lib + bin console): `net/` (portal de contas TCP, sessão QUIC, UPnP), `world/` (ator, área de interesse, combate, criaturas/IA, economia, relógio, saves, progressão), `db/` (MySQL/memória, um arquivo por domínio), `security/`, `content/`, `host.rs`, `admin.rs` (moderação/convites) | todas |
+| `crates/hlmp-server` | Servidor (lib + bin console): `net/` (portal de contas TCP, sessão QUIC, UPnP), `world/` (ator, área de interesse, combate, criaturas/IA, economia, relógio, saves, progressão e rates, chat), `db/` (MySQL/memória, um arquivo por domínio), `security/`, `content/`, `host.rs`, `admin.rs` (moderação/convites) | todas |
 | `crates/hlmp-host` | Painel gráfico do servidor (egui) sobre `hlmp_server::host::Host`: jogadores, moderação, métricas, configurações ([docs/painel.md](docs/painel.md)) | Windows (compila em todas) |
 | `crates/hlmp-ui` | Tema bruxo, artes embutidas (`assets/ui`) e widgets do launcher e do painel | todas |
 | `crates/hlmp-sdk` | Tipagens do jogo: `ue.rs` (núcleo UE escrito à mão) + `generated.rs` (gerado) | todas |

@@ -16,6 +16,7 @@ cargo run -p hlmp-host -- --config config/server.example.toml
 | `crates/hlmp-host/src/app.rs` | Abas e estado da interface |
 | `crates/hlmp-host/src/players.rs` | Lista de jogadores (busca, ordenação, virtualização, ações por linha) |
 | `crates/hlmp-host/src/moderation.rs` | Aba Moderação (aviso, banir/desbanir, convites) e o formulário de banimento |
+| `crates/hlmp-host/src/chat.rs` | Aba Chat (consulta das mensagens gravadas) |
 | `crates/hlmp-host/src/metrics.rs` | Histórico curto das métricas (janela deslizante, taxas por segundo) |
 | `crates/hlmp-host/src/settings.rs` | Editor do `server.toml` (preserva comentários; valida antes de gravar) |
 | `crates/hlmp-server/src/admin.rs` | API de administração (`impl Host`) e regras dos convites |
@@ -42,11 +43,14 @@ cargo run -p hlmp-host -- --config config/server.example.toml
     código (`XXXX-XXXX-XXXX`) aparece **uma única vez**: o banco guarda só o SHA-256 do código
     normalizado. A lista mostra situação (disponível, usado, vencido, revogado), quem usou e
     permite revogar os disponíveis.
+- **Chat**: registro do chat global gravado no banco, com busca por conta e páginas mais antigas. Aberta
+  sem filtro, atualiza sozinha a cada 3 s.
 - **Desempenho**: métricas locais de `ServerHandle::metrics()` (jogadores, criaturas/NPCs vivos,
   tick médio/máximo com a linha do orçamento `1000 / tick_rate` ms, datagramas e mensagens por
   segundo, desconexões por fila cheia, tempo no ar) com gráficos dos últimos 10 minutos. Os dados
   ficam só na memória do painel: **sem telemetria**, nada sai da máquina.
-- **Configurações**: as opções mais usadas do `server.toml`, incluindo vida/reaparecimento, IA das
+- **Configurações**: as opções mais usadas do `server.toml`, incluindo rates (experiência, saque, spawn),
+  curva de níveis, limite de níveis do abate, chat, vida/reaparecimento, IA das
   criaturas, ouro inicial, relógio e clima do mundo. Valem ao reiniciar o servidor.
 - **Registro**: log ao vivo.
 
@@ -87,6 +91,7 @@ Com o cadastro aberto sem código, os convites são ignorados (a aba avisa isso)
 | `broadcast_notice(texto)` | Aviso a todos os online |
 | `create_invite(anotação, validade)` | Gera convite; devolve o código em claro uma única vez |
 | `invites()` / `revoke_invite(id)` | Lista (até 500) / revoga um convite não usado |
+| `chat_log(conta, antes_de)` | Mensagens do chat gravadas, das mais novas para as mais antigas (conta vazia = todas) |
 | `invite_required()` | Se o cadastro exige código |
 
 Todas as ações ficam no log (`tracing`) sem o código do convite.

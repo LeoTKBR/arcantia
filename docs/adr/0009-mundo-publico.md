@@ -18,8 +18,9 @@ O objetivo é um servidor público: todos no mesmo mundo, sem salas nem lobby, c
 - **Modos de combate** em `[gameplay] pvp_mode`:
   - `no_pvp`: sem dano entre jogadores;
   - `pvp`: duelos livres, sem recompensa;
-  - `pvp_enforced`: abater outro jogador dá XP (`pvp_kill_xp`, ajustado pela diferença de nível
-    se `pvp_level_scaling`).
+  - `pvp_enforced`: abater outro jogador dá XP. O cálculo mudou no
+    [ADR 0013](0013-chat-e-rates.md): diferença de experiência entre os dois, com limite de níveis
+    (as opções antigas `pvp_kill_xp` e `pvp_level_scaling` não têm mais efeito).
 - Abates são decididos **pelo servidor** (`World::player_killed`) e gravados em `pvp_kills`.
 
 ## Consequências

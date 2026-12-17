@@ -28,7 +28,15 @@ CONFIGURAÇÃO (server.toml)
   Modo de combate ([gameplay] pvp_mode):
     no_pvp        Sem PvP: jogadores não se atacam.
     pvp           PvP: duelos livres, sem recompensa.
-    pvp_enforced  PvP Enforced: derrotar outro jogador dá experiência.
+    pvp_enforced  PvP Enforced: derrotar quem tem mais experiência que você
+                  rende a diferença entre os dois. pvp_max_level_diff limita
+                  quantos níveis acima a vítima pode estar (padrão 5; 0 = sem
+                  limite).
+
+  Rates ([rates]): exp, loot e spawn. 1.0 = normal, 2.0 = dobro.
+
+  Chat global ([chat]): todos veem tudo. As mensagens ficam no banco, no log
+    (data\logs) e na aba Chat do painel.
 
   Saves ([persistence]): ao entrar, ao sair, ao desligar e a cada
   autosave_interval_secs (padrão 3600 = 1 hora).

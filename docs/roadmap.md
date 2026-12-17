@@ -28,6 +28,8 @@ quando houver como testar.
 - ✅ Troca de chaves pós-quântica, Argon2id, tokens com hash, IPs cifrados (ADR 0008)
 - ✅ Mundo público único (1000 jogadores por padrão), área de interesse (ADR 0009)
 - ✅ Modos PvP (Sem PvP, PvP, PvP Enforced), XP e nível, registro de abates
+- ✅ Chat global gravado no banco e no log, com histórico ao entrar e limite de envio
+- ✅ Rates de experiência, saque e spawn; curva de níveis e XP por diferença no PvP Enforced
 - ✅ Saves ao entrar, sair, desligar, manual e autosave configurável (padrão 1 h) (ADR 0010)
 - ✅ Conteúdo em TOML: criaturas personalizadas, NPCs e spawns, com validação (ADR 0010)
 - ✅ UPnP, detecção de CGNAT, endereço compartilhável (ADR 0011)

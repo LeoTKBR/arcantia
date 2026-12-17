@@ -1,6 +1,6 @@
-# Protocolo de rede (versão 3)
+# Protocolo de rede (versão 4)
 
-Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 3`). Este documento acompanha o código.
+Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 4`). Este documento acompanha o código.
 
 ## Dois canais, dois transportes
 
@@ -69,6 +69,7 @@ sequenceDiagram
     alt aceito
         S->>M: Welcome { player_id, character, players (até 100), rules, vitals, inventory, spells, world_time }
         S->>M: PlayerJoined × (restante da lista de jogadores online)
+        S->>M: ChatHistory (últimas mensagens do chat, se houver)
         S-->>Outros: PlayerJoined
         opt personagem sem visual
             M->>S: SubmitLook(CharacterLook) (resultado do criador do jogo)
@@ -100,7 +101,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 |---|---|
 | `Hello(Hello)` | primeira mensagem da sessão: `protocol_version`, `client_version`, `session_token` |
 | `StatusRequest` | consulta de status pelo canal QUIC (legado; o launcher usa o portal de contas) |
-| `Chat { text }` | chat global (máx. 256 caracteres, validado no servidor) |
+| `Chat { text }` | chat global (máx. 256 caracteres, limpo, validado e com limite de envio no servidor) |
 | `Leave` | saída voluntária (dispara o save de logout) |
 | `SubmitLook(CharacterLook)` | visual criado no criador do jogo; aceito só se o personagem ainda não tem visual |
 | `CastSpell { spell, target }` (v3) | o jogador lançou um feitiço no jogo; `spell` é o id do conteúdo (o mod traduz pelo `SpellInfo.effect`). O servidor valida existência, nível, recarga, alcance (a partir da posição que **ele** conhece), alvo e regras de PvP |
@@ -120,7 +121,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `Notice { text }` | aviso do servidor |
 | `Kicked { reason }` | o servidor vai encerrar a conexão (expulsão, desligamento, login em outro lugar) |
 | `LookSaved(CharacterLook)` / `LookRejected { reason }` | resposta a `SubmitLook` |
-| `ExperienceGained { amount, total, level, reason }` | XP concedido pelo servidor (ex.: abate em PvP Enforced, criatura derrotada) |
+| `ExperienceGained { amount, total, level, reason }` (`amount` é `u64` desde a v4) | XP concedido, já com o rate pelo servidor (ex.: abate em PvP Enforced, criatura derrotada) |
 | `SpellCast { caster, spell, target }` (v3) | alguém por perto lançou um feitiço (efeito visual) |
 | `SpellRejected { spell, reason }` (v3) | o `CastSpell` do próprio jogador foi recusado (motivo legível) |
 | `Damaged(DamageEvent)` (v3) | dano aplicado pelo servidor: origem, alvo, feitiço, valor e vida resultante |
@@ -133,6 +134,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `Dialogue(Dialogue)` (v3) | falas e ofertas da loja de um NPC |
 | `PurchaseCompleted { item, quantity, total_price }` / `PurchaseRejected { reason }` (v3) | resultado de `BuyItem` |
 | `WorldTime(WorldTime)` (v3) | hora do dia (0–24), duração do dia e clima; no `Welcome`, a cada minuto e na troca de clima |
+| `ChatHistory(Vec<ChatEntry>)` (v4) | logo depois da entrada: até `CHAT_HISTORY_MAX = 100` mensagens, da mais antiga para a mais nova. `ChatEntry { nickname, text, sent_at }` (segundos UNIX) não tem `PlayerId`: o autor pode nem estar online |
 
 ### Regras do servidor (`ServerRules`)
 
@@ -141,10 +143,27 @@ Vão no `ServerStatus` (o launcher mostra antes de entrar) e no `Welcome` (o mod
 | Campo | Valores |
 |---|---|
 | `pvp` | `NoPvp` (sem dano entre jogadores) · `Pvp` (duelos livres, sem recompensa) · `PvpEnforced` (abate dá XP) |
-| `pvp_kill_xp` | XP base por abate no `PvpEnforced` (o servidor ajusta pela diferença de nível, se configurado) |
+| `pvp_max_level_diff` (v4) | quantos níveis acima do matador a vítima pode estar para o abate render XP (0 = sem limite) |
+| `exp_rate`, `loot_rate`, `spawn_rate` (v4, `f64`) | multiplicadores do servidor, só para exibição: o servidor já os aplica |
+
+`ServerRules::rates_label()` e `kill_xp_label()` montam os textos usados no launcher, no painel e no console.
+
+**XP por abate** (`PvpEnforced`): a diferença entre a experiência total da vítima e a do matador, vezes
+`exp_rate`. Quem tem experiência igual ou menor, ou está além do limite de níveis, não rende nada
+([ADR 0013](adr/0013-chat-e-rates.md)).
 
 O **abate é decidido pelo servidor**. O cliente nunca informa "ganhei XP"; o XP só chega por
 `ExperienceGained`.
+
+### Chat global
+
+- Todos os jogadores online recebem todas as mensagens, onde quer que estejam (não passa pela área de
+  interesse). O remetente também recebe a própria mensagem de volta, que é a confirmação.
+- O servidor limpa o texto (`validate::chat`): espaços das pontas, caracteres de controle, invisíveis e de
+  inversão de direção. Vazio ou acima de 256 caracteres é recusado com `Notice`.
+- Limite de envio por **conta** (`[chat] flood_*`): sair e entrar não zera. O excesso é descartado e o
+  jogador recebe um `Notice` por janela.
+- O apelido nunca vem do cliente: o servidor manda o `PlayerId` de quem está na sessão.
 
 ### Combate, entidades e economia (v3)
 
@@ -219,3 +238,4 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 | 1 | sessão QUIC com apelido/senha no `Hello` |
 | 2 | portal de contas TCP (cadastro/login/personagem), `Hello` com token, personagem e visual do banco, `SubmitLook`, `ServerRules` (PvP), `ExperienceGained`, troca de chaves pós-quântica |
 | 3 | combate (`CastSpell`, `Damaged`, `Died`, `Respawn`), criaturas e NPCs (`EntitiesSpawned`, `ServerDatagram::Entities`), inventário, saque e lojas (`Interact`, `Dialogue`, `BuyItem`), hora do dia e clima (`WorldTime`); `Welcome` com vida, nível, XP, inventário, feitiços e relógio |
+| 4 | histórico do chat (`ChatHistory`), rates e limite de níveis em `ServerRules` (sai `pvp_kill_xp`), `ExperienceGained.amount` em 64 bits |
