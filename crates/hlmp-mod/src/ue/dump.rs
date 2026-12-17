@@ -7,7 +7,8 @@
 //! Uma classe de Blueprint só existe enquanto está carregada: rode em mais de um lugar do jogo
 //! (título e mundo) com a mesma pasta. Um arquivo já escrito ganha as declarações novas.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -15,7 +16,7 @@ use anyhow::{Context, Result};
 use hlmp_sdk::ue::{FName, reflection};
 
 use super::call::RawArray;
-use super::memory::read_checked;
+use super::memory::{read, readable_until};
 use super::{Engine, ObjectPtr, RF_CLASS_DEFAULT_OBJECT};
 
 const FFIELD_CLASS: usize = 0x08;
@@ -62,6 +63,35 @@ const FUNCTION_FLAGS: &[(u32, &str)] = &[
     (0x8000_0000, "NetValidate"),
 ];
 
+thread_local! {
+    /// Regiões legíveis já conferidas (início → fim): o dump lê milhões de campos e uma consulta
+    /// ao sistema por leitura levaria minutos.
+    static READABLE: RefCell<BTreeMap<usize, usize>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Lê um valor conferindo a região (com cache). Só para o dump: os tipos refletidos não são
+/// liberados durante os poucos segundos em que ele roda.
+fn read_checked<T: Copy>(addr: usize) -> Option<T> {
+    let end = addr.checked_add(size_of::<T>())?;
+    let ok = READABLE.with_borrow_mut(|map| {
+        if map.range(..=addr).next_back().is_some_and(|(_, e)| *e >= end) {
+            return true;
+        }
+        match readable_until(addr) {
+            Some(limit) if limit >= end => {
+                map.insert(addr & !0xFFF, limit);
+                true
+            }
+            _ => false,
+        }
+    });
+    if !ok {
+        return None;
+    }
+    // SAFETY: a região foi confirmada como legível.
+    unsafe { read(addr) }
+}
+
 struct Prop {
     name: String,
     kind: String,
@@ -75,6 +105,7 @@ struct Prop {
 struct Dumper<'a> {
     engine: &'a Engine,
     actor: ObjectPtr,
+    names: RefCell<HashMap<u64, String>>,
 }
 
 /// Escreve os headers em `dir`. Retorna um resumo.
@@ -83,6 +114,7 @@ pub fn dump(engine: &Engine, dir: &Path) -> Result<String> {
     let d = Dumper {
         engine,
         actor: engine.find_class("Engine.Actor").context("Engine.Actor")?,
+        names: RefCell::default(),
     };
     // Arquivo → declarações em ordem (nome completo → texto).
     let mut files: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
@@ -164,10 +196,15 @@ fn sanitize(name: &str) -> String {
 
 impl Dumper<'_> {
     fn fname(&self, addr: usize) -> String {
-        read_checked::<FName>(addr)
+        let (Some(n), Some(key)) = (read_checked::<FName>(addr), read_checked::<u64>(addr)) else {
+            return String::new();
+        };
+        self.names
+            .borrow_mut()
+            .entry(key)
             // SAFETY: o pool de nomes foi validado em `Engine::init`.
-            .and_then(|n| unsafe { self.engine.names.resolve(n) })
-            .unwrap_or_default()
+            .or_insert_with(|| unsafe { self.engine.names.resolve(n) }.unwrap_or_default())
+            .clone()
     }
 
     fn name(&self, obj: usize) -> String {

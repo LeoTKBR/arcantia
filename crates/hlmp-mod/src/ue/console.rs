@@ -26,7 +26,7 @@ use anyhow::{Context, Result, bail};
 use hlmp_sdk::ue::{FName, reflection};
 
 use super::call::{RawArray, UeString};
-use super::memory::{is_readable, read_checked};
+use super::memory::read_checked;
 use super::{Engine, ObjectPtr, RF_CLASS_DEFAULT_OBJECT, hooks};
 use crate::handoff::config::ModConfig;
 
@@ -303,8 +303,8 @@ fn split(line: &str) -> Vec<String> {
 }
 
 fn label(engine: &Engine, obj: ObjectPtr) -> String {
-    if !is_readable(obj, 0x28) {
-        return format!("<ilegível {obj:x}>");
+    if !engine.is_live(obj) {
+        return format!("<morto {obj:x}>");
     }
     // SAFETY: cabeçalho legível; a cadeia de outers é mantida pela engine.
     unsafe { engine.full_name(obj) }.unwrap_or_else(|| "<sem nome>".into())

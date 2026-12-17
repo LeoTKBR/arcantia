@@ -138,6 +138,15 @@ pub fn is_readable(addr: usize, len: usize) -> bool {
     true
 }
 
+/// Fim da região legível que contém `addr`.
+#[cfg(feature = "dev-console")]
+pub fn readable_until(addr: usize) -> Option<usize> {
+    if addr == 0 {
+        return None;
+    }
+    query(addr).and_then(|(next, readable)| readable.then_some(next))
+}
+
 /// Partes legíveis de `[start, end)`, juntando regiões vizinhas.
 fn readable_ranges(start: usize, end: usize) -> Vec<Range<usize>> {
     let mut out: Vec<Range<usize>> = Vec::new();
