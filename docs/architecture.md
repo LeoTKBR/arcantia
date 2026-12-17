@@ -1,95 +1,194 @@
 # Arquitetura
 
+## Princípio: o servidor é a fonte de verdade
+
+O HLMP é um **mundo público único** hospedado por um dono de servidor. Contas, personagens (casa, corpo,
+visual), posição salva, progresso (XP/nível), regras de combate e conteúdo (criaturas, NPCs) vivem **no
+servidor**, no MySQL. O cliente (launcher + mod) apenas:
+
+1. autentica o jogador e entrega a sessão ao jogo;
+2. executa na engine o que o servidor manda (entrar no mundo, aplicar o personagem, mover os outros);
+3. relata o que acontece localmente (posição, visual recém-criado) para o servidor **validar**.
+
+Nada que o cliente diz sobre si é aceito sem validação: o servidor descobre a conta pelo token e revalida
+estados, visuais e textos (`hlmp_protocol::validate`).
+
 ## Visão geral
 
 ```mermaid
 flowchart LR
     subgraph PC do jogador
-        L[hlmp-launcher<br/>GUI egui] -- 1. grava ticket --> T[(session.json)]
-        L -- 2. inicia o jogo<br/>3. injeta DLL --> G[HogwartsLegacy.exe]
+        L[hlmp-launcher<br/>egui] -- grava ticket --> T[(session.json)]
+        L -- abre pela loja<br/>+ injeta DLL --> G
         subgraph G[HogwartsLegacy.exe]
             M[hlmp_mod.dll]
         end
-        T -- 4. lê e apaga --> M
+        T -- lê e apaga --> M
+        M -- mod-status.json --> L
     end
-    M <-- QUIC/UDP 7777<br/>controle + datagramas --> S[hlmp-server]
-    L -. consulta status .-> S
+    subgraph Máquina do dono
+        H[hlmp-host<br/>painel egui] --> S
+        S[hlmp-server<br/>lib: Host] --> DB[(MySQL gerenciado<br/>data/mysql)]
+        S --> C[(content/*.toml)]
+    end
+    L -- TCP 7778 + TLS<br/>portal de contas --> S
+    M <-- QUIC/UDP 7777<br/>controle + datagramas --> S
     B[hlmp-bot] <-- QUIC --> S
 ```
 
-1. O jogador escolhe um servidor no **launcher** (endereço + fingerprint) e clica em **Jogar**.
-2. O launcher grava um `LaunchTicket` em `%LOCALAPPDATA%\hlmp\session.json`, inicia o jogo, espera o
-   processo `Phoenix\Binaries\Win64\HogwartsLegacy.exe` aparecer e injeta `hlmp_mod.dll`.
-3. O **mod** lê o ticket, conecta ao **servidor** e espera a engine carregar.
-4. Em loop (30 Hz): lê o estado do personagem local, envia por datagrama, recebe snapshots dos outros,
-   interpola e aplica aos "bonecos" (puppets) remotos.
+1. **Launcher** → portal de contas (TCP): status e regras, cadastro, login, criação do personagem.
+2. **Jogar**: o launcher abre o jogo **pela loja** (Steam/Epic), espera a janela, grava o
+   `LaunchTicket` (token, nunca a senha) e injeta `hlmp_mod.dll`.
+3. **Mod** → servidor (QUIC): `Hello` com o token → `Welcome` com o personagem do banco e as regras.
+4. **Bootstrap** no jogo: sai do menu inicial direto para o mundo. Conta nova: abre o criador de
+   personagem do jogo e envia o visual (`SubmitLook`). Conta existente: aplica o visual e a posição
+   salvos.
+5. **Sincronização** a 30 Hz: estado local por datagrama → snapshots dos jogadores próximos →
+   interpolação → bonecos remotos.
 
 ## Crates
 
 ```mermaid
 flowchart BT
-    protocol[hlmp-protocol<br/>mensagens · codec · validação]
-    net[hlmp-net<br/>QUIC · TLS pinning · controle]
+    protocol[hlmp-protocol<br/>mensagens · codec · validação · regras]
+    net[hlmp-net<br/>QUIC · TLS PQ · portal de contas]
     sdk[hlmp-sdk<br/>layouts UE + gerado]
-    server[hlmp-server]
+    ui[hlmp-ui<br/>tema · artes · widgets]
+    server[hlmp-server<br/>lib + bin console]
+    host[hlmp-host<br/>painel do servidor]
     mod[hlmp-mod<br/>cdylib]
     launcher[hlmp-launcher]
     bot[hlmp-bot]
     gen[sdk-gen] -. gera .-> sdk
     net --> protocol
     server --> net
+    host --> server
+    host --> ui
     mod --> net
     mod --> sdk
     launcher --> net
+    launcher --> ui
     bot --> net
 ```
 
 | Crate | Responsabilidade | Não deve |
 |---|---|---|
-| `hlmp-protocol` | Tipos de mensagem, codec, regras de validação, ticket | fazer IO, depender de tokio/jogo |
-| `hlmp-net` | Endpoints QUIC, TLS, stream de controle, `ClientSession`, `query_status` | conhecer regras de jogo |
-| `hlmp-server` | Sessões, mundo autoritativo, broadcast de snapshots | depender de `hlmp-sdk` |
+| `hlmp-protocol` | Tipos de mensagem, codec, validação, regras (`PvpMode`), portal de contas, ticket | fazer IO, depender de tokio/jogo |
+| `hlmp-net` | QUIC, TLS (pinning + troca de chaves pós-quântica), stream de controle, cliente do portal | conhecer regras de jogo |
+| `hlmp-server` | Portal de contas, sessões, mundo autoritativo, banco, conteúdo, UPnP, `Host` | depender de `hlmp-sdk` ou de UI |
+| `hlmp-host` | Painel gráfico do dono: iniciar/parar, jogadores, configurações, registro | ter regras de servidor próprias (usa `hlmp_server::Host`) |
+| `hlmp-ui` | Tema bruxo, artes do Pixellab embutidas, widgets | conhecer rede ou jogo |
 | `hlmp-sdk` | Layouts de memória e nomes do jogo | acessar memória |
-| `hlmp-mod` | Integração com o jogo, sincronização | colocar lógica de jogo em `ue/` |
-| `hlmp-launcher` | UI do jogador, ticket, injeção | ter regras de protocolo próprias (usa `validate`) |
+| `hlmp-mod` | Integração com o jogo, bootstrap, sincronização | colocar lógica de jogo em `ue/` |
+| `hlmp-launcher` | UI do jogador, contas, ticket, iniciar pela loja, injeção | decidir algo que o servidor decide |
 
-## Servidor
+## Servidor (`crates/hlmp-server/src`)
+
+```
+host.rs        Host::start: conteúdo → TLS → chave mestra → banco → servidor → UPnP (usado pelo
+               bin de console e pelo painel)
+lib.rs         start(): sobe portal de contas, endpoint QUIC, mundo e tarefas de persistência
+config.rs      server.toml: [gameplay] (PvP, nível, vida, reaparecimento, área de interesse),
+               [world] (relógio e clima), [persistence], [database]...
+net/           accounts.rs (portal TCP) · session.rs (sessão QUIC) · upnp.rs
+world/         mod.rs (ator) · combat.rs (vida, dano, recargas, morte, proteção)
+               · entities.rs (spawns e IA de criaturas/NPCs) · economy.rs (inventário, lojas, saque)
+               · clock.rs (hora e clima) · interest.rs (grades espaciais) · rng.rs (SplitMix64)
+               · persistence.rs (política de saves) · progression.rs (XP/nível/PvP)
+db/            Store (MySQL | memória) · um arquivo por domínio · managed.rs (MySQL gerenciado)
+security/      auth.rs (Argon2id, tokens, limite por IP) · crypto.rs (AES-256-GCM, chave mestra)
+content/       model.rs (TOML: criaturas, NPCs, spawns, itens, feitiços) · validate.rs · carga
+               recursiva de content/
+```
 
 ```mermaid
 flowchart LR
-    I[Endpoint QUIC<br/>accept loop] -->|1 task por conexão| S1[session]
-    I --> S2[session]
+    A[portal TCP<br/>net/accounts] --> DB[(Store)]
+    I[Endpoint QUIC] -->|1 task por conexão| S1[net/session]
+    S1 -- autentica token,<br/>carrega personagem --> DB
     S1 -- WorldCmd --> W[World<br/>ator único]
-    S2 -- WorldCmd --> W
     W -- ServerMessage<br/>fila por jogador --> S1
-    W -- datagrama Snapshot<br/>a cada tick --> C[(conexões)]
+    W -- Snapshot por<br/>área de interesse --> C[(conexões)]
+    W -- PersistCmd --> P[persist_loop] --> DB
 ```
 
-- `session.rs`: handshake (`Hello`/`StatusRequest`), leitura de controle e datagramas, escrita da fila de saída.
-- `world.rs`: **dono exclusivo** do estado. Processa `WorldCmd` em sequência e, a cada tick, envia a cada
-  jogador um snapshot com os estados dos outros. Clientes lentos (fila cheia) são desconectados.
-- Sem locks no estado de jogo: novas funcionalidades viram novos `WorldCmd`.
+- **Mundo = ator.** O estado de jogo só muda dentro de `world/`, via `WorldCmd`. Sem `Mutex` em estado de
+  jogo: funcionalidade nova vira comando novo.
+- **IO de banco fora do ator.** A sessão autentica e carrega do banco antes de entrar no mundo. O mundo
+  emite `PersistCmd` (saves, abates) para `persist_loop`, que grava sem travar o tick.
+- **Saves:** ao entrar (primeira posição válida), ao sair, no autosave (padrão 1 h), ao desligar e pelo
+  botão "Salvar agora". Tudo configurável em `[persistence]` e registrado em `save_log`.
+- **Mundo público:** até `max_players` (padrão 1000). A lista de jogadores é global; os snapshots usam
+  a área de interesse (`view_distance`, `max_visible_players`).
+- **Combate autoritativo:** o mod só **relata** (`CastSpell { spell, target }`). O mundo confere
+  feitiço existente, vida, nível, recarga, alcance (a partir da última posição que o **servidor**
+  conhece, com folga de rede) e `pvp_mode`, e decide dano/cura (`world/combat.rs`). Recusa vai como
+  `SpellRejected` com o motivo em pt-BR. Eventos (`SpellCast`, `Damaged`, `VitalsChanged`, `Died`,
+  `Respawned`) só para quem está a até `view_distance`.
+- **PvP:** `pvp_mode` = `no_pvp` | `pvp` | `pvp_enforced`. Vida chegando a zero por feitiço de outro
+  jogador chama `World::player_killed`; no Enforced, o matador ganha XP (`ExperienceGained`) e o abate
+  fica em `pvp_kills`.
+- **Morte e reaparecimento:** derrotado, o jogador pede `Respawn` (atendido assim que passar
+  `respawn_secs`), volta em `respawn_point` (ou onde caiu) com vida cheia e fica
+  `respawn_protection_secs` sem receber dano (atacar encerra a proteção). Fora de combate, regenera
+  `player_regen_per_sec`. Vida máxima = `player_base_health + player_health_per_level × (nível − 1)`.
+- **Criaturas e NPCs:** os spawns de `content/` viram entidades ao subir o mundo. A IA
+  (`world/entities.rs`) roda a cada tick só onde há jogador por perto (grade espacial): hostil
+  persegue e ataca, neutra revida, amigável/NPC nunca ataca, `leash_radius` faz voltar e curar.
+  Derrotada, rende `experience`, `gold` e `loot` ao autor do golpe final (gravados via `PersistCmd`).
+- **Réplica:** cada jogador conhece um conjunto de entidades (`EntitiesSpawned`/`EntitiesDespawned` em
+  lotes de 32, recalculado 4×/s, até `max_visible_entities` dentro de `view_distance`, no máximo 4
+  lotes por vez e só com folga na fila de saída). Estados vão por datagrama `ServerDatagram::Entities`
+  (32 por datagrama): os que mudaram a cada tick e todos uma vez por segundo.
+- **Lojas e inventário:** `Interact` devolve `Dialogue` (falas + ofertas com estoque); `BuyItem` confere
+  distância, estoque, ouro e espaço (`world/economy.rs`). Inventário (ouro + itens) no banco
+  (`character_wallet`, `character_items`); personagem novo recebe `starting_gold`.
+- **Relógio e clima:** `[world]` define duração do dia, hora inicial e sorteio ponderado de clima.
+  `WorldTime` vai no `Welcome`, a cada minuto e quando o clima muda; o cliente avança a hora sozinho.
+- **Métricas (painel, só locais):** `ServerHandle::metrics` → `WorldMetrics` (tick médio/máximo,
+  datagramas e mensagens desde a última consulta, desconexões por lentidão, entidades vivas/total,
+  uptime). Toda mensagem de controle passa pela caixa de saída do ator (`World::flush`), que conta o
+  envio e desconecta quem está com a fila cheia.
+- **Conteúdo:** criaturas, NPCs, spawns, itens e feitiços em TOML, validados ao iniciar (ver
+  `config/content/README.md`). `crate::start(config, content, identity, store, keys)` recebe o pacote
+  já validado.
 
-## Mod
+## Mod (`crates/hlmp-mod/src`)
 
 ```mermaid
 flowchart TB
     DllMain -->|thread| R[runtime::run]
-    R --> TK[ticket::take]
-    R --> N[net::NetClient<br/>thread tokio]
+    R --> TK[handoff::ticket]
+    R --> N[runtime::net::NetClient<br/>thread tokio]
     R --> E[ue::Engine::init<br/>GObjects · FNamePool · ProcessEvent]
     E --> H[ue::hooks<br/>detour ProcessEvent → fila da game thread]
+    R --> BS[runtime::bootstrap<br/>menu → mundo → personagem]
     R --> L[runtime::sync_loop]
     L <--> N
     L --> SY[sync::RemotePlayers<br/>interpolação]
-    L --> GB[game::GameBridge]
-    GB --> UB[game::ue_bridge<br/>leitura/escrita no jogo]
+    BS --> GB[game::GameBridge]
+    L --> GB
+    GB --> UB[game::ue_bridge<br/>reflexão + CallFrame]
+    R --> ST[handoff::status → launcher]
 ```
 
-- `GameBridge` isola o jogo: o loop de sincronização é testado com pontes falsas (`tests/sync_e2e.rs`).
-- Leitura de estado acontece na thread do mod. Escritas e chamadas de função vão para a **game thread**
-  pela fila drenada no hook de `ProcessEvent`.
-- Detalhes de engine: [mod-runtime.md](mod-runtime.md).
+- `GameBridge` isola o jogo: bootstrap e sincronização são testados com pontes falsas
+  (`tests/sync_e2e.rs`).
+- Escritas e chamadas de função vão para a **game thread** pela fila drenada no hook de `ProcessEvent`.
+- Funções do jogo são localizadas **por nome** em tempo de execução; os parâmetros são montados por
+  reflexão (`ue::call::CallFrame`).
+- Detalhes de engine: [mod-runtime.md](mod-runtime.md). Regras: `crates/hlmp-mod/CLAUDE.md`.
+
+## Segurança
+
+| Ameaça | Defesa |
+|---|---|
+| Servidor falso / interceptação | TLS 1.3 com fingerprint fixado (TOFU no launcher, aviso se mudar) |
+| "Colher agora, decifrar depois" | troca de chaves só `X25519MLKEM768` (pós-quântica híbrida) |
+| Vazamento do banco | senhas Argon2id; tokens só como SHA-256; IPs cifrados com AES-256-GCM (`data/keys/master.key`) |
+| Força bruta | limite por IP no portal; conta bloqueada após 5 senhas erradas |
+| Cliente trapaceando | servidor revalida estado, visual e texto; XP e abates só pelo servidor |
+| Segredos no repositório (público) | `keys/*.env` fora do git; hook bloqueia leitura pelo agente |
 
 ## Decisões registradas
 
@@ -97,3 +196,10 @@ flowchart TB
 - [ADR 0002 — Transporte QUIC com fixação de certificado](adr/0002-transporte-quic.md)
 - [ADR 0003 — Injeção pelo launcher e ticket em arquivo](adr/0003-injecao-pelo-launcher.md)
 - [ADR 0004 — SDK gerado por lista e funções por nome](adr/0004-sdk-gerado.md)
+- [ADR 0005 — Servidor como fonte de verdade, contas e personagem no banco](adr/0005-servidor-fonte-de-verdade.md)
+- [ADR 0006 — Portal de contas em TCP, jogo em UDP](adr/0006-portal-de-contas-tcp.md)
+- [ADR 0007 — MySQL gerenciado pelo servidor](adr/0007-mysql-gerenciado.md)
+- [ADR 0008 — Criptografia: troca de chaves pós-quântica e dados cifrados em repouso](adr/0008-criptografia.md)
+- [ADR 0009 — Mundo público único com área de interesse e modos PvP](adr/0009-mundo-publico.md)
+- [ADR 0010 — Saves e conteúdo configuráveis em TOML](adr/0010-saves-e-conteudo.md)
+- [ADR 0011 — UPnP e endereço compartilhável](adr/0011-upnp.md)

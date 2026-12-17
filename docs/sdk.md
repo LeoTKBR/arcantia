@@ -54,6 +54,24 @@ pub mod actor {                         // Class Engine.Actor
 - `hlmp_sdk::types::*` reexporta structs POD e enums.
 - Offsets em `offsets` são só os **próprios** da classe. Para herdados, use o módulo da classe pai (`SUPER`).
 
+## Tipos do jogo usados pelo mod
+
+Cada entrada de `bindings.toml` tem um comentário dizendo para quê. Resumo por recurso (detalhes em
+[mod-runtime.md](mod-runtime.md)):
+
+| Recurso | Classes / enums |
+|---|---|
+| Personagem local, bootstrap | `Phoenix.Biped_Player`, `Engine.Actor`/`SceneComponent`/`Character`/`CharacterMovementComponent`, `Phoenix.PhoenixGameInstance`, `Phoenix.AvatarPresetsManager`, `Engine.KismetStringLibrary`, `Engine.EMovementMode` |
+| Casa (#7) | `Phoenix.SocialEnumsBlueprintLibrary`, `Phoenix.HouseIds` |
+| Save local (#8) | `Phoenix.SaveManager`, `Phoenix.ESaveBlockReason` |
+| Bonecos e entidades (#9–#14, #25) | `Engine.GameplayStatics`, `Engine.Pawn`, `Engine.EAutoPossessAI`, `Engine.ESpawnActorCollisionHandlingMethod`, `CoreUObject.Transform`/`Quat` |
+| HUD (#15–#17) | `Engine.HUD` (`ReceiveDrawHUD`, `DrawText`, `DrawRect`, `Project`), `CoreUObject.LinearColor` |
+| Feitiços (#19, #22) | `Phoenix.SpellTool` (`OnCastSpell`, `DatabaseName`, `MuzzleFX2`, `ProjectileFiredFX2`), `MultiFX2.MultiFX2Manager` (`SpawnFX`) |
+| Hora e clima (#27) | `GameScheduler.Scheduler`, `Weather.WeatherMasterComponent` |
+
+Classes de blueprint (`BP_Student_C`, `BP_<X>Spell_C`, arquétipos das entidades) não entram no
+`bindings.toml`: são achadas pelo nome em runtime e conferidas com `Engine::is_a` contra a classe nativa.
+
 ## Fluxo de trabalho
 
 ```bash

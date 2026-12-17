@@ -1,47 +1,96 @@
-# Protocolo de rede (versão 1)
+# Protocolo de rede (versão 3)
 
-Fonte da verdade: `crates/hlmp-protocol`. Este documento precisa acompanhar o código.
+Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 3`). Este documento acompanha o código.
 
-## Transporte
+## Dois canais, dois transportes
 
-- **QUIC** sobre UDP (porta padrão **7777**), TLS 1.3, ALPN `hlmp/1`, SNI `hlmp.server`.
-- Certificado do servidor **autoassinado**, validado no cliente por **fingerprint SHA-256** (pinning).
-- Keep-alive 4 s, timeout de inatividade 15 s.
-- Serialização: **postcard**.
+| Canal | Transporte | Porta padrão | ALPN | Para quê |
+|---|---|---|---|---|
+| **Jogo** | QUIC sobre **UDP** | 7777 | `hlmp/1` | sessão de jogo: eventos (stream) e estado contínuo (datagramas) |
+| **Portal de contas** | **TCP** + TLS 1.3 | 7778 (jogo + 1) | `hlmp-accounts/1` | status, cadastro, login, criação de personagem |
 
-| Canal | QUIC | Enquadramento | Tipos |
-|---|---|---|---|
-| Controle | 1 stream bidirecional (aberto pelo cliente) | `u32 LE` (tamanho) + payload, máx. 256 KiB | `ClientMessage` / `ServerMessage` |
-| Estado | datagramas | payload inteiro, sem prefixo, < 1200 bytes | `ClientDatagram` / `ServerDatagram` |
+O caminho rápido (posição a cada tick) é UDP. O TCP fica com o que não precisa de baixa latência: uma
+requisição, uma resposta e a conexão fecha. A porta de contas pode ser trocada (`accounts_port`).
 
-## Handshake de jogo
+**Comum aos dois:**
+
+- TLS 1.3 com o **mesmo certificado autoassinado** (mesmo fingerprint SHA-256), SNI `hlmp.server`.
+- O cliente valida o certificado por **fingerprint** (*pinning*). Na primeira vez, o launcher grava o
+  fingerprint (TOFU); se ele mudar depois, a conexão é recusada e o jogador é avisado.
+- Troca de chaves **somente `X25519MLKEM768`**: híbrido clássico + ML-KEM (pós-quântico). Clientes sem
+  suporte não conectam. A assinatura do certificado continua ECDSA.
+- Serialização: **postcard**. Enquadramento em stream: `u32 LE` (tamanho) + payload, no máximo 256 KiB.
+
+## Portal de contas (TCP)
+
+`AccountRequest { protocol_version, action }` → `AccountResponse`. Uma requisição por conexão, com tempo
+limite de 10 s.
+
+| `AccountAction` | Resposta de sucesso | Observações |
+|---|---|---|
+| `Status` | `Status(ServerStatus)` | nome, MOTD, jogadores/vagas, porta do jogo, cadastro aberto/convite, **regras** |
+| `Register(Registration)` | `Registered { username }` | `Credentials` + `invite_code` opcional; senha com Argon2id no servidor |
+| `Login(Credentials)` | `LoggedIn(LoginGrant)` | token de sessão (24 h) + personagem, se houver |
+| `CreateCharacter(CharacterCreation)` | `CharacterCreated(Character)` | token + casa + corpo; uma vez por conta |
+
+Erros (`AccountResponse::Error(AccountError)`): `VersionMismatch`, `InvalidUsername`, `InvalidPassword`,
+`UsernameTaken`, `InvalidCredentials`, `RegistrationClosed`, `InvalidInviteCode`, `TooManyAttempts`,
+`Banned`, `Unavailable`, `InvalidSession`, `CharacterExists`, `InvalidCharacter`, `AccountLocked`.
+Depois de 5 senhas erradas a conta é bloqueada por um tempo, e há limite de tentativas por IP.
+
+O token **nunca** é gravado pelo launcher em configuração. Ele vai só para o ticket local do mod
+(`%LOCALAPPDATA%\hlmp\session.json`), que o mod apaga ao conectar. No banco, o servidor guarda só o
+SHA-256 do token.
+
+## Sessão de jogo (QUIC)
+
+| Canal | QUIC | Tipos |
+|---|---|---|
+| Controle | 1 stream bidirecional (aberto pelo cliente) | `ClientMessage` / `ServerMessage` |
+| Estado | datagramas (payload inteiro, < 1200 bytes) | `ClientDatagram` / `ServerDatagram` |
+
+Keep-alive de 4 s e timeout de inatividade de 15 s.
 
 ```mermaid
 sequenceDiagram
-    participant C as Cliente (mod)
-    participant S as Servidor
-    C->>S: QUIC + TLS (verifica fingerprint)
-    C->>S: abre stream de controle
-    C->>S: ClientMessage::Hello { protocol_version, nickname, appearance, password }
+    participant L as Launcher
+    participant A as Portal de contas (TCP 7778)
+    participant M as Mod (no jogo)
+    participant S as Servidor de jogo (UDP 7777)
+    L->>A: Status / Register / Login
+    A->>L: LoginGrant { session_token, character }
+    opt conta nova
+        L->>A: CreateCharacter { house, gender }
+        A->>L: CharacterCreated
+    end
+    L->>M: ticket (session.json) + injeção da DLL
+    M->>S: QUIC + TLS (fingerprint) → stream de controle
+    M->>S: Hello { protocol_version, client_version, session_token }
     alt aceito
-        S->>C: ServerMessage::Welcome { player_id, tick_rate, players }
-        S-->>Outros: ServerMessage::PlayerJoined
-        loop a cada tick do cliente
-            C-)S: datagrama ClientDatagram::State
+        S->>M: Welcome { player_id, character, players (até 100), rules, vitals, inventory, spells, world_time }
+        S->>M: PlayerJoined × (restante da lista de jogadores online)
+        S-->>Outros: PlayerJoined
+        opt personagem sem visual
+            M->>S: SubmitLook(CharacterLook) (resultado do criador do jogo)
+            S->>M: LookSaved / LookRejected
         end
-        loop a cada tick do servidor
-            S-)C: datagrama ServerDatagram::Snapshot (estados dos outros)
+        S->>M: EntitiesSpawned (criaturas/NPCs próximos, em lotes)
+        loop
+            M-)S: ClientDatagram::State
+            S-)M: ServerDatagram::Snapshot (jogadores próximos)
+            S-)M: ServerDatagram::Entities (criaturas/NPCs próximos)
+        end
+        opt combate
+            M->>S: CastSpell { spell, target }
+            S->>M: SpellCast / Damaged / Died (para quem está perto) ou SpellRejected
         end
     else recusado
-        S->>C: ServerMessage::Rejected(RejectReason)
-        S->>C: fecha a conexão
+        S->>M: Rejected(RejectReason) e fecha
     end
 ```
 
-## Consulta de status (lista de servidores)
-
-`ClientMessage::StatusRequest` como primeira mensagem → `ServerMessage::Status(ServerStatus)` → conexão
-encerrada. Não ocupa vaga de jogador.
+O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e posição inicial vêm do banco
+(`Welcome.character`). Nada que o cliente diga sobre si é aceito sem validação.
 
 ## Mensagens
 
@@ -49,36 +98,124 @@ encerrada. Não ocupa vaga de jogador.
 
 | Variante | Quando |
 |---|---|
-| `Hello(Hello)` | primeira mensagem de uma sessão de jogo |
-| `StatusRequest` | primeira mensagem de uma consulta de status |
+| `Hello(Hello)` | primeira mensagem da sessão: `protocol_version`, `client_version`, `session_token` |
+| `StatusRequest` | consulta de status pelo canal QUIC (legado; o launcher usa o portal de contas) |
 | `Chat { text }` | chat global (máx. 256 caracteres, validado no servidor) |
-| `Leave` | saída voluntária |
-| `UpdateAppearance(Appearance)` | mudança de aparência/casa |
+| `Leave` | saída voluntária (dispara o save de logout) |
+| `SubmitLook(CharacterLook)` | visual criado no criador do jogo; aceito só se o personagem ainda não tem visual |
+| `CastSpell { spell, target }` (v3) | o jogador lançou um feitiço no jogo; `spell` é o id do conteúdo (o mod traduz pelo `SpellInfo.effect`). O servidor valida existência, nível, recarga, alcance (a partir da posição que **ele** conhece), alvo e regras de PvP |
+| `Respawn` (v3) | pedido para reaparecer depois de derrotado (após `[gameplay] respawn_secs`) |
+| `Interact { entity }` (v3) | falar com um NPC próximo; resposta `Dialogue` |
+| `BuyItem { npc, item, quantity }` (v3) | comprar na loja de um NPC próximo (1 a 99 unidades); resposta `PurchaseCompleted` + `Inventory` ou `PurchaseRejected` |
 
 ### Servidor → cliente (controle)
 
 | Variante | Quando |
 |---|---|
-| `Welcome(Welcome)` | `Hello` aceito |
-| `Rejected(RejectReason)` | `Hello` recusado: `VersionMismatch`, `ServerFull`, `InvalidNickname`, `NicknameTaken`, `WrongPassword`, `Banned`, `ProtocolViolation` |
+| `Welcome(Welcome)` | `Hello` aceito: id, apelido, nome/MOTD, tick, até 100 jogadores online (o resto vem em seguida como `PlayerJoined`), **personagem do banco**, **regras**; v3: `vitals`, `level`, `experience`, `inventory`, `spells` (feitiços do servidor) e `world_time` |
+| `Rejected(RejectReason)` | `VersionMismatch`, `ServerFull`, `InvalidSession`, `Banned`, `NoCharacter`, `ProtocolViolation` |
 | `Status(ServerStatus)` | resposta a `StatusRequest` |
-| `PlayerJoined(PlayerInfo)` / `PlayerLeft { player_id }` / `PlayerUpdated(PlayerInfo)` | mudanças na lista de jogadores |
+| `PlayerJoined` / `PlayerLeft` / `PlayerUpdated` | mudanças na lista de jogadores online (nome, casa, visual) |
 | `Chat { from, text }` | chat (inclusive o do próprio remetente) |
 | `Notice { text }` | aviso do servidor |
-| `Kicked { reason }` | o servidor vai encerrar a conexão |
+| `Kicked { reason }` | o servidor vai encerrar a conexão (expulsão, desligamento, login em outro lugar) |
+| `LookSaved(CharacterLook)` / `LookRejected { reason }` | resposta a `SubmitLook` |
+| `ExperienceGained { amount, total, level, reason }` | XP concedido pelo servidor (ex.: abate em PvP Enforced, criatura derrotada) |
+| `SpellCast { caster, spell, target }` (v3) | alguém por perto lançou um feitiço (efeito visual) |
+| `SpellRejected { spell, reason }` (v3) | o `CastSpell` do próprio jogador foi recusado (motivo legível) |
+| `Damaged(DamageEvent)` (v3) | dano aplicado pelo servidor: origem, alvo, feitiço, valor e vida resultante |
+| `VitalsChanged { actor, vitals }` (v3) | vida mudou sem dano (cura, regeneração) |
+| `Died { actor, killer }` (v3) | jogador ou entidade derrotado |
+| `Respawned { player_id, position, yaw, vitals }` (v3) | jogador reapareceu (o próprio cliente se teleporta) |
+| `EntitiesSpawned(Vec<EntityInfo>)` / `EntitiesDespawned(Vec<EntityId>)` (v3) | criaturas/NPCs entrando/saindo da área de interesse, até `ENTITY_BATCH_MAX = 32` por mensagem |
+| `Inventory(Inventory)` (v3) | inventário completo (ouro + itens) depois de qualquer mudança |
+| `ItemsReceived { items, gold, reason }` (v3) | notificação de saque/compra |
+| `Dialogue(Dialogue)` (v3) | falas e ofertas da loja de um NPC |
+| `PurchaseCompleted { item, quantity, total_price }` / `PurchaseRejected { reason }` (v3) | resultado de `BuyItem` |
+| `WorldTime(WorldTime)` (v3) | hora do dia (0–24), duração do dia e clima; no `Welcome`, a cada minuto e na troca de clima |
+
+### Regras do servidor (`ServerRules`)
+
+Vão no `ServerStatus` (o launcher mostra antes de entrar) e no `Welcome` (o mod aplica):
+
+| Campo | Valores |
+|---|---|
+| `pvp` | `NoPvp` (sem dano entre jogadores) · `Pvp` (duelos livres, sem recompensa) · `PvpEnforced` (abate dá XP) |
+| `pvp_kill_xp` | XP base por abate no `PvpEnforced` (o servidor ajusta pela diferença de nível, se configurado) |
+
+O **abate é decidido pelo servidor**. O cliente nunca informa "ganhei XP"; o XP só chega por
+`ExperienceGained`.
+
+### Combate, entidades e economia (v3)
+
+Tipos em `hlmp_protocol::gameplay`. Princípio: **o cliente relata intenções, o servidor decide**.
+
+- `Actor` = `Player(PlayerId)` ou `Entity(EntityId)`; `Target` = `Caster`, `Player`, `Entity` ou `Point(Vec3)`.
+- Feitiços (`SpellInfo`) e itens são **conteúdo do servidor** (`content/`). Ids seguem `validate::content_id`
+  (`a-z`, `0-9`, `_`, até 64).
+- Vida (`Vitals`), dano, abates, XP, saque, ouro e estoque das lojas são calculados só no servidor e
+  persistidos no banco dele. Um abate de jogador alimenta as regras de `pvp_mode` (`ExperienceGained` no
+  `PvpEnforced`).
+- Criaturas e NPCs têm id atribuído pelo servidor ao subir o mundo (`EntityId`); o `archetype` é a classe
+  do jogo que o mod usa para representá-los.
+
+Comportamento do servidor (referência para o mod):
+
+- `SpellInfo.effect` é a classe nativa do feitiço no jogo, confirmada no dump (ex.: `ConfringoSpellTool`,
+  `IncendioSpellTool`); o mod reconhece o lançamento por ela e envia o `id` correspondente.
+- Alcance: medido da última posição que o servidor conhece do lançador, com folga de 15% + 150 cm.
+- `SpellCast` não volta para quem lançou; a recusa chega como `SpellRejected` com motivo em pt-BR.
+- `Target::Point` serve só ao efeito visual: acertos em alguém devem vir como `Player`/`Entity`.
+- `Respawn` antes de `respawn_secs` fica pendente; o `Respawned` chega quando o tempo vencer. Depois de
+  reaparecer, o jogador fica protegido por `respawn_protection_secs` (lançar feitiço de dano encerra a proteção).
+- XP, ouro e saque de uma criatura vão para quem deu o golpe final.
+- `Interact` longe do NPC responde com `Notice` pedindo para chegar mais perto.
+- Os ids de entidade são estáveis enquanto o servidor estiver ligado. Os estados de entidade vão por
+  datagrama quando mudam e, de todas as conhecidas, uma vez por segundo. `EntitiesSpawned` é enviado em
+  lotes (até 4 por passada de visibilidade, 4 vezes por segundo) e só quando a fila de saída tem folga.
 
 ### Datagramas
 
-- `ClientDatagram::State(PlayerState)`: `seq` crescente, posição/rotação/velocidade (cm, graus, cm/s),
+- `ClientDatagram::State(PlayerState)`: `seq` crescente, posição, rotação e velocidade (cm, graus, cm/s),
   `MovementMode` e `flags` (`state_flags::*`). O servidor descarta `seq` antigo e estados inválidos
   (`validate::player_state`).
-- `ServerDatagram::Snapshot { tick, players }`: até 16 jogadores por datagrama. Com mais jogadores, o servidor
-  envia vários datagramas no mesmo tick.
+- `ServerDatagram::Snapshot { tick, players }`: até 16 jogadores por datagrama. Com mais jogadores
+  visíveis, vários datagramas no mesmo tick.
+- `ServerDatagram::Entities { tick, entities }` (v3): posição, direção e `EntityAction` das criaturas/NPCs
+  que o jogador conhece, até 32 por datagrama (teste em `codec.rs`).
+
+### Área de interesse (mundo público)
+
+O servidor é um **mundo único** (até 1000 jogadores por padrão, configurável), sem salas.
+
+- A **lista de jogadores online** (`PlayerInfo`: nome, casa e visual) é global e muda pouco: chega pelo
+  `Welcome` mais os `PlayerJoined` seguintes, e depois por eventos. O `Welcome` leva no máximo 100
+  jogadores para caber num quadro de controle mesmo com o servidor cheio.
+- O **estado a cada tick** (snapshots) é filtrado: cada jogador recebe só quem está a até
+  `view_distance` cm, no máximo `max_visible_players`, com os mais próximos primeiro. O cálculo usa
+  uma grade espacial (`world/interest.rs`). Isso mantém a banda por jogador constante com 1000 online.
+
+## Arquivos locais launcher ↔ mod (`hlmp_protocol::handoff`)
+
+| Arquivo (`%LOCALAPPDATA%\hlmp\`) | Quem grava | Conteúdo |
+|---|---|---|
+| `session.json` | launcher | `LaunchTicket { server_address, cert_fingerprint, username, session_token, created_at }`; validade de 10 min, apagado pelo mod ao conectar |
+| `mod-status.json` | mod | `ModStatus { stage, message, pid, updated_at }`, que o launcher mostra ao jogador |
 
 ## Regras de evolução
 
-1. postcard codifica enums pelo **índice**: reordenar/remover variantes ou mudar campos é **incompatível**.
-2. Mudança incompatível ⇒ incrementar `PROTOCOL_VERSION` (o servidor recusa versões diferentes com
-   `RejectReason::VersionMismatch`) e atualizar este documento.
-3. Variantes novas sempre **no final** do enum.
-4. Mantenha os testes de tamanho em `codec.rs` (o snapshot de 16 jogadores precisa caber em 1200 bytes).
+1. postcard codifica enums pelo **índice**: reordenar ou remover variantes, ou mudar campos, é
+   **incompatível**.
+2. Mudança incompatível ⇒ incrementar `PROTOCOL_VERSION` e atualizar este documento. O servidor recusa
+   versões diferentes (`VersionMismatch`) nos dois canais.
+3. Variantes novas sempre **no final** do enum. Campos novos em structs são mudança incompatível.
+4. Mantenha os testes de tamanho em `codec.rs` (16 jogadores ou 32 entidades por datagrama em menos de
+   1200 bytes; lote de 32 entidades bem abaixo de `MAX_FRAME_SIZE`).
+
+### Histórico
+
+| Versão | Mudanças |
+|---|---|
+| 1 | sessão QUIC com apelido/senha no `Hello` |
+| 2 | portal de contas TCP (cadastro/login/personagem), `Hello` com token, personagem e visual do banco, `SubmitLook`, `ServerRules` (PvP), `ExperienceGained`, troca de chaves pós-quântica |
+| 3 | combate (`CastSpell`, `Damaged`, `Died`, `Respawn`), criaturas e NPCs (`EntitiesSpawned`, `ServerDatagram::Entities`), inventário, saque e lojas (`Interact`, `Dialogue`, `BuyItem`), hora do dia e clima (`WorldTime`); `Welcome` com vida, nível, XP, inventário, feitiços e relógio |

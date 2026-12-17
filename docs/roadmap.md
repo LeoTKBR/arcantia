@@ -1,61 +1,102 @@
 # Roadmap
 
-Legenda: ✅ feito · 🔄 em andamento · ⏳ pendente. Atualize ao concluir etapas.
+Legenda: ✅ feito e testado · 🧪 implementado e compilando, **falta validar no jogo real** (ou no GitHub
+Actions) · ⏳ pendente. Atualize ao concluir etapas.
+Cada fase é um **milestone** no GitHub; os itens viram issues com o mesmo título (número entre parênteses).
+
+> O jogo não estava instalado na máquina de desenvolvimento: tudo que toca a engine está 🧪. O roteiro de
+> validação no jogo (10 passos, com o relatório `logs/verificacao.toml`) está em
+> [mod-runtime.md](mod-runtime.md).
 
 ## Fase 0 — Fundação ✅
 
-- ✅ Workspace Rust, lints, CI, regras do agente (`CLAUDE.md`)
-- ✅ Protocolo v1 (controle + datagramas), validação compartilhada
+- ✅ Workspace Rust, lints, regras do agente (`CLAUDE.md`)
+- ✅ Protocolo (controle + datagramas), validação compartilhada
 - ✅ Transporte QUIC com TLS e fixação de certificado
-- ✅ Servidor dedicado: handshake, status, entrar/sair, chat, snapshots, limites, senha, banidos
 - ✅ Gerador de SDK (`sdk-gen`) + `hlmp-sdk` com layouts UE 4.27 e tipos selecionados
 - ✅ Mod: ticket, cliente de rede, interpolação, loop de sincronização, `GameBridge`
-- ✅ Mod (Windows): leitura de GObjects/FNamePool, busca por nome, `is_a`, hook de ProcessEvent
-- ✅ Launcher: servidores, perfil, teste de conexão, ticket, iniciar jogo e injetar DLL
+- ✅ Mod (Windows): GObjects/FNamePool, busca por nome, `is_a`, hook de ProcessEvent
 - ✅ `hlmp-bot` e teste e2e servidor↔mod sem o jogo
 
-## Fase 1 — Validar no jogo real ⏳
+## Fase 1 — Servidor público, contas e banco ✅
 
-Objetivo: `mod.log` mostra "engine localizada" e posições corretas do personagem.
+- ✅ Servidor como fonte de verdade: contas, personagem e visual no banco (ADR 0005)
+- ✅ Portal de contas TCP: status, cadastro, login, criação de personagem (ADR 0006)
+- ✅ MySQL gerenciado pelo servidor, com migrações numeradas (ADR 0007)
+- ✅ Troca de chaves pós-quântica, Argon2id, tokens com hash, IPs cifrados (ADR 0008)
+- ✅ Mundo público único (1000 jogadores por padrão), área de interesse (ADR 0009)
+- ✅ Modos PvP (Sem PvP, PvP, PvP Enforced), XP e nível, registro de abates
+- ✅ Saves ao entrar, sair, desligar, manual e autosave configurável (padrão 1 h) (ADR 0010)
+- ✅ Conteúdo em TOML: criaturas personalizadas, NPCs e spawns, com validação (ADR 0010)
+- ✅ UPnP, detecção de CGNAT, endereço compartilhável (ADR 0011)
+- ✅ Painel do servidor (`hlmp-host`) e launcher com tema bruxo e artes do Pixellab
+- ✅ `build.bat` → `builds/launcher` e `builds/server` (com MySQL e configuração)
+- ✅ Launcher: detecção Steam/Epic, abre pela loja, injeta, acompanha o status do mod
+- 🧪 Mod: bootstrap (menu → mundo), aplicar/capturar visual por reflexão
 
-- ⏳ Confirmar/ajustar assinaturas de GObjects e FNamePool (ou documentar RVAs via UE4SS)
-- ⏳ Confirmar índice de `ProcessEvent` na vtable
-- ⏳ Confirmar leitura de posição/rotação/velocidade do `Biped_Player`
-- ⏳ Calibrar `JOG_SPEED`/`SPRINT_SPEED` e `MAX_PLAUSIBLE_SPEED` (vassoura/montarias)
-- ⏳ Testar o hook de ProcessEvent (tarefa simples na game thread, ex.: log de `K2_GetActorLocation`)
+## Fase 2 — Validar no jogo real 🧪
 
-## Fase 2 — Ver os outros jogadores ⏳
+Objetivo: entrar pelo launcher e cair no mundo com o personagem do servidor; `mod.log` sem erros.
+O mod já traz o **autoteste** que gera `logs/verificacao.toml` com tudo o que estas issues pedem conferir.
 
-- ⏳ Escolher a classe do puppet (NPC estudante, clone do `BP_Biped_Player`...) e spawnar via
-  `GameplayStatics` na game thread
-- ⏳ Mover com `K2_SetActorLocationAndRotation` a partir do estado interpolado
-- ⏳ Animação de locomoção a partir de velocidade/`MovementMode`
-- ⏳ Destruir puppets na saída/desconexão e após trocas de mapa
-- ⏳ Nome acima da cabeça
+- 🧪 Confirmar assinaturas de GObjects e FNamePool (#1) — autoteste conta as ocorrências e sugere `verified_on`
+- 🧪 Confirmar o índice de `ProcessEvent` na vtable (#2) — conferido em 16 classes + ida e volta na game thread
+- 🧪 Validar o bootstrap `NewGame`/`ContinueGame` (#3)
+- 🧪 Validar captura e aplicação do visual (#4)
+- 🧪 Validar teleporte e leitura de estado (#5) — `K2_GetActorLocation` comparado com a memória
+- 🧪 Calibrar velocidades (#6) — limiares configuráveis em `mod.toml` + log de calibração
+- 🧪 Forçar a casa do servidor (`HouseIDOverride` via `GetHouseIDNameFromID`) (#7)
+- 🧪 Reduzir a dependência do save local (`SaveManager.AddBlockRequest`) (#8)
 
-## Fase 3 — Interface dentro do jogo ⏳
+## Fase 3 — Ver os outros jogadores 🧪
 
-- ⏳ Overlay (DX12): chat, lista de jogadores, estado da conexão
-- ⏳ Tecla para abrir o chat e enviar mensagens
-- ⏳ Notificações (entrou/saiu/kick)
+- 🧪 Bonecos remotos (`BP_Student_C`, IA desligada) criados na game thread (#9)
+- 🧪 Movimento a partir do estado interpolado (#10)
+- 🧪 Animação de locomoção (velocidade + modo de movimento) (#11)
+- 🧪 Visual do servidor nos bonecos (#12)
+- 🧪 Destruição na saída, desconexão e troca de mapa (#13)
+- 🧪 Nome acima da cabeça (#14)
 
-## Fase 4 — Interação ⏳
+## Fase 4 — HUD dentro do jogo 🧪
 
-- ⏳ Aparência (customização) e casa nos puppets
-- ⏳ Feitiços: detectar cast local (hook de funções de spell) e reproduzir efeitos nos puppets
-- ⏳ Vassoura/montarias, natação, emotes
+- 🧪 HUD (chat, jogadores, conexão, vida, XP, inventário, loja) desenhado no canvas do próprio jogo
+  (`ReceiveDrawHUD`); o overlay DX12 foi avaliado e descartado — ver mod-runtime.md (#15)
+- 🧪 Tecla para abrir o chat e enviar mensagens (#16)
+- 🧪 Notificações: entrou/saiu/expulso, XP, nível, dano, morte, saque, compras, clima (#17)
 
-## Fase 5 — Mundo compartilhado (difícil) ⏳
+## Fase 5 — Combate e PvP ✅ servidor · 🧪 mod
 
-- ⏳ Hora do dia e clima sincronizados (servidor como autoridade)
-- ⏳ Inimigos/NPCs com um cliente "host" de autoridade por região
-- ⏳ Missões: decidir escopo (provavelmente fora)
+- ✅ Vida e dano autoritativos no servidor (resistências, nível, regeneração) (#18)
+- ✅ Servidor valida feitiços (existe, nível, recarga, alcance, PvP) · 🧪 relato pelo mod (`OnCastSpell`) (#19)
+- ✅ Abates reais → `World::player_killed` nos 3 modos de PvP (#20)
+- ✅ Reaparecimento com proteção · 🧪 teleporte do personagem local (#21)
+- 🧪 Efeitos dos feitiços nos bonecos (`SpawnFX`, só visual) (#22)
 
-## Infraestrutura (contínuo)
+## Fase 6 — Mundo compartilhado: criaturas e NPCs ✅ servidor · 🧪 mod
 
-- ⏳ Reconexão automática no mod
-- ⏳ Comandos de administração no servidor (kick, ban, aviso) via console/RCON
-- ⏳ Lista pública de servidores (master server) no launcher
-- ⏳ Empacotamento: instalador/zip com launcher + DLL, build do servidor para Linux
-- ⏳ Migrar `ring` → `aws-lc-rs` (troca de chaves pós-quântica) quando o build no Windows for simples
-- ⏳ Métricas do servidor (jogadores, banda, tick)
+- ✅ Spawns do `content/` no mundo (corpo, reaparecimento, leash) (#23)
+- ✅ IA no servidor: perseguição, ataque, habilidades, retorno (grade espacial) (#24)
+- ✅ Réplica por área de interesse (lotes + datagramas) · 🧪 representação no jogo (#25)
+- ✅ Saque, ouro e XP por criatura; lojas com estoque; inventário no banco (migração 0009) (#26)
+- ✅ Hora do dia e clima no servidor · 🧪 aplicados no jogo (`Scheduler`, `WeatherMasterComponent`) (#27)
+
+## Infraestrutura
+
+- ✅ Reconexão automática no mod (backoff, mesmo token, reconciliação) (#28)
+- ✅ Painel: banir/desbanir, aviso global, convites de uso único (migração 0010), `invite_only` (#29)
+- ✅ Lista de jogadores do painel virtualizada, com busca e ordenação (#30)
+- ✅ Servidor para Linux: `build.sh`, tarball, serviço systemd, job no CI (#31)
+- 🧪 Releases no GitHub (`release.yml`, rascunho com os zips/tarball) — pronto, ainda não executado (#32)
+- ✅ `build.bat` validado em cache limpo: SHA-256 do MySQL, sem internet, disco cheio, sem cargo (#33)
+- ✅ Métricas locais no painel: jogadores, tick, datagramas/mensagens, entidades (#34)
+- ✅ Certificado ML-DSA-65 opcional (`tls_signature = "ml-dsa-65"`) (ADR 0012) (#35)
+
+## Próximos passos (sem issue ainda)
+
+- ⏳ Executar o roteiro de validação no jogo real e corrigir o que o `verificacao.toml` apontar
+- ⏳ Comandos de administração também pelo console (`hlmp-server` sem painel)
+- ⏳ Lista pública de servidores no launcher (opcional, sem telemetria)
+- ⏳ Linha de visão/terreno no servidor (hoje alcance só por distância; criaturas andam em linha reta)
+- ⏳ Persistir vida/recargas entre sessões e repor estoque das lojas sem reiniciar
+- ⏳ Teste de carga com 1000 jogadores (`hlmp-bot` em massa)
+- ⏳ `mysqld` órfão no Linux se o servidor morrer com `kill -9` (documentado no LEIA-ME)

@@ -25,6 +25,7 @@ estado. Certificado autoassinado gerado pelo servidor e **fixado por fingerprint
 
 - Uma porta UDP só (7777). Fácil de liberar no roteador.
 - O jogador precisa do fingerprint do servidor (o launcher tem o campo; o servidor o exibe ao iniciar).
-- `ring` está marcado como obsoleto no rustls por não ter troca de chaves pós-quântica. Migrar para
-  `aws-lc-rs` está no roadmap; o uso está concentrado em `hlmp_net::tls::crypto_provider`.
+- **Atualizado pelo [ADR 0008](0008-criptografia.md):** o provedor agora é `aws-lc-rs` (no lugar do
+  `ring`), com troca de chaves pós-quântica `X25519MLKEM768`.
+- O portal de contas (cadastro e login) usa TCP numa segunda porta ([ADR 0006](0006-portal-de-contas-tcp.md)).
 - `ControlRecv::recv` não é cancel-safe; use `spawn_reader` dentro de `select!`.

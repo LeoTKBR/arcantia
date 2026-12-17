@@ -1,67 +1,108 @@
 # HLMP — Hogwarts Legacy Multiplayer
 
-Servidor dedicado, launcher e mod em **Rust** para jogar Hogwarts Legacy em grupo.
+Servidor dedicado, launcher e mod em **Rust** para jogar Hogwarts Legacy num **mundo público** compartilhado.
 
 > Projeto de fã, sem afiliação com Warner Bros. Games, Avalanche Software ou Wizarding World. Requer uma cópia
-> legítima do jogo. Nenhum arquivo do jogo é distribuído aqui.
+> legítima do jogo, aberta sempre pela loja (Steam/Epic). Nenhum arquivo do jogo é distribuído aqui.
 
 ```
- Jogador                                  Servidor
-┌──────────────────────────────┐        ┌─────────────────┐
-│ hlmp-launcher (GUI)          │        │ hlmp-server     │
-│   └─ inicia o jogo + injeta  │        │  (Windows/Linux)│
-│ HogwartsLegacy.exe           │  QUIC  │                 │
-│   └─ hlmp_mod.dll  ◄─────────┼───────►│  mundo          │
-└──────────────────────────────┘  UDP   └─────────────────┘
+ Jogador                                        Dono do servidor
+┌────────────────────────────────┐            ┌──────────────────────────────┐
+│ hlmp-launcher                  │ TCP 7778   │ hlmp-host (painel) ou        │
+│   contas · personagem ─────────┼───────────►│ hlmp-server (console)        │
+│   abre o jogo + injeta         │            │   portal de contas           │
+│ HogwartsLegacy.exe             │ QUIC/UDP   │   mundo único (até 1000+)    │
+│   └─ hlmp_mod.dll  ◄───────────┼───────────►│   MySQL gerenciado · UPnP    │
+└────────────────────────────────┘ 7777       └──────────────────────────────┘
 ```
+
+O **servidor é a fonte de verdade**: contas, personagem (casa, corpo, visual), posição, XP e regras de
+combate ficam no banco dele. O jogo só executa o que o servidor manda.
 
 ## Estado
 
 | Peça | Situação |
 |---|---|
-| Servidor | ✅ funcional: entrar/sair, status, chat, snapshots de posição, senha, limites |
-| Launcher | ✅ funcional: lista de servidores, teste de conexão, perfil, iniciar + injetar |
-| Mod: rede e sincronização | ✅ testado ponta a ponta sem o jogo |
-| Mod: leitura da engine | 🔄 implementado, **ainda não validado no jogo** (fase 1) |
-| Mod: personagens remotos visíveis | ⏳ fase 2 |
+| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP, saves, MySQL gerenciado, UPnP; Windows e Linux |
+| Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, métricas, configurações, registro |
+| Launcher | ✅ cadastro/login, criação de personagem, regras do servidor, detecção Steam/Epic, abrir + injetar, status do mod |
+| Mod: rede, sincronização, HUD (lógica), reconexão | ✅ testado ponta a ponta **sem o jogo** (jogadores, feitiços, criaturas) |
+| Mod: engine (mundo, visual, bonecos, criaturas, feitiços, HUD no canvas, hora/clima) | 🧪 implementado, **compila, mas não foi validado no jogo** — roteiro em [mod-runtime.md](docs/mod-runtime.md) |
 
 Detalhes em [docs/roadmap.md](docs/roadmap.md).
 
-## Começo rápido
+## Para jogadores
+
+1. Baixe `hlmp-launcher-<versão>-windows.zip` e extraia (launcher e `hlmp_mod.dll` na mesma pasta).
+2. Abra `hlmp-launcher.exe` e adicione o endereço que o dono do servidor passou.
+3. Crie sua conta, escolha casa e corpo e clique em **JOGAR**. Na primeira entrada, o criador de personagem
+   do jogo abre para você definir o visual, que fica salvo no servidor.
+
+## Hospedando um servidor
+
+1. Baixe `hlmp-server-<versão>-windows.zip` (ou gere com `build.bat`) e extraia numa pasta própria.
+2. Abra **`hlmp-host.exe`** → **Iniciar servidor**. O MySQL, o certificado e a chave de dados são criados
+   sozinhos em `data\`.
+3. Ajuste `server.toml` (ou a aba **Configurações**): nome, vagas, cadastro (aberto, código fixo ou só com
+   convite), **modo de combate** (`no_pvp`, `pvp`, `pvp_enforced`), vida e reaparecimento, saves (autosave
+   padrão de 1 h), área de visão, hora do dia e clima.
+4. Portas: **UDP 7777** (jogo) e **TCP 7778** (contas). O UPnP tenta abri-las no roteador; para o Firewall
+   do Windows, rode `liberar-firewall.bat` uma vez.
+5. Compartilhe o endereço mostrado no painel. Faça **backup da pasta `data\`**.
+
+Monstros, NPCs, lojas, itens, feitiços e spawns personalizados: [config/content/README.md](config/content/README.md).
+Moderação (banir, avisos, convites) e métricas: [docs/painel.md](docs/painel.md).
+
+**Linux** (servidor de console, sem painel): `build.sh` gera `hlmp-server-<versão>-linux-x86_64.tar.gz`;
+veja `packaging/server-linux/LEIA-ME.txt`.
+
+## Desenvolvimento
 
 ```bash
 cargo test --workspace                                          # tudo verde?
-cargo run -p hlmp-server -- --config config/server.example.toml # anote o fingerprint
+cargo run -p hlmp-host -- --config config/server.example.toml   # painel do servidor
 cargo run -p hlmp-bot -- --fingerprint <fingerprint> --count 2  # jogadores de teste
 cargo build-client                                              # DLL + launcher (release)
 target/release/hlmp-launcher.exe
 ```
 
+Pacotes de distribuição em `builds\` (launcher e servidor separados, com MySQL e configuração):
+
+```bat
+build.bat            :: release + builds\launcher, builds\server, builds\*.zip
+build.bat --check    :: roda antes fmt, sdk-check, clippy e testes
+```
+
+```bash
+sh ./build.sh        # Linux: builds/server-linux + tarball do servidor
+```
+
+Releases: o workflow `.github/workflows/release.yml` gera um rascunho de release com os pacotes ao
+enviar uma tag `v*`.
+
 Passo a passo completo: [docs/development.md](docs/development.md).
-
-## Hospedando um servidor
-
-1. `cargo build --release -p hlmp-server` (ou use o binário da release).
-2. Copie `config/server.example.toml` para `config/server.toml` e ajuste nome, vagas e senha.
-3. `hlmp-server --config config/server.toml`.
-4. Libere a porta **UDP 7777** no firewall/roteador.
-5. Divulgue **endereço + fingerprint** (aparece no log ao iniciar; fica estável enquanto `data/tls/` existir).
 
 ## Estrutura
 
 ```
 crates/
-  hlmp-protocol/   mensagens, codec, validação (puro)
-  hlmp-net/        QUIC + TLS com fingerprint
-  hlmp-server/     servidor dedicado
+  hlmp-protocol/   mensagens, codec, validação, regras (puro)
+  hlmp-net/        QUIC + TLS (fingerprint, troca de chaves pós-quântica), portal de contas
+  hlmp-server/     servidor: net/ world/ db/ security/ content/ + Host
+  hlmp-host/       painel gráfico do servidor
+  hlmp-ui/         tema, artes e widgets compartilhados
   hlmp-sdk/        tipagens do jogo (núcleo UE + gerado do dump)
-  hlmp-mod/        DLL injetada no jogo
-  hlmp-launcher/   interface do jogador
+  hlmp-mod/        DLL injetada: handoff/ runtime/ sync/ game/ ue/
+  hlmp-launcher/   interface do jogador: ui/ platform/
 tools/
   sdk-gen/         gerador de tipagens + inspect/find no dump
   hlmp-bot/        jogadores simulados
+  assets/          geração de artes (Pixellab)
+  secrets/         wrappers que carregam chaves de keys/ sem expô-las
+assets/            artes aprovadas (ui/*.png, icons/*.ico)
+config/            server.example.toml + content/ (criaturas, NPCs, itens, feitiços, spawns)
+packaging/         LEIA-ME e scripts dos pacotes
 sdk/               dump do jogo (headers) + bindings.toml
-config/            exemplos de configuração
 docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
 ```
 
@@ -69,4 +110,6 @@ docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
 
 - [Arquitetura](docs/architecture.md) · [Protocolo](docs/protocol.md) · [Runtime do mod](docs/mod-runtime.md)
 - [SDK e gerador](docs/sdk.md) · [Desenvolvimento](docs/development.md) · [Roadmap](docs/roadmap.md)
+- [Painel do servidor](docs/painel.md)
+- [Decisões (ADRs)](docs/adr/) · [Migrações do banco](crates/hlmp-server/migrations/README.md)
 - Regras para agentes de IA: [CLAUDE.md](CLAUDE.md)

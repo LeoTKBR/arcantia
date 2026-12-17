@@ -12,20 +12,29 @@ Leia antes de mudanças grandes: [docs/architecture.md](docs/architecture.md), [
 |---|---|---|
 | `crates/hlmp-protocol` | Mensagens, codec (postcard), validação, ticket do launcher. **Puro, sem IO.** | todas |
 | `crates/hlmp-net` | Transporte QUIC (quinn), TLS com fingerprint, stream de controle, cliente | todas |
-| `crates/hlmp-server` | Servidor dedicado (lib + bin). Mundo = ator único, sem locks | todas |
+| `crates/hlmp-server` | Servidor (lib + bin console): `net/` (portal de contas TCP, sessão QUIC, UPnP), `world/` (ator, área de interesse, combate, criaturas/IA, economia, relógio, saves, progressão), `db/` (MySQL/memória, um arquivo por domínio), `security/`, `content/`, `host.rs`, `admin.rs` (moderação/convites) | todas |
+| `crates/hlmp-host` | Painel gráfico do servidor (egui) sobre `hlmp_server::host::Host`: jogadores, moderação, métricas, configurações ([docs/painel.md](docs/painel.md)) | Windows (compila em todas) |
+| `crates/hlmp-ui` | Tema bruxo, artes embutidas (`assets/ui`) e widgets do launcher e do painel | todas |
 | `crates/hlmp-sdk` | Tipagens do jogo: `ue.rs` (núcleo UE escrito à mão) + `generated.rs` (gerado) | todas |
-| `crates/hlmp-mod` | DLL injetada: rede, sincronização, acesso à engine (`ue/`, `game/`) | Windows (lógica pura testável em todas) |
-| `crates/hlmp-launcher` | GUI egui: servidores, perfil, iniciar jogo + injetar DLL | Windows |
+| `crates/hlmp-mod` | DLL injetada: `handoff/` (ticket, status, config), `runtime/` (orquestração, bootstrap, rede, reconexão), `sync/` (bonecos, entidades, feitiços, relógio), `hud/`, `game/`, `ue/` | Windows (lógica pura testável em todas) |
+| `crates/hlmp-launcher` | GUI egui: `ui/` (servidores, conta, personagem, jogar) e `platform/` (detectar jogo, abrir pela loja, injetar) | Windows |
+| `crates/hlmp-server/migrations` | Migrações SQL numeradas (nunca edite uma já aplicada) | — |
 | `tools/sdk-gen` | Lê `sdk/headers` → gera `hlmp-sdk/src/generated.rs`; comandos `inspect`/`find` | todas |
 | `tools/hlmp-bot` | Jogadores falsos andando em círculo (testes sem o jogo) | todas |
+| `tools/secrets`, `tools/assets` | Wrappers que carregam chaves de `keys/` no processo filho; geração de artes no Pixellab | Node |
+| `assets/` | Artes aprovadas: `ui/*.png` (embutidas), `icons/*.ico` (ícones dos `.exe`), `pixellab/assets.json` | — |
+| `config/` | `server.example.toml` (modelo comentado) e `content/` (criaturas, NPCs, itens, feitiços, spawns + README) | — |
+| `packaging/` | LEIA-ME e scripts copiados pelo `build.bat` (Windows, CRLF) e pelo `build.sh` (`server-linux/`, LF) | — |
+| `.github/workflows` | `ci.yml` (Windows + Linux) e `release.yml` (tag `v*` → release em rascunho com os pacotes) | — |
 | `sdk/headers` | Dump bruto do jogo (7.380 headers). **Somente leitura.** | — |
 | `sdk/dumps` | GNames/GObjects (~230 MB, fora do git). **Somente leitura.** | — |
 | `sdk/bindings.toml` | Lista de tipos do dump expostos ao Rust | — |
 | `docs/` | Arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs | — |
 
 Grafo de dependências (não crie ciclos nem atalhos):
-`protocol ← net ← {server, mod, launcher, bot}` · `sdk ← mod` · `sdk-gen` não depende de nenhum crate interno.
-O **servidor nunca depende de `hlmp-sdk`**: ele não conhece a memória do jogo.
+`protocol ← net ← {server, mod, launcher, bot}` · `server ← host` · `ui ← {host, launcher}` · `sdk ← mod` ·
+`sdk-gen` não depende de nenhum crate interno.
+O **servidor nunca depende de `hlmp-sdk`** (não conhece a memória do jogo) **nem de `hlmp-ui`** (roda sem interface).
 
 ## Comandos
 
@@ -39,10 +48,20 @@ cargo sdk-gen                       # regenera crates/hlmp-sdk/src/generated.rs
 cargo sdk-check                     # falha se generated.rs estiver desatualizado
 cargo sdk-inspect Biped_Player      # classe + cadeia de herança com offsets
 cargo run -p sdk-gen -- find "Wand" --members   # busca em nomes de tipos, campos e funções
-cargo run -p hlmp-server -- --config config/server.example.toml
+cargo run -p hlmp-server -- --config config/server.example.toml   # servidor (console)
+cargo run -p hlmp-host -- --config config/server.example.toml     # painel do servidor
 cargo run -p hlmp-bot -- --address 127.0.0.1:7777 --fingerprint <hex> --count 3
 cargo build-client                  # release de hlmp_mod.dll + hlmp-launcher.exe
+build.bat [--check] [--no-zip] [--no-mysql]   # release + builds\launcher, builds\server, builds\*.zip
+build.bat --mysql-only --mysql-cache <dir>    # só baixa/confere/enxuga o MySQL (teste de máquina limpa)
+sh ./build.sh                       # Linux: builds/server-linux + tarball (servidor de console)
+HLMP_TEST_MYSQL_URL=mysql://... cargo test -p hlmp-server   # testes do banco contra MySQL real
+HLMP_TEST_MANAGED_MYSQL=1 cargo test -p hlmp-server managed  # MySQL gerenciado (sobe/desliga o mysqld)
 ```
+
+`build.bat` é o empacotamento oficial. Binário novo que deve ser distribuído entra na seção "Pacotes" do
+script (launcher ou servidor) e no `LEIA-ME.txt` correspondente em `packaging/`. O script **nunca** pode
+sobrescrever `builds\server\data`, `server.toml` ou `content\` do dono.
 
 ## Definição de pronto (obrigatório antes de dizer que terminou)
 
@@ -72,8 +91,20 @@ cargo build-client                  # release de hlmp_mod.dll + hlmp-launcher.ex
 
 - **Servidor é a autoridade.** Revalide tudo que vem do cliente (`hlmp_protocol::validate`). Nunca confie em
   posição, velocidade, apelido ou texto de chat do cliente.
-- **Mundo do servidor = ator.** Estado só em `world.rs`, alterado via `WorldCmd`. Não adicione `Mutex` em estado
-  de jogo; adicione um comando.
+- **Servidor é a fonte de verdade.** Conta, personagem, visual, posição, XP e regras vêm do banco do servidor; o
+  cliente só executa. O mod nunca decide progresso, dano ou abate, apenas relata para o servidor validar.
+- **Mundo público único**, sem salas nem "lobby" (o canal TCP de cadastro/login é o **portal de contas**).
+  Escala para 1000+ jogadores: estado por tick passa pela área de interesse (`world/interest.rs`); mensagens de
+  controle precisam caber em `MAX_FRAME_SIZE` e não podem lotar a fila de saída (`OUTBOUND_CAPACITY`).
+- **Mundo do servidor = ator.** Estado só em `world/`, alterado via `WorldCmd`. Não adicione `Mutex` em estado
+  de jogo; adicione um comando. IO de banco fica fora do ator (`PersistCmd` → `persist_loop`).
+- **Banco:** migração nova = arquivo novo em `crates/hlmp-server/migrations` (nunca edite uma aplicada, nem
+  comentários); SQL estático (sqlx 0.9); equivalente em `MemoryDb`; dado sensível cifrado ou com hash
+  (ver `migrations/README.md`).
+- **Configuração do dono** em TOML (`server.toml`, `content/`), validada ao iniciar, com comentários em pt-BR
+  no modelo `config/server.example.toml`. Opção nova ⇒ modelo + validação + painel (`hlmp-host/src/settings.rs`).
+- **Interfaces** (launcher e painel) usam `hlmp-ui` (tema, artes, widgets). Arte nova: Pixellab →
+  `assets/generated/` → revisão → `assets/ui/`. Sem nomes, brasões ou logos oficiais da franquia.
 - **Canais de rede:** eventos que não podem se perder (entrar/sair, chat, feitiço lançado) → stream de controle
   (`ServerMessage`/`ClientMessage`). Estado contínuo (posição a cada tick) → datagrama (`*Datagram`).
   Datagramas precisam caber em ~1200 bytes (há teste em `codec.rs`).
@@ -103,6 +134,14 @@ cargo build-client                  # release de hlmp_mod.dll + hlmp-launcher.ex
 - Inclua em `bindings.toml` apenas o que o código usa, com um comentário dizendo para quê.
 - Buscas no dump bruto: use `Grep` com `glob: "*.h"` em `sdk/headers`; os dumps em `sdk/dumps` têm ~50 MB cada,
   então nunca os leia inteiros (use Grep com padrão específico e `head_limit`).
+
+## Segredos (.env) — regra absoluta
+
+- **Nunca leia, imprima, copie ou "confira" os valores de arquivos `.env`** nem de nada em `keys/`.
+  Segredos ficam só em `keys/<serviço>.env` (fora do git — o repositório remoto é **público**).
+- Um hook (`.claude/hooks/protect-env.mjs`) bloqueia esses acessos; não tente contorná-lo.
+- Para usar uma chave, siga a skill [`.claude/skills/env-secrets/SKILL.md`](.claude/skills/env-secrets/SKILL.md):
+  wrappers em `tools/secrets/` carregam a chave direto no processo filho (ex.: MCP `pixellab` em `.mcp.json`).
 
 ## Segurança e legal
 
