@@ -92,10 +92,14 @@ while [ $# -gt 0 ]; do
         --mysql-only) MYSQL_ONLY=1 ;;
         --no-build) DO_BUILD=0 ;;
         --mysql-cache)
-            [ $# -ge 2 ] && [ -n "$2" ] || { err "--mysql-cache precisa de uma pasta."; usage; exit 2; }
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                err "--mysql-cache precisa de uma pasta."; usage; exit 2
+            fi
             MYSQL_CACHE=$(absolute "$2"); shift ;;
         --out)
-            [ $# -ge 2 ] && [ -n "$2" ] || { err "--out precisa de uma pasta."; usage; exit 2; }
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                err "--out precisa de uma pasta."; usage; exit 2
+            fi
             OUT=$(absolute "$2"); shift ;;
         -h|--help) usage; exit 0 ;;
         *) err "Opção desconhecida: $1"; usage; exit 2 ;;
