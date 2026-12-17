@@ -24,7 +24,12 @@ cargo run -p hlmp-host -- --config config/server.example.toml
 
 ## Abas
 
-- **Painel**: iniciar/parar, endereço para divulgar, UPnP/CGNAT, saves ("Salvar todos agora").
+- **Painel**: iniciar/parar, saves ("Salvar todos agora") e **Como entrar**:
+  - o endereço para divulgar e de onde ele funciona (internet, VPN ou só a rede local), e os outros endereços;
+  - a situação da rede. "Aberto" só aparece com prova: o endereço respondeu ao teste ou alguém de fora entrou;
+  - **O que fazer**, com os números desta rede (página do roteador, porta, IP da máquina);
+  - **Verificar de novo** e **Abrir página do roteador**. A verificação também se repete sozinha
+    ([ADR 0014](adr/0014-como-chegar-no-servidor.md)).
 - **Jogadores**: lista preparada para 1000+ jogadores.
   - Atualiza a cada 2 s pelo controlador; filtro e ordenação só são refeitos quando a lista, a
     busca ou a ordenação mudam (nada é ordenado a cada quadro).

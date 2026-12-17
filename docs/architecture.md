@@ -31,7 +31,7 @@ flowchart LR
         S[hlmp-server<br/>lib: Host] --> DB[(MySQL gerenciado<br/>data/mysql)]
         S --> C[(content/*.toml)]
     end
-    L -- TCP 7778 + TLS<br/>portal de contas --> S
+    L -- TCP 7777 ou 7778 + TLS<br/>portal de contas --> S
     M <-- QUIC/UDP 7777<br/>controle + datagramas --> S
     B[hlmp-bot] <-- QUIC --> S
 ```
@@ -75,7 +75,7 @@ flowchart BT
 |---|---|---|
 | `hlmp-protocol` | Tipos de mensagem, codec, validação, regras (`PvpMode`), portal de contas, ticket | fazer IO, depender de tokio/jogo |
 | `hlmp-net` | QUIC, TLS (pinning + troca de chaves pós-quântica), stream de controle, cliente do portal | conhecer regras de jogo |
-| `hlmp-server` | Portal de contas, sessões, mundo autoritativo, banco, conteúdo, UPnP, `Host` | depender de `hlmp-sdk` ou de UI |
+| `hlmp-server` | Portal de contas, sessões, mundo autoritativo, banco, conteúdo, abertura de portas, `Host` | depender de `hlmp-sdk` ou de UI |
 | `hlmp-host` | Painel gráfico do dono: iniciar/parar, jogadores, configurações, registro | ter regras de servidor próprias (usa `hlmp_server::Host`) |
 | `hlmp-ui` | Tema bruxo, artes do Pixellab embutidas, widgets | conhecer rede ou jogo |
 | `hlmp-sdk` | Layouts de memória e nomes do jogo | acessar memória |
@@ -85,13 +85,15 @@ flowchart BT
 ## Servidor (`crates/hlmp-server/src`)
 
 ```
-host.rs        Host::start: conteúdo → TLS → chave mestra → banco → servidor → UPnP (usado pelo
+host.rs        Host::start: conteúdo → TLS → chave mestra → banco → servidor → rede (usado pelo
                bin de console e pelo painel)
 lib.rs         start(): sobe portal de contas, endpoint QUIC, mundo e tarefas de persistência
 config.rs      server.toml: [gameplay] (PvP, nível, vida, reaparecimento, área de interesse),
                [rates] (exp, saque, spawn), [chat] (histórico, flood, retenção),
                [world] (relógio e clima), [persistence], [database]...
-net/           accounts.rs (portal TCP) · session.rs (sessão QUIC) · upnp.rs
+net/           accounts.rs (portal TCP) · session.rs (sessão QUIC)
+               · reach/ (como chegar aqui: local.rs placa e VPNs, igd.rs UPnP, pmp.rs NAT-PMP/PCP,
+               public.rs IP público e CGNAT, mod.rs tarefa, estado e passos para o dono)
 world/         mod.rs (ator) · combat.rs (vida, dano, recargas, morte, proteção)
                · entities.rs (spawns e IA de criaturas/NPCs) · economy.rs (inventário, lojas, saque)
                · clock.rs (hora e clima) · interest.rs (grades espaciais) · rng.rs (SplitMix64)
@@ -218,6 +220,7 @@ flowchart TB
 - [ADR 0008 — Criptografia: troca de chaves pós-quântica e dados cifrados em repouso](adr/0008-criptografia.md)
 - [ADR 0009 — Mundo público único com área de interesse e modos PvP](adr/0009-mundo-publico.md)
 - [ADR 0010 — Saves e conteúdo configuráveis em TOML](adr/0010-saves-e-conteudo.md)
-- [ADR 0011 — UPnP e endereço compartilhável](adr/0011-upnp.md)
+- [ADR 0011 — UPnP e endereço compartilhável](adr/0011-upnp.md) (substituído pelo 0014)
 - [ADR 0012 — Assinatura pós-quântica](adr/0012-assinatura-pos-quantica.md)
 - [ADR 0013 — Chat global gravado, curva de níveis, XP por diferença e rates](adr/0013-chat-e-rates.md)
+- [ADR 0014 — Como os jogadores chegam no servidor](adr/0014-como-chegar-no-servidor.md)

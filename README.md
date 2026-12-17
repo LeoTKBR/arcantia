@@ -8,7 +8,7 @@ Servidor dedicado, launcher e mod em **Rust** para jogar Hogwarts Legacy num **m
 ```
  Jogador                                        Dono do servidor
 ┌────────────────────────────────┐            ┌──────────────────────────────┐
-│ hlmp-launcher                  │ TCP 7778   │ hlmp-host (painel) ou        │
+│ hlmp-launcher                  │ TCP 7777   │ hlmp-host (painel) ou        │
 │   contas · personagem ─────────┼───────────►│ hlmp-server (console)        │
 │   abre o jogo + injeta         │            │   portal de contas           │
 │ HogwartsLegacy.exe             │ QUIC/UDP   │   mundo único (até 1000+)    │
@@ -23,7 +23,7 @@ combate ficam no banco dele. O jogo só executa o que o servidor manda.
 
 | Peça | Situação |
 |---|---|
-| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP e níveis, rates (experiência, saque, spawn), chat global gravado, saves, MySQL gerenciado, UPnP; Windows e Linux |
+| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP e níveis, rates (experiência, saque, spawn), chat global gravado, saves, MySQL gerenciado, abertura automática de portas; Windows e Linux |
 | Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, chat, métricas, configurações, registro |
 | Launcher | ✅ cadastro/login, criação de personagem, regras do servidor, detecção Steam/Epic, abrir + injetar, status do mod |
 | Mod: rede, sincronização, HUD (lógica), reconexão | ✅ testado ponta a ponta **sem o jogo** (jogadores, feitiços, criaturas) |
@@ -46,8 +46,9 @@ Detalhes em [docs/roadmap.md](docs/roadmap.md).
 3. Ajuste `server.toml` (ou a aba **Configurações**): nome, vagas, cadastro (aberto, código fixo ou só com
    convite), **modo de combate** (`no_pvp`, `pvp`, `pvp_enforced`), **rates** de experiência, saque e spawn, chat, vida e reaparecimento, saves (autosave
    padrão de 1 h), área de visão, hora do dia e clima.
-4. Portas: **UDP 7777** (jogo) e **TCP 7778** (contas). O UPnP tenta abri-las no roteador; para o Firewall
-   do Windows, rode `liberar-firewall.bat` uma vez.
+4. Porta: **7777, TCP e UDP**. O servidor tenta abri-la no roteador (UPnP, NAT-PMP, PCP); se não der, o
+   painel mostra o passo a passo, inclusive para CGNAT. Para o Firewall do Windows, rode
+   `liberar-firewall.bat` uma vez.
 5. Compartilhe o endereço mostrado no painel. Faça **backup da pasta `data\`**.
 
 Monstros, NPCs, lojas, itens, feitiços e spawns personalizados: [config/content/README.md](config/content/README.md).

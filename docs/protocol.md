@@ -7,10 +7,23 @@ Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 4`). Este document
 | Canal | Transporte | Porta padrão | ALPN | Para quê |
 |---|---|---|---|---|
 | **Jogo** | QUIC sobre **UDP** | 7777 | `hlmp/1` | sessão de jogo: eventos (stream) e estado contínuo (datagramas) |
-| **Portal de contas** | **TCP** + TLS 1.3 | 7778 (jogo + 1) | `hlmp-accounts/1` | status, cadastro, login, criação de personagem |
+| **Portal de contas** | **TCP** + TLS 1.3 | 7777 e 7778 (jogo + 1) | `hlmp-accounts/1` | status, cadastro, login, criação de personagem |
 
 O caminho rápido (posição a cada tick) é UDP. O TCP fica com o que não precisa de baixa latência: uma
-requisição, uma resposta e a conexão fecha. A porta de contas pode ser trocada (`accounts_port`).
+requisição, uma resposta e a conexão fecha.
+
+O portal atende em TCP na porta do jogo e em `accounts_port`, então basta abrir uma porta no roteador.
+
+**Endereço** (`hlmp_protocol::ServerAddress`), o mesmo no launcher e em `public_address`:
+
+| Formato | Jogo (UDP) | Contas (TCP) |
+|---|---|---|
+| `host[:porta]` | `porta` (padrão 7777) | a mesma porta; se não for o portal, a seguinte |
+| `host[:porta]/9000` | `porta` | 9000 |
+| `host[:porta]/outro:9000` | `porta` | `outro:9000` (túneis com um endereço por protocolo) |
+
+IPv6 com porta usa colchetes: `[2001:db8::1]:7777`. Vale sempre a porta digitada: a `game_port` do status é a
+interna do servidor e pode não ser a de fora.
 
 **Comum aos dois:**
 
@@ -54,7 +67,7 @@ Keep-alive de 4 s e timeout de inatividade de 15 s.
 ```mermaid
 sequenceDiagram
     participant L as Launcher
-    participant A as Portal de contas (TCP 7778)
+    participant A as Portal de contas (TCP 7777 ou 7778)
     participant M as Mod (no jogo)
     participant S as Servidor de jogo (UDP 7777)
     L->>A: Status / Register / Login

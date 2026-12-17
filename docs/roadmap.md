@@ -32,7 +32,9 @@ quando houver como testar.
 - ✅ Rates de experiência, saque e spawn; curva de níveis e XP por diferença no PvP Enforced
 - ✅ Saves ao entrar, sair, desligar, manual e autosave configurável (padrão 1 h) (ADR 0010)
 - ✅ Conteúdo em TOML: criaturas personalizadas, NPCs e spawns, com validação (ADR 0010)
-- ✅ UPnP, detecção de CGNAT, endereço compartilhável (ADR 0011)
+- ✅ Como chegar no servidor: UPnP, NAT-PMP e PCP, porta única, IP público, CGNAT, VPNs, túneis e IPv6, com
+  passo a passo no painel (ADR 0014). Abertura por UPnP e NAT-PMP testada contra roteadores simulados;
+  PCP e roteadores reais ainda não
 - ✅ Painel do servidor (`hlmp-host`) e launcher com tema bruxo e artes do Pixellab
 - ✅ `build.bat` → `builds/launcher` e `builds/server` (com MySQL e configuração)
 - ✅ Launcher: detecção Steam/Epic, abre pela loja, injeta, acompanha o status do mod
