@@ -43,7 +43,10 @@ pub enum ClientMessage {
     Leave,
     /// Visual escolhido no criador de personagem do jogo. Só é aceito uma vez, enquanto o
     /// personagem ainda não tem visual (`Character::look == None`).
-    SubmitLook(CharacterLook),
+    ///
+    /// `gender` é o corpo escolhido lá: os presets são diferentes por corpo e o criador permite
+    /// trocar o que foi marcado no launcher.
+    SubmitLook { gender: Gender, look: CharacterLook },
     // --- v3 ---
     /// O jogador lançou um feitiço no jogo. O servidor valida (existe, recarga, nível, alcance,
     /// regras de PvP) e decide o resultado; a origem é a posição que o **servidor** conhece.
@@ -89,7 +92,10 @@ pub enum ServerMessage {
         reason: String,
     },
     /// Resposta a [`ClientMessage::SubmitLook`]: visual validado e gravado.
-    LookSaved(CharacterLook),
+    LookSaved {
+        gender: Gender,
+        look: CharacterLook,
+    },
     /// Resposta a [`ClientMessage::SubmitLook`]: visual recusado (motivo legível).
     LookRejected {
         reason: String,

@@ -109,9 +109,14 @@ async fn exercise(store: Store) {
             },
         ],
     };
-    assert!(store.save_look(id, &look, 110).await.unwrap());
     assert!(
-        !store.save_look(id, &look, 111).await.unwrap(),
+        store
+            .save_look(id, Gender::Female, &look, 110)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !store.save_look(id, Gender::Male, &look, 111).await.unwrap(),
         "visual é imutável"
     );
     let t = SavedTransform {

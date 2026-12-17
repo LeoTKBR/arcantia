@@ -97,6 +97,7 @@ impl Store {
     pub async fn save_look(
         &self,
         account_id: AccountId,
+        gender: Gender,
         look: &CharacterLook,
         now: u64,
     ) -> StoreResult<bool> {
@@ -127,8 +128,10 @@ impl Store {
                     .await?;
                 }
                 sqlx::query(
-                    "UPDATE characters SET look_completed_at = ?, updated_at = ? WHERE account_id = ?",
+                    "UPDATE characters SET gender = ?, look_completed_at = ?, updated_at = ? \
+                     WHERE account_id = ?",
                 )
+                .bind(gender_code(gender))
                 .bind(ts(now))
                 .bind(ts(now))
                 .bind(account_id)
@@ -146,6 +149,7 @@ impl Store {
                 if c.look.is_some() {
                     return Ok(false);
                 }
+                c.appearance.gender = gender;
                 c.look = Some(look.clone());
                 Ok(true)
             }

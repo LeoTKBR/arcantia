@@ -25,6 +25,13 @@ async fn recv(session: &mut ClientSession) -> ServerMessage {
     .unwrap()
 }
 
+fn submit(look: CharacterLook) -> ClientMessage {
+    ClientMessage::SubmitLook {
+        gender: Gender::Female,
+        look,
+    }
+}
+
 fn look() -> CharacterLook {
     CharacterLook {
         presets: vec![
@@ -141,24 +148,22 @@ async fn account_and_character_lifecycle() {
     // Visual: inválido é recusado; válido é gravado uma vez
     alice
         .control
-        .send(&ClientMessage::SubmitLook(CharacterLook::default()))
+        .send(&submit(CharacterLook::default()))
         .await
         .unwrap();
     assert!(matches!(
         recv(&mut alice).await,
         ServerMessage::LookRejected { .. }
     ));
-    alice
-        .control
-        .send(&ClientMessage::SubmitLook(look()))
-        .await
-        .unwrap();
-    assert_eq!(recv(&mut alice).await, ServerMessage::LookSaved(look()));
-    alice
-        .control
-        .send(&ClientMessage::SubmitLook(look()))
-        .await
-        .unwrap();
+    alice.control.send(&submit(look())).await.unwrap();
+    assert_eq!(
+        recv(&mut alice).await,
+        ServerMessage::LookSaved {
+            gender: Gender::Female,
+            look: look()
+        }
+    );
+    alice.control.send(&submit(look())).await.unwrap();
     assert!(matches!(
         recv(&mut alice).await,
         ServerMessage::LookRejected { .. }
@@ -368,13 +373,19 @@ async fn join_events_look_and_state_relay() {
     }
 
     // Visual gravado por Bob chega para Alice.
-    bob.control
-        .send(&ClientMessage::SubmitLook(look()))
-        .await
-        .unwrap();
-    assert_eq!(recv(&mut bob).await, ServerMessage::LookSaved(look()));
+    bob.control.send(&submit(look())).await.unwrap();
+    assert_eq!(
+        recv(&mut bob).await,
+        ServerMessage::LookSaved {
+            gender: Gender::Female,
+            look: look()
+        }
+    );
     match recv(&mut alice).await {
-        ServerMessage::PlayerUpdated(info) => assert_eq!(info.look, Some(look())),
+        ServerMessage::PlayerUpdated(info) => {
+            assert_eq!(info.look, Some(look()));
+            assert_eq!(info.appearance.gender, Gender::Female);
+        }
         other => panic!("esperava PlayerUpdated, veio {other:?}"),
     }
 

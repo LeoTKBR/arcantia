@@ -264,7 +264,10 @@ fn run(engine: &Arc<Engine>, line: &str) -> Result<String> {
                 let items: Vec<(usize, (u64, usize))> = TRACE
                     .lock()
                     .ok()
-                    .and_then(|t| t.as_ref().map(|m| m.iter().map(|(k, v)| (*k, *v)).collect()))
+                    .and_then(|t| {
+                        t.as_ref()
+                            .map(|m| m.iter().map(|(k, v)| (*k, *v)).collect())
+                    })
                     .unwrap_or_default();
                 let mut lines: Vec<String> = items
                     .iter()

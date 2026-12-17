@@ -1,6 +1,6 @@
-# Protocolo de rede (versão 4)
+# Protocolo de rede (versão 5)
 
-Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 4`). Este documento acompanha o código.
+Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 5`). Este documento acompanha o código.
 
 ## Dois canais, dois transportes
 
@@ -85,7 +85,7 @@ sequenceDiagram
         S->>M: ChatHistory (últimas mensagens do chat, se houver)
         S-->>Outros: PlayerJoined
         opt personagem sem visual
-            M->>S: SubmitLook(CharacterLook) (resultado do criador do jogo)
+            M->>S: SubmitLook { gender, look } (resultado do criador do jogo)
             S->>M: LookSaved / LookRejected
         end
         S->>M: EntitiesSpawned (criaturas/NPCs próximos, em lotes)
@@ -116,7 +116,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `StatusRequest` | consulta de status pelo canal QUIC (legado; o launcher usa o portal de contas) |
 | `Chat { text }` | chat global (máx. 256 caracteres, limpo, validado e com limite de envio no servidor) |
 | `Leave` | saída voluntária (dispara o save de logout) |
-| `SubmitLook(CharacterLook)` | visual criado no criador do jogo; aceito só se o personagem ainda não tem visual |
+| `SubmitLook { gender, look }` | corpo e visual escolhidos no criador do jogo; aceito só se o personagem ainda não tem visual |
 | `CastSpell { spell, target }` (v3) | o jogador lançou um feitiço no jogo; `spell` é o id do conteúdo (o mod traduz pelo `SpellInfo.effect`). O servidor valida existência, nível, recarga, alcance (a partir da posição que **ele** conhece), alvo e regras de PvP |
 | `Respawn` (v3) | pedido para reaparecer depois de derrotado (após `[gameplay] respawn_secs`) |
 | `Interact { entity }` (v3) | falar com um NPC próximo; resposta `Dialogue` |
@@ -133,7 +133,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `Chat { from, text }` | chat (inclusive o do próprio remetente) |
 | `Notice { text }` | aviso do servidor |
 | `Kicked { reason }` | o servidor vai encerrar a conexão (expulsão, desligamento, login em outro lugar) |
-| `LookSaved(CharacterLook)` / `LookRejected { reason }` | resposta a `SubmitLook` |
+| `LookSaved { gender, look }` / `LookRejected { reason }` | resposta a `SubmitLook` |
 | `ExperienceGained { amount, total, level, reason }` (`amount` é `u64` desde a v4) | XP concedido, já com o rate pelo servidor (ex.: abate em PvP Enforced, criatura derrotada) |
 | `SpellCast { caster, spell, target }` (v3) | alguém por perto lançou um feitiço (efeito visual) |
 | `SpellRejected { spell, reason }` (v3) | o `CastSpell` do próprio jogador foi recusado (motivo legível) |
@@ -254,3 +254,4 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 | 2 | portal de contas TCP (cadastro/login/personagem), `Hello` com token, personagem e visual do banco, `SubmitLook`, `ServerRules` (PvP), `ExperienceGained`, troca de chaves pós-quântica |
 | 3 | combate (`CastSpell`, `Damaged`, `Died`, `Respawn`), criaturas e NPCs (`EntitiesSpawned`, `ServerDatagram::Entities`), inventário, saque e lojas (`Interact`, `Dialogue`, `BuyItem`), hora do dia e clima (`WorldTime`); `Welcome` com vida, nível, XP, inventário, feitiços e relógio |
 | 4 | histórico do chat (`ChatHistory`), rates e limite de níveis em `ServerRules` (sai `pvp_kill_xp`), `ExperienceGained.amount` em 64 bits |
+| 5 | `SubmitLook`/`LookSaved` levam o corpo (`Gender`) escolhido no criador do jogo, que substitui o marcado no launcher |

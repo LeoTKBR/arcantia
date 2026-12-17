@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use hlmp_net::{ControlRecv, ControlSend, ControlStream, NetError};
 use hlmp_protocol::{
-    CharacterLook, ClientDatagram, ClientMessage, Hello, PROTOCOL_VERSION, PlayerId, RejectReason,
-    ServerMessage, codec, validate,
+    CharacterLook, ClientDatagram, ClientMessage, Gender, Hello, PROTOCOL_VERSION, PlayerId,
+    RejectReason, ServerMessage, codec, validate,
 };
 use quinn::Connection;
 use tokio::sync::mpsc;
@@ -329,13 +329,17 @@ async fn write_outbound(
 }
 
 /// Visual enviado pelo mod após o criador de personagem: valida, grava uma única vez e avisa.
-async fn submit_look(ctx: &PlayerCtx, look: CharacterLook) -> Result<(), &'static str> {
-    let reply = match validate::character_look(&look) {
+async fn submit_look(
+    ctx: &PlayerCtx,
+    gender: Gender,
+    look: CharacterLook,
+) -> Result<(), &'static str> {
+    let reply = match validate::created_character(gender, &look) {
         Err(why) => ServerMessage::LookRejected { reason: why },
         Ok(()) => match ctx
             .shared
             .store
-            .save_look(ctx.account_id, &look, crate::now_unix())
+            .save_look(ctx.account_id, gender, &look, crate::now_unix())
             .await
         {
             Ok(true) => {
@@ -344,11 +348,12 @@ async fn submit_look(ctx: &PlayerCtx, look: CharacterLook) -> Result<(), &'stati
                     .world
                     .send(WorldCmd::LookSaved {
                         account_id: ctx.account_id,
+                        gender,
                         look: look.clone(),
                     })
                     .await
                     .map_err(|_| "world closed")?;
-                ServerMessage::LookSaved(look)
+                ServerMessage::LookSaved { gender, look }
             }
             Ok(false) => ServerMessage::LookRejected {
                 reason: "o visual deste personagem já foi definido".into(),
@@ -384,8 +389,8 @@ async fn read_inbound(connection: &Connection, recv: ControlRecv, ctx: &PlayerCt
                         return "world closed";
                     }
                 }
-                Ok(ClientMessage::SubmitLook(look)) => {
-                    if let Err(reason) = submit_look(ctx, look).await {
+                Ok(ClientMessage::SubmitLook { gender, look }) => {
+                    if let Err(reason) = submit_look(ctx, gender, look).await {
                         return reason;
                     }
                 }

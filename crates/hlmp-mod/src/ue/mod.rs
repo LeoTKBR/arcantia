@@ -15,9 +15,9 @@
 pub mod call;
 #[cfg(feature = "dev-console")]
 pub mod console;
+pub mod diagnostics;
 #[cfg(feature = "dev-console")]
 pub mod dump;
-pub mod diagnostics;
 pub mod events;
 pub mod hooks;
 pub mod input;

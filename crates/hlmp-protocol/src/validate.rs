@@ -85,6 +85,14 @@ pub fn character_choice(house: House, gender: Gender) -> Result<(), String> {
     Ok(())
 }
 
+/// Corpo e visual enviados pelo mod depois do criador de personagem.
+pub fn created_character(gender: Gender, look: &CharacterLook) -> Result<(), String> {
+    if gender == Gender::Unknown {
+        return Err("tipo de corpo não informado".into());
+    }
+    character_look(look)
+}
+
 /// Visual enviado pelo mod: slots sem repetição, obrigatórios presentes e nomes de preset
 /// com formato de `FName` seguro (letras ASCII, dígitos, `_` e `-`).
 pub fn character_look(look: &CharacterLook) -> Result<(), String> {

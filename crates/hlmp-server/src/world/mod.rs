@@ -35,9 +35,9 @@ use std::time::{Duration, Instant};
 
 use hlmp_protocol::{
     Actor, Character, CharacterLook, ChatEntry, DamageEvent, Dialogue, ENTITY_BATCH_MAX, EntityId,
-    EntitySnapshot, EntityState, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo, PlayerSnapshot,
-    PlayerState, RejectReason, SavedTransform, ServerDatagram, ServerMessage, ServerStatus,
-    ShopOffer, Snapshot, SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
+    EntitySnapshot, EntityState, Gender, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo,
+    PlayerSnapshot, PlayerState, RejectReason, SavedTransform, ServerDatagram, ServerMessage,
+    ServerStatus, ShopOffer, Snapshot, SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
 };
 use quinn::Connection;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -138,6 +138,7 @@ pub enum WorldCmd {
     /// O visual do personagem foi gravado no banco (pela sessão): atualizar e avisar todos.
     LookSaved {
         account_id: AccountId,
+        gender: Gender,
         look: CharacterLook,
     },
     Status {
@@ -379,6 +380,7 @@ struct Departed {
     left_at: f64,
     /// Ver [`Player::touched`]: gravado de novo antes de ser esquecido.
     touched: bool,
+    gender: Gender,
     look: Option<CharacterLook>,
     transform: Option<SavedTransform>,
     progress: Progress,
@@ -586,7 +588,11 @@ impl World {
             WorldCmd::Leave { player_id } => self.leave(player_id),
             WorldCmd::State { player_id, state } => self.update_state(player_id, state),
             WorldCmd::Chat { player_id, text } => self.chat(player_id, &text),
-            WorldCmd::LookSaved { account_id, look } => self.look_saved(account_id, look),
+            WorldCmd::LookSaved {
+                account_id,
+                gender,
+                look,
+            } => self.look_saved(account_id, gender, look),
             WorldCmd::Status { reply } => {
                 let _ = reply.send(self.status());
             }
@@ -711,7 +717,10 @@ impl World {
         if let Some(d) = &departed {
             req.progress = d.progress;
             req.inventory = d.inventory.clone();
-            req.character.look = d.look.clone().or(req.character.look);
+            if let Some(look) = &d.look {
+                req.character.appearance.gender = d.gender;
+                req.character.look = Some(look.clone());
+            }
             req.character.spawn = d.transform.or(req.character.spawn);
         }
         let touched = departed.as_ref().is_some_and(|d| d.touched);
@@ -829,6 +838,7 @@ impl World {
                         .transform()
                         .filter(validate::saved_transform)
                         .or(player.spawn),
+                    gender: player.info.appearance.gender,
                     look: player.info.look,
                     progress: player.progress,
                     inventory: player.inventory,
@@ -848,16 +858,18 @@ impl World {
     }
 
     /// Visual gravado no banco. Pela conta: a gravação pode terminar depois de uma reconexão.
-    fn look_saved(&mut self, account_id: AccountId, look: CharacterLook) {
+    fn look_saved(&mut self, account_id: AccountId, gender: Gender, look: CharacterLook) {
         let online = self
             .players
             .iter_mut()
             .find(|(_, p)| p.account_id == account_id);
         if let Some((&id, player)) = online {
+            player.info.appearance.gender = gender;
             player.info.look = Some(look);
             let info = player.info.clone();
             self.broadcast(ServerMessage::PlayerUpdated(info), Some(id));
         } else if let Some(d) = self.departed.get_mut(&account_id) {
+            d.gender = gender;
             d.look = Some(look);
         }
     }
@@ -2054,7 +2066,7 @@ mod tests {
     use hlmp_protocol::codec::{MAX_FRAME_SIZE, encode_frame};
     use hlmp_protocol::validate::{NICKNAME_MAX, PRESET_NAME_MAX};
     use hlmp_protocol::{
-        Appearance, AvatarPreset, AvatarSlot, Gender, House, ItemStack, ServerMessage, ServerRules,
+        Appearance, AvatarPreset, AvatarSlot, House, ItemStack, ServerMessage, ServerRules,
     };
 
     use super::*;

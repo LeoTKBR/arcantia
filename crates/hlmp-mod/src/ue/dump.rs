@@ -74,7 +74,11 @@ thread_local! {
 fn read_checked<T: Copy>(addr: usize) -> Option<T> {
     let end = addr.checked_add(size_of::<T>())?;
     let ok = READABLE.with_borrow_mut(|map| {
-        if map.range(..=addr).next_back().is_some_and(|(_, e)| *e >= end) {
+        if map
+            .range(..=addr)
+            .next_back()
+            .is_some_and(|(_, e)| *e >= end)
+        {
             return true;
         }
         match readable_until(addr) {
@@ -141,7 +145,10 @@ pub fn dump(engine: &Engine, dir: &Path) -> Result<String> {
             )
         } else if kind == "Enum" || kind == "UserDefinedEnum" {
             enums += 1;
-            (format!("{}_struct.h", d.package(obj)), d.enumeration(obj, &kind))
+            (
+                format!("{}_struct.h", d.package(obj)),
+                d.enumeration(obj, &kind),
+            )
         } else if kind == "Class" || kind.ends_with("GeneratedClass") {
             classes += 1;
             (
@@ -251,8 +258,7 @@ impl Dumper<'_> {
 
     fn props(&self, strukt: usize) -> Vec<Prop> {
         let mut out = Vec::new();
-        let mut f: usize =
-            read_checked(strukt + reflection::USTRUCT_CHILD_PROPERTIES).unwrap_or(0);
+        let mut f: usize = read_checked(strukt + reflection::USTRUCT_CHILD_PROPERTIES).unwrap_or(0);
         while f != 0 && out.len() < 4000 {
             out.push(self.prop(f));
             f = read_checked(f + reflection::FFIELD_NEXT).unwrap_or(0);
@@ -317,16 +323,15 @@ impl Dumper<'_> {
             "SoftObjectProperty" => format!("struct TSoftObjectPtr<{}>", class(0)),
             "SoftClassProperty" => format!("struct TSoftClassPtr<{}>", class(8)),
             "InterfaceProperty" => {
-                format!("struct TScriptInterface<I{}>", ident(&self.name(self.ptr(p, 0))))
+                format!(
+                    "struct TScriptInterface<I{}>",
+                    ident(&self.name(self.ptr(p, 0)))
+                )
             }
             "StructProperty" => format!("struct F{}", ident(&self.name(self.ptr(p, 0)))),
             "ArrayProperty" => format!("struct TArray<{}>", self.inner(p, 0)),
             "SetProperty" => format!("struct TSet<{}>", self.inner(p, 0)),
-            "MapProperty" => format!(
-                "struct TMap<{}, {}>",
-                self.inner(p, 0),
-                self.inner(p, 8)
-            ),
+            "MapProperty" => format!("struct TMap<{}, {}>", self.inner(p, 0), self.inner(p, 8)),
             "DelegateProperty" => "struct FDelegate".into(),
             "MulticastInlineDelegateProperty" => "struct FMulticastInlineDelegate".into(),
             "MulticastSparseDelegateProperty" => "struct FMulticastSparseDelegate".into(),
