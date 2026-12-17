@@ -66,6 +66,9 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 argon2 = "0.6"
 getrandom = "0.4"
 
+# Scripts dos mods do servidor (QuickJS, com limites de tempo e memória).
+rquickjs = { version = "0.15", default-features = false, features = ["std", "disable-assertions"] }
+
 # Erros e logs
 thiserror = "2"
 anyhow = "1"

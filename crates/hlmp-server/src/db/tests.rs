@@ -276,6 +276,28 @@ async fn exercise(store: Store) {
         1
     );
 
+    // O que os mods guardam: chaves exatas (maiúsculas, acentos e espaços contam)
+    let module = format!("mod-{name}");
+    let set = |k: &str, v: &str| (k.to_owned(), Some(v.to_owned()));
+    let changes = BTreeMap::from([
+        set("a", "1"),
+        set("A", "[2]"),
+        set("a ", "3"),
+        set("é", "4"),
+    ]);
+    store.save_mod_storage(&module, &changes, 1).await.unwrap();
+    let changes = BTreeMap::from([set("a", "\"👩\""), ("é".to_owned(), None)]);
+    store.save_mod_storage(&module, &changes, 2).await.unwrap();
+    let kept = BTreeMap::from([("a", "\"👩\""), ("A", "[2]"), ("a ", "3")]);
+    let loaded = store.load_mod_storage(&module).await.unwrap();
+    assert_eq!(
+        loaded,
+        kept.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    );
+    assert!(store.load_mod_storage("outro").await.unwrap().is_empty());
+
     // Sessões de jogo e estatísticas
     let play = store
         .start_play_session(id, 1000, "0.1", None)

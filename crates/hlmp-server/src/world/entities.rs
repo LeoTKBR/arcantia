@@ -14,7 +14,7 @@
 //!
 //! O servidor não conhece o terreno: o movimento é em linha reta e o cliente ajusta ao chão.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use hlmp_protocol::{
@@ -513,6 +513,20 @@ fn choose_attack(e: &mut Entity, dist: f32, now: f64, rng: &mut Rng) -> Option<A
 pub fn respawn_delay(respawn_secs: u32, rate: f64) -> f64 {
     let base = f64::from(respawn_secs);
     (base / rate).max(base.min(FASTEST_RESPAWN_SECS))
+}
+
+/// Posição na lista da entidade `id`. As de `content/` ficam em `id - 1`; as criadas por mods, onde
+/// `mod_entities` diz.
+pub fn index_of(
+    entities: &[Entity],
+    mod_entities: &HashMap<EntityId, usize>,
+    id: EntityId,
+) -> Option<usize> {
+    let idx = match mod_entities.get(&id) {
+        Some(&idx) => idx,
+        None => (id as usize).checked_sub(1)?,
+    };
+    (entities.get(idx)?.id == id).then_some(idx)
 }
 
 /// Cria as entidades de todos os spawns habilitados. Ids começam em 1. Com `count > 1` e

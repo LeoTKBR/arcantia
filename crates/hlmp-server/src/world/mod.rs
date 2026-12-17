@@ -12,7 +12,7 @@
 //! [`combat`] (vida, dano, recargas, morte, proteção), [`entities`] (spawns e IA das
 //! criaturas/NPCs), [`economy`] (inventário, lojas, saque), [`clock`] (hora e clima),
 //! [`progression`] (XP/nível/PvP), [`chat`] (histórico e limite de envio), [`interest`] (quem vê
-//! o quê) e [`rng`].
+//! o quê) e [`rng`]. [`mods`] liga o mundo aos scripts do dono, sem nunca esperar por eles.
 //!
 //! Escala: tudo que é por tick usa grades espaciais ([`interest::Grid`]) — a IA só procura
 //! jogadores perto de cada criatura e os eventos (dano, morte, feitiço) só vão para quem está a
@@ -25,11 +25,12 @@ pub mod combat;
 pub mod economy;
 pub mod entities;
 pub mod interest;
+pub mod mods;
 pub mod persistence;
 pub mod progression;
 pub mod rng;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use hlmp_protocol::{
@@ -44,7 +45,7 @@ use tracing::{debug, info, warn};
 
 use crate::config::ServerConfig;
 use crate::content::ContentPack;
-use crate::db::{AccountId, SaveReason};
+use crate::db::{AccountId, Role, SaveReason};
 
 use self::chat::{ChatHistory, ChatRecord, Flood, FloodGuard};
 use self::clock::Clock;
@@ -52,6 +53,7 @@ use self::combat::{CastError, Cooldowns, Life};
 use self::economy::PurchaseError;
 use self::entities::{AiEvent, Attack, Entity, Seen, Sight};
 use self::interest::Grid;
+use self::mods::{ModAction, ModEvent, ModReply, ModSink, PendingChat};
 use self::persistence::SavePolicy;
 use self::progression::Progress;
 use self::rng::Rng;
@@ -105,6 +107,7 @@ pub fn split_roster(mut roster: Vec<PlayerInfo>, max: usize) -> (Vec<PlayerInfo>
 pub struct JoinRequest {
     pub account_id: AccountId,
     pub username: String,
+    pub role: Role,
     pub character: Character,
     /// Experiência/nível carregados do banco.
     pub progress: Progress,
@@ -190,6 +193,16 @@ pub enum WorldCmd {
         item: String,
         quantity: u32,
     },
+    /// Pedido de um mod (ver [`mods`]).
+    Mod {
+        action: ModAction,
+        reply: oneshot::Sender<Result<ModReply, String>>,
+    },
+    /// Decisão dos mods sobre uma mensagem do chat retida. `None` = cancelada.
+    ModChat {
+        ticket: u64,
+        text: Option<String>,
+    },
 }
 
 /// Métricas do mundo exibidas no painel (apenas locais; sem telemetria).
@@ -260,7 +273,7 @@ pub enum PersistCmd {
     },
 }
 
-/// Ligação do mundo com o banco.
+/// Ligação do mundo com o banco e com os mods.
 #[derive(Debug)]
 pub struct WorldIo {
     pub persist: mpsc::Sender<PersistCmd>,
@@ -269,6 +282,8 @@ pub struct WorldIo {
     pub chat: mpsc::Sender<ChatRecord>,
     /// Últimas mensagens gravadas, da mais antiga para a mais nova.
     pub recent_chat: Vec<ChatEntry>,
+    /// `None` = mods desligados.
+    pub mods: Option<ModSink>,
 }
 
 /// Handle clonável para enviar comandos ao mundo.
@@ -314,6 +329,18 @@ impl WorldHandle {
         rx.await.map_err(|_| WorldClosed)
     }
 
+    /// Pede algo ao mundo e espera a resposta, fora do tokio (thread dos mods).
+    pub(crate) fn ask_blocking(&self, action: ModAction) -> Result<ModReply, String> {
+        let (reply, rx) = oneshot::channel();
+        self.send_blocking(WorldCmd::Mod { action, reply })
+            .map_err(|e| e.to_string())?;
+        rx.blocking_recv().map_err(|_| WorldClosed.to_string())?
+    }
+
+    pub(crate) fn send_blocking(&self, cmd: WorldCmd) -> Result<(), WorldClosed> {
+        self.tx.blocking_send(cmd).map_err(|_| WorldClosed)
+    }
+
     pub async fn send(&self, cmd: WorldCmd) -> Result<(), WorldClosed> {
         self.tx.send(cmd).await.map_err(|_| WorldClosed)
     }
@@ -322,6 +349,7 @@ impl WorldHandle {
 #[derive(Debug)]
 struct Player {
     account_id: AccountId,
+    role: Role,
     info: PlayerInfo,
     connection: Connection,
     outbound: mpsc::Sender<ServerMessage>,
@@ -389,7 +417,7 @@ impl Player {
 enum Resolved {
     Caster,
     Player(PlayerId),
-    /// Índice em `World::entities`.
+    /// Índice em `World::entities` (ver [`World::entity_index`]).
     Entity(usize),
     Point,
 }
@@ -413,8 +441,16 @@ pub struct World {
     /// Cobre a espera para reaparecer e a maior recarga: ficar fora não pode encurtá-las.
     departed_secs: f64,
     policy: SavePolicy,
-    /// Criaturas e NPCs; `entities[i].id == i + 1`.
+    /// Criaturas e NPCs: primeiro as de `content/` (`entities[i].id == i + 1`), depois as criadas
+    /// por mods.
     entities: Vec<Entity>,
+    /// Id → posição em `entities`, só das criadas por mods.
+    mod_entities: HashMap<EntityId, usize>,
+    next_mod_entity: EntityId,
+    mods: Option<ModSink>,
+    /// Mensagens do chat na ordem de chegada, à espera dos mods (ver [`mods`]).
+    pending_chat: VecDeque<PendingChat>,
+    next_ticket: u64,
     started: Instant,
     clock: Clock,
     last_time_broadcast: f64,
@@ -517,6 +553,11 @@ impl World {
             departed: HashMap::new(),
             departed_secs,
             entities,
+            mod_entities: HashMap::new(),
+            next_mod_entity: mods::MOD_ENTITY_BASE,
+            mods: io.mods,
+            pending_chat: VecDeque::new(),
+            next_ticket: 0,
             started: Instant::now(),
             last_time_broadcast: 0.0,
             rng,
@@ -530,6 +571,10 @@ impl World {
     /// Segundos desde que o mundo subiu.
     fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
+    }
+
+    fn entity_index(&self, id: EntityId) -> Option<usize> {
+        entities::index_of(&self.entities, &self.mod_entities, id)
     }
 
     fn handle(&mut self, cmd: WorldCmd) {
@@ -580,6 +625,10 @@ impl World {
                 item,
                 quantity,
             } => self.buy(player_id, npc, &item, quantity),
+            WorldCmd::Mod { action, reply } => {
+                let _ = reply.send(self.mod_action(action));
+            }
+            WorldCmd::ModChat { ticket, text } => self.decide_chat(ticket, text),
         }
         self.flush();
     }
@@ -726,6 +775,7 @@ impl World {
             player_id,
             Player {
                 account_id: req.account_id,
+                role: req.role,
                 info,
                 connection: req.connection,
                 outbound: req.outbound,
@@ -752,6 +802,9 @@ impl World {
                 },
             );
         }
+        if let Some(view) = self.player_view(player_id) {
+            self.emit(ModEvent::PlayerJoin(view));
+        }
         let cutoff = self.config.chat.cutoff(crate::now_unix());
         Ok(Joined {
             welcome,
@@ -761,6 +814,9 @@ impl World {
     }
 
     fn leave(&mut self, player_id: PlayerId) {
+        if let Some(view) = self.player_view(player_id) {
+            self.emit(ModEvent::PlayerLeave(view));
+        }
         if let Some(player) = self.players.remove(&player_id) {
             info!(player_id, nickname = %player.info.nickname, "jogador saiu");
             self.persist_player(&player, SaveReason::Logout);
@@ -898,8 +954,8 @@ impl World {
         }
     }
 
-    /// Chat global: confere o limite de envio e o texto, registra (log e banco), guarda no
-    /// histórico e distribui a todos.
+    /// Chat global: confere o limite de envio e o texto, separa os `/comandos` e passa pelos mods
+    /// que ouvem o chat (ver [`mods`]).
     fn chat(&mut self, player_id: PlayerId, text: &str) {
         let now = self.now();
         let Some(player) = self.players.get(&player_id) else {
@@ -923,12 +979,14 @@ impl World {
                 return;
             }
         };
-        let record = ChatRecord {
-            account_id: player.account_id,
-            nickname: player.info.nickname.clone(),
-            text: text.clone(),
-            sent_at: crate::now_unix(),
-        };
+        if !self.mod_command(player_id, &text) {
+            self.hold_chat(player_id, text, now);
+        }
+    }
+
+    /// Registra a mensagem (log e banco), guarda no histórico e distribui a todos.
+    fn deliver_chat(&mut self, player_id: PlayerId, record: ChatRecord) {
+        let text = record.text.clone();
         // `?texto` escapa aspas e afins: uma mensagem não consegue forjar campos do log.
         info!(
             player_id,
@@ -948,13 +1006,16 @@ impl World {
                 "fila do chat cheia; mensagem só no log, não no banco"
             );
         }
-        self.broadcast(
-            ServerMessage::Chat {
-                from: player_id,
-                text,
-            },
-            None,
-        );
+        // Saiu enquanto um mod decidia: fica no histórico, mas os clientes já não o conhecem.
+        if self.players.contains_key(&player_id) {
+            self.broadcast(
+                ServerMessage::Chat {
+                    from: player_id,
+                    text,
+                },
+                None,
+            );
+        }
     }
 
     // -----------------------------------------------------------------------------------
@@ -1081,6 +1142,8 @@ impl World {
         );
         self.update_players(now, self.tick.is_multiple_of(tick_rate));
         self.update_entities(now, dt);
+        self.reap_mod_entities(now);
+        self.release_chat(now);
         let visibility_every = (tick_rate / u64::from(VISIBILITY_HZ)).max(1);
         if self.tick.is_multiple_of(visibility_every) {
             self.update_visibility(now);
@@ -1213,8 +1276,8 @@ impl World {
                 .map(|e| (e.id, e.position)),
             radius,
         );
-        let ents = &self.entities;
-        let lookup = |id: EntityId| ents.get((id as usize).checked_sub(1)?);
+        let (ents, mod_ents) = (&self.entities, &self.mod_entities);
+        let lookup = |id: EntityId| Some(&ents[entities::index_of(ents, mod_ents, id)?]);
         for (&pid, p) in &mut self.players {
             let Some(pos) = p.position() else {
                 continue;
@@ -1307,7 +1370,7 @@ impl World {
     /// Estados das entidades conhecidas: só as que mudaram, e todas uma vez por segundo
     /// (datagramas podem se perder).
     fn send_entity_states(&mut self, full: bool) {
-        let ents = &self.entities;
+        let (ents, mod_ents) = (&self.entities, &self.mod_entities);
         for (&pid, p) in &self.players {
             if p.known.is_empty() {
                 continue;
@@ -1315,7 +1378,7 @@ impl World {
             let states: Vec<EntityState> = p
                 .known
                 .iter()
-                .filter_map(|&id| ents.get((id as usize).checked_sub(1)?))
+                .filter_map(|&id| Some(&ents[entities::index_of(ents, mod_ents, id)?]))
                 .filter(|e| full || e.dirty)
                 .map(Entity::state)
                 .collect();
@@ -1426,10 +1489,7 @@ impl World {
             }
             Target::Entity(_) if heal => return Err(CastError::InvalidTarget),
             Target::Entity(id) => {
-                let idx = (id as usize)
-                    .checked_sub(1)
-                    .filter(|&i| i < self.entities.len())
-                    .ok_or(CastError::TargetGone)?;
+                let idx = self.entity_index(id).ok_or(CastError::TargetGone)?;
                 let e = &self.entities[idx];
                 if !e.alive() {
                     return Err(CastError::TargetDead);
@@ -1555,6 +1615,7 @@ impl World {
                     killer: source,
                 },
             );
+            self.emit_player_died(victim, source);
             if let Some(killer) = source_player {
                 self.player_killed(killer, victim);
             }
@@ -1608,6 +1669,7 @@ impl World {
                     killer: Some(Actor::Player(killer)),
                 },
             );
+            self.emit_entity_died(idx, killer);
             self.reward(killer, &profile);
         }
     }
@@ -1709,8 +1771,15 @@ impl World {
         }
         p.life
             .set_max_health(combat::max_health(g, p.progress.level));
-        let vitals = p.life.vitals;
-        info!(player_id, level = p.progress.level, "subiu de nível");
+        let (vitals, level) = (p.life.vitals, p.progress.level);
+        info!(player_id, level, "subiu de nível");
+        if let Some(player) = self.player_view(player_id) {
+            self.emit(ModEvent::LevelUp {
+                player,
+                level,
+                previous: level_before,
+            });
+        }
         self.send(
             player_id,
             ServerMessage::VitalsChanged {
@@ -1847,10 +1916,7 @@ impl World {
         if p.life.is_dead() {
             return Err(PurchaseError::Dead);
         }
-        let idx = (entity as usize)
-            .checked_sub(1)
-            .filter(|&i| i < self.entities.len())
-            .ok_or(PurchaseError::NpcGone)?;
+        let idx = self.entity_index(entity).ok_or(PurchaseError::NpcGone)?;
         let e = &self.entities[idx];
         if !e.alive() || e.profile.kind != hlmp_protocol::EntityKind::Npc {
             return Err(PurchaseError::NpcGone);
@@ -1972,6 +2038,7 @@ impl World {
     }
 
     fn shutdown(&mut self) {
+        self.release_chat(f64::INFINITY);
         self.save_all(SaveReason::Shutdown);
         for player in self.players.values() {
             let _ = player.outbound.try_send(ServerMessage::Kicked {

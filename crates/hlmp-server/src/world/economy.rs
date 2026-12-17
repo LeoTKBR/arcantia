@@ -48,6 +48,20 @@ pub fn add(inv: &mut Inventory, item: &str, qty: u32, max_stack: u32) -> u32 {
     added
 }
 
+/// Tira `qty` unidades se houver todas; senão, não muda nada e devolve `false`.
+pub fn take(inv: &mut Inventory, item: &str, qty: u32) -> bool {
+    let Some(stack) = inv
+        .items
+        .iter_mut()
+        .find(|s| s.item == item && s.quantity >= qty)
+    else {
+        return false;
+    };
+    stack.quantity -= qty;
+    inv.items.retain(|s| s.quantity > 0);
+    true
+}
+
 /// Soma ouro, com teto.
 pub fn add_gold(inv: &mut Inventory, gold: u64) {
     inv.gold = inv.gold.saturating_add(gold).min(MAX_GOLD);
@@ -190,6 +204,10 @@ mod tests {
         assert_eq!(add(&mut inv, "pocao", 7, 10), 3);
         assert_eq!(quantity(&inv, "pocao"), 10);
         assert_eq!(add(&mut inv, "pocao", 1, 10), 0);
+        assert!(!take(&mut inv, "pocao", 11), "não tira pela metade");
+        assert!(take(&mut inv, "pocao", 4) && quantity(&inv, "pocao") == 6);
+        assert!(take(&mut inv, "pocao", 6) && inv.items.is_empty());
+        assert_eq!(add(&mut inv, "pocao", 10, 10), 10);
         for i in 1..MAX_INVENTORY_STACKS {
             assert_eq!(add(&mut inv, &format!("item_{i}"), 1, 5), 1);
         }

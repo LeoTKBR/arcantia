@@ -1,9 +1,9 @@
 //! Configuração do servidor (`server.toml`).
 //!
 //! Sem `--config`, o binário usa `server.toml` ao lado do executável e o cria com os valores
-//! padrão se não existir. Caminhos relativos (`data_dir`, `database.mysql_dir`) são resolvidos
-//! a partir da pasta do arquivo de configuração, não do diretório atual.
+//! padrão se não existir. Caminhos relativos (`data_dir`, `mods.dir`...) são resolvidos a partir da pasta do arquivo de configuração, não do diretório atual.
 
+use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,7 @@ use hlmp_protocol::{CHAT_HISTORY_MAX, PvpMode, ServerAddress, ServerRules, Weath
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use crate::mods::Permission;
 use crate::world::progression::LevelCurve;
 
 /// Modelo comentado usado para criar o `server.toml` na primeira execução.
@@ -66,6 +67,8 @@ pub struct ServerConfig {
     pub rates: RatesConfig,
     /// Chat global: histórico, limite de envio e retenção do registro.
     pub chat: ChatConfig,
+    /// Mods (scripts do servidor).
+    pub mods: ModsConfig,
     /// Relógio e clima do mundo.
     pub world: WorldConfig,
 }
@@ -195,6 +198,84 @@ impl ChatConfig {
     /// Retenção em segundos; `None` = guardar para sempre.
     pub fn retention_secs(&self) -> Option<u64> {
         (self.retention_days > 0).then(|| u64::from(self.retention_days) * 24 * 60 * 60)
+    }
+}
+
+/// Mods do servidor (`[mods]`). Ver `crate::mods` e docs/mods.md.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModsConfig {
+    pub enabled: bool,
+    /// Uma pasta por mod.
+    pub dir: PathBuf,
+    /// Mods desligados (nome da pasta).
+    pub disabled: Vec<String>,
+    /// Lê também recursos com `package.json` e bloco `mafiahub`.
+    pub compat: bool,
+    /// Tempo máximo de um mod por evento.
+    pub time_limit_ms: u32,
+    /// Memória máxima de cada mod.
+    pub memory_mb: u32,
+    /// Eventos seguidos com erro até o mod ser suspenso.
+    pub max_errors: u32,
+    /// Mensagens do chat que começam assim são comandos.
+    pub command_prefix: String,
+    /// Contas tratadas como administradoras pelos mods (além do papel gravado no banco).
+    pub admins: Vec<String>,
+    /// Teto de permissões por mod. Sem entrada: o que o próprio mod declara (formato da HLMP) ou
+    /// nenhuma (formato compatível, que não declara).
+    pub permissions: BTreeMap<String, Vec<Permission>>,
+}
+
+impl Default for ModsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            dir: PathBuf::from("mods"),
+            disabled: Vec::new(),
+            compat: false,
+            time_limit_ms: 50,
+            memory_mb: 32,
+            max_errors: 10,
+            command_prefix: "/".into(),
+            admins: Vec::new(),
+            permissions: BTreeMap::new(),
+        }
+    }
+}
+
+impl ModsConfig {
+    pub fn is_admin(&self, username: &str) -> bool {
+        !self.admins.is_empty() && {
+            let key = hlmp_protocol::validate::username_key(username);
+            self.admins
+                .iter()
+                .any(|a| hlmp_protocol::validate::username_key(a) == key)
+        }
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            (5..=1000).contains(&self.time_limit_ms),
+            "mods.time_limit_ms deve estar entre 5 e 1000"
+        );
+        anyhow::ensure!(
+            (8..=1024).contains(&self.memory_mb),
+            "mods.memory_mb deve estar entre 8 e 1024"
+        );
+        anyhow::ensure!(
+            (1..=1000).contains(&self.max_errors),
+            "mods.max_errors deve estar entre 1 e 1000"
+        );
+        let prefix = &self.command_prefix;
+        anyhow::ensure!(
+            (1..=3).contains(&prefix.chars().count())
+                && prefix
+                    .chars()
+                    .all(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control()),
+            "mods.command_prefix deve ter de 1 a 3 símbolos, sem letras, números ou espaços"
+        );
+        Ok(())
     }
 }
 
@@ -380,6 +461,7 @@ impl Default for ServerConfig {
             gameplay: GameplayConfig::default(),
             rates: RatesConfig::default(),
             chat: ChatConfig::default(),
+            mods: ModsConfig::default(),
             world: WorldConfig::default(),
         }
     }
@@ -428,6 +510,9 @@ impl ServerConfig {
         }
         if self.content_dir.is_relative() {
             self.content_dir = base.join(&self.content_dir);
+        }
+        if self.mods.dir.is_relative() {
+            self.mods.dir = base.join(&self.mods.dir);
         }
         if let Some(dir) = &mut self.database.mysql_dir
             && dir.is_relative()
@@ -501,6 +586,7 @@ impl ServerConfig {
             c.retention_days <= 36_500,
             "chat.retention_days deve estar entre 0 (para sempre) e 36500"
         );
+        self.mods.validate()?;
         let finite_in = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
         anyhow::ensure!(
             finite_in(g.player_base_health, 1.0, 1_000_000.0),
@@ -680,6 +766,12 @@ mod tests {
         assert_eq!(config.world, WorldConfig::default());
         assert_eq!(config.rates, RatesConfig::default());
         assert_eq!(config.chat, ChatConfig::default());
+        let mods = ModsConfig {
+            dir: config.mods.dir.clone(),
+            ..ModsConfig::default()
+        };
+        assert_eq!(config.mods, mods);
+        assert!(config.mods.dir.ends_with("mods"));
         assert!(config.obsolete_options().is_empty());
         assert!(config.content_dir.ends_with("content"));
     }
@@ -782,6 +874,35 @@ mod tests {
         assert!(ok(|c| c.chat.history_on_join = 100) && !ok(|c| c.chat.history_on_join = 101));
         assert!(!ok(|c| c.chat.flood_max_messages = 0));
         assert!(!ok(|c| c.chat.flood_window_secs = 0));
+    }
+
+    #[test]
+    fn mods_are_validated() {
+        let parse = |text: &str| toml::from_str::<ServerConfig>(text);
+        let parsed = parse(
+            "[mods]\ncompat = true\nadmins = [\"Minerva\"]\ncommand_prefix = \"!\"\n\
+             [mods.permissions]\nplacar = [\"chat\", \"players.kick\"]",
+        )
+        .unwrap();
+        assert!(parsed.validate().is_ok());
+        assert!(parsed.mods.is_admin("minerva") && !parsed.mods.is_admin("draco"));
+        assert_eq!(
+            parsed.mods.permissions["placar"],
+            [Permission::Chat, Permission::PlayersKick]
+        );
+        let unknown = parse("[mods.permissions]\nplacar = [\"disco\"]").unwrap_err();
+        assert!(unknown.to_string().contains("permissão desconhecida"));
+        for bad in [
+            "time_limit_ms = 0",
+            "memory_mb = 1",
+            "max_errors = 0",
+            "command_prefix = \"\"",
+            "command_prefix = \"a\"",
+            "command_prefix = \"/ \"",
+        ] {
+            let parsed = parse(&format!("[mods]\n{bad}")).unwrap();
+            assert!(parsed.validate().is_err(), "{bad}");
+        }
     }
 
     /// Um `server.toml` criado por uma versão anterior continua subindo o servidor.

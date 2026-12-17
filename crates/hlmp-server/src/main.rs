@@ -6,6 +6,7 @@ use std::time::Duration;
 use clap::Parser;
 use hlmp_server::ServerConfig;
 use hlmp_server::host::{self, Host};
+use hlmp_server::mods::ModState;
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
@@ -218,11 +219,31 @@ fn print_banner(host: &Host) {
             " · IA das criaturas desligada"
         }
     );
+    println!("  Mods        : {}", mods_summary(host));
     println!("  Ouro inicial: {}", g.starting_gold);
     println!("  Fingerprint : {}", host.server.fingerprint);
     println!("                (o launcher grava no primeiro acesso; confira com seus jogadores)");
     println!("{}", "─".repeat(76));
     println!("  Ctrl+C para encerrar (salva todos os jogadores e desliga o MySQL).\n");
+}
+
+fn mods_summary(host: &Host) -> String {
+    let Some(mods) = host.server.mods() else {
+        return "desligados".into();
+    };
+    let dir = host.config.mods.dir.display();
+    let list = mods.list();
+    if list.is_empty() {
+        return format!("nenhum ({dir})");
+    }
+    let names: Vec<String> = list
+        .iter()
+        .map(|m| match m.state {
+            ModState::Running => m.id.clone(),
+            _ => format!("{} ({})", m.id, m.state.label()),
+        })
+        .collect();
+    format!("{} ({dir})", names.join(" · "))
 }
 
 /// `9.5` → `09:30`.

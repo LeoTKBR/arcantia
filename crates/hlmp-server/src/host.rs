@@ -4,12 +4,12 @@
 //! 1. conteúdo (`content_dir`) — validado antes de tudo, para errar cedo;
 //! 2. identidade TLS e chave mestra de dados (`data_dir`);
 //! 3. banco: MySQL gerenciado (inicia o `mysqld`), externo ou memória;
-//! 4. servidor (QUIC/UDP do jogo + portal de contas TCP);
+//! 4. servidor (mundo, mods, QUIC/UDP do jogo e portal de contas TCP);
 //! 5. rede ([`reach`]): abre as portas no roteador e acompanha, em segundo plano, como os
 //!    jogadores chegam até aqui. O servidor não espera por isso.
 //!
-//! O desligamento ([`Host::shutdown`]) é o inverso: avisa os jogadores e salva → fecha as portas
-//! no roteador → fecha o pool → desliga o MySQL. Usado pelo binário de console (`hlmp-server`) e pelo
+//! O desligamento ([`Host::shutdown`]) é o inverso: encerra os mods, avisa os jogadores e salva →
+//! fecha as portas no roteador → fecha o pool → desliga o MySQL. Usado pelo binário de console (`hlmp-server`) e pelo
 //! painel gráfico (`hlmp-host`).
 
 use anyhow::Context;
@@ -204,10 +204,12 @@ mod tests {
                 .join("../../config/content"),
             ..ServerConfig::default()
         };
+        config.mods.enabled = false;
         config.database.mode = DatabaseMode::Memory;
         let host = Host::start(config).await.unwrap();
         assert!(host.content.creatures.contains_key("troll_da_montanha"));
         assert!(host.server.status().await.is_some());
+        assert!(host.server.mods().is_none());
         let metrics = host.server.metrics().await;
         assert_eq!(metrics.entities_total, 7, "spawns de exemplo no mundo");
         assert_eq!(metrics.entities_alive, 7);

@@ -70,6 +70,19 @@ impl Clock {
         }
     }
 
+    /// Acerta o relógio: passa a ser `hour` agora e o dia continua no mesmo ritmo.
+    pub fn set_hour(&mut self, hour: f32, elapsed_secs: f64) {
+        let moved = hour_at(0.0, self.config.day_length_secs(), elapsed_secs);
+        self.config.start_hour = (hour - moved).rem_euclid(24.0);
+    }
+
+    /// Troca o clima. O próximo sorteio (se houver) recomeça a contar daqui.
+    pub fn set_weather(&mut self, weather: Weather, elapsed_secs: f64) {
+        self.weather = weather;
+        self.next_weather_at =
+            elapsed_secs + f64::from(self.config.weather_change_minutes.max(1)) * 60.0;
+    }
+
     /// Avança até `elapsed_secs`. Retorna `true` se o clima **mudou** (o mundo avisa todos).
     pub fn update(&mut self, elapsed_secs: f64, rng: &mut Rng) -> bool {
         if !self.config.dynamic_weather || elapsed_secs < self.next_weather_at {

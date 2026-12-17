@@ -150,6 +150,35 @@ flood_window_secs = 10
 # apagados pelo servidor: se definir um prazo aqui, limpe também os logs antigos.
 retention_days = 0
 
+[mods]
+# Mods do servidor: scripts em JavaScript que reagem ao jogo e criam comandos (docs/mods.md). Cada um
+# roda isolado, sem acesso a disco, rede ou outros programas, e só faz o que tiver permissão.
+# Para instalar, copie a pasta do mod para dentro de "dir" (exemplos em modelos/mods).
+enabled = true
+dir = "mods"   # no repositório: config/mods (exemplos)
+# Mods desligados, pelo nome da pasta. A aba Mods do painel edita esta lista.
+disabled = []
+# Lê também recursos no formato package.json com bloco "mafiahub" (só os scripts de servidor, e só a
+# parte mais usada da API). Desligado por padrão: verificar se a licença de cada recurso permite o
+# uso aqui é responsabilidade sua.
+compat = false
+# Tempo máximo de um mod por evento, em milissegundos (5 a 1000), e memória de cada um, em MB
+# (8 a 1024). Quem passa do limite é interrompido.
+time_limit_ms = 50
+memory_mb = 32
+# Eventos seguidos com erro até o mod ser suspenso (1 a 1000).
+max_errors = 10
+# Mensagens que começam assim são comandos: não aparecem no chat (1 a 3 símbolos).
+command_prefix = "/"
+# Contas que podem usar os comandos de administrador dos mods.
+admins = []
+
+[mods.permissions]
+# Teto de permissões de um mod: "chat", "chat.filter", "commands", "world", "items", "npcs",
+# "players.kick", "storage". Sem uma linha aqui, um mod da HLMP tem as que declara no mod.toml dele e
+# um recurso compatível não tem nenhuma.
+# boas-vindas = ["chat", "commands"]
+
 [world]
 # Duração de um dia do jogo em minutos reais (1 a 10080). 0 = relógio parado em start_hour.
 day_length_minutes = 48.0

@@ -188,6 +188,7 @@ async fn enter(
     let request = JoinRequest {
         account_id: account.id,
         username: account.username.clone(),
+        role: account.role,
         character,
         progress,
         inventory,

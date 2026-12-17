@@ -9,6 +9,7 @@
 //! - [`net`]: portal de contas TCP+TLS, sessões QUIC do jogo e abertura de portas no roteador;
 //! - [`world`]: estado autoritativo do jogo (ator único, sem locks): combate, criaturas, lojas,
 //!   relógio e quando salvar;
+//! - [`mods`]: scripts do dono do servidor, cada um isolado, numa thread própria;
 //! - [`admin`]: moderação pelo painel (banir/desbanir, convites, avisos);
 //! - [`host`]: sobe/derruba tudo na ordem certa (conteúdo, TLS, MySQL, servidor, rede).
 //!
@@ -20,6 +21,7 @@ pub mod config;
 pub mod content;
 pub mod db;
 pub mod host;
+pub mod mods;
 pub mod net;
 pub mod security;
 #[doc(hidden)]
@@ -44,6 +46,7 @@ use crate::db::StoreResult;
 use crate::net::reach::{OutsideContact, Ports};
 use crate::security::auth::RateLimiter;
 use crate::world::chat::ChatRecord;
+use crate::world::mods::{ModSink, ModSinkControl};
 use crate::world::{PersistCmd, WorldHandle, WorldIo};
 
 /// Retenção da auditoria de login.
@@ -106,6 +109,10 @@ pub struct ServerHandle {
     /// Gravação dos saves e do chat: terminam quando o mundo fecha os canais.
     persist_task: JoinHandle<()>,
     chat_task: JoinHandle<()>,
+    /// `None` = mods desligados.
+    mods: Option<mods::ModsHandle>,
+    /// Gravação do que os mods guardam.
+    mods_task: Option<JoinHandle<()>>,
 }
 
 impl ServerHandle {
@@ -173,8 +180,17 @@ impl ServerHandle {
             .await;
     }
 
-    /// Avisa os jogadores, salva as posições, fecha os endpoints e espera a persistência.
+    /// Mods em execução. `None` = desligados (`[mods] enabled`).
+    pub fn mods(&self) -> Option<&mods::ModsHandle> {
+        self.mods.as_ref()
+    }
+
+    /// Encerra os mods (ainda com o mundo no ar), avisa os jogadores, salva as posições, fecha os
+    /// endpoints e espera a persistência.
     pub async fn shutdown(self) {
+        if let Some(mods) = &self.mods {
+            mods.stop().await;
+        }
         let _ = self.shutdown.send(true);
         for task in self.tasks {
             let _ = task.await;
@@ -183,6 +199,9 @@ impl ServerHandle {
         let writers = async {
             let _ = self.persist_task.await;
             let _ = self.chat_task.await;
+            if let Some(task) = self.mods_task {
+                let _ = task.await;
+            }
         };
         if tokio::time::timeout(SHUTDOWN_WRITE_TIMEOUT, writers)
             .await
@@ -250,6 +269,13 @@ pub async fn start(
     let chat_config = config.chat.clone();
     let (chat_tx, chat_rx) = mpsc::channel(CHAT_QUEUE);
     let chat_task = tokio::spawn(chat_loop(store.clone(), chat_rx));
+    let (mod_sink, mod_events) = if config.mods.enabled {
+        let (sink, events) = ModSink::channel();
+        (Some(sink), Some(events))
+    } else {
+        (None, None)
+    };
+    let mod_control = mod_sink.as_ref().map(ModSinkControl::of);
     let world = world::spawn(
         config.clone(),
         content,
@@ -258,9 +284,20 @@ pub async fn start(
             persist: persist_tx,
             chat: chat_tx,
             recent_chat,
+            mods: mod_sink,
         },
         shutdown_rx.clone(),
     );
+    // Antes de aceitar jogadores: o primeiro a entrar já encontra os mods no lugar.
+    let (mods, mods_task) = match (mod_control, mod_events) {
+        (Some(control), Some(events)) => {
+            let options = config.mods.clone();
+            let (handle, task) =
+                mods::spawn(options, world.clone(), control, events, store.clone()).await?;
+            (Some(handle), Some(task))
+        }
+        _ => (None, None),
+    };
 
     let shared = Arc::new(Shared {
         config,
@@ -318,6 +355,8 @@ pub async fn start(
         tasks,
         persist_task,
         chat_task,
+        mods,
+        mods_task,
     })
 }
 

@@ -2,7 +2,7 @@
 //!
 //! Organização (um arquivo por domínio, todos `impl Store`):
 //! `accounts`, `sessions`, `moderation`, `audit`, `characters`, `saves`, `progress`, `inventory`,
-//! `play`, `chat`.
+//! `play`, `chat`, `mods`.
 //!
 //! - [`Store::MySql`]: o padrão. O banco é o MySQL gerenciado pelo próprio servidor
 //!   (`crate::db::managed`) ou um MySQL externo (`database.mode = "external"`).
@@ -37,7 +37,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Player => "player",
             Self::Moderator => "moderator",
@@ -219,6 +219,8 @@ pub struct MemoryDb {
     pvp_kills: Vec<(AccountId, AccountId, u64, u64)>,
     chat: Vec<ChatMessage>,
     chat_next_id: u64,
+    /// (mod, chave) → JSON.
+    mod_storage: BTreeMap<(String, String), String>,
     audit: Vec<(u64, AuditEvent)>,
     play_sessions: BTreeMap<u64, (AccountId, u64, Option<u64>)>,
     stats: HashMap<AccountId, (u64, u32)>,
@@ -354,6 +356,7 @@ mod chat;
 mod inventory;
 pub mod managed;
 mod moderation;
+mod mods;
 mod play;
 mod progress;
 mod saves;
