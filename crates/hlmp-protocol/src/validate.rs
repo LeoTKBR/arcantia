@@ -2,12 +2,19 @@
 //!
 //! O servidor **sempre** revalida: nunca confie no cliente.
 
+use crate::character::{AvatarSlot, CharacterLook, SavedTransform};
 use crate::math::Vec3;
-use crate::messages::PlayerState;
+use crate::messages::{Gender, House, PlayerState};
 
 pub const NICKNAME_MIN: usize = 3;
 pub const NICKNAME_MAX: usize = 24;
 pub const CHAT_MAX: usize = 256;
+pub const PASSWORD_MIN: usize = 8;
+pub const PASSWORD_MAX: usize = 128;
+/// Tamanho máximo do nome de um preset de visual (`FName` do jogo).
+pub const PRESET_NAME_MAX: usize = 64;
+/// Tamanho do token de sessão em hexadecimal (32 bytes aleatórios).
+pub const SESSION_TOKEN_LEN: usize = 64;
 
 /// Velocidade máxima plausível (cm/s). Acima disso o estado é tratado como suspeito.
 /// Valor provisório: o voo em vassoura/montaria é o mais rápido do jogo; calibrar em testes.
@@ -37,6 +44,83 @@ pub fn nickname(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Valida um nome de usuário. É o mesmo nome exibido no jogo, então segue as regras de
+/// [`nickname`].
+pub fn username(name: &str) -> Result<(), String> {
+    nickname(name)
+}
+
+/// Chave de unicidade de um nome de usuário ("Alice" e "alice" são a mesma conta).
+pub fn username_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// Valida uma senha de conta (apenas tamanho; nada de regras de composição).
+pub fn password(pw: &str) -> Result<(), String> {
+    let len = pw.chars().count();
+    if len < PASSWORD_MIN {
+        return Err(format!("deve ter pelo menos {PASSWORD_MIN} caracteres"));
+    }
+    if len > PASSWORD_MAX {
+        return Err(format!("deve ter no máximo {PASSWORD_MAX} caracteres"));
+    }
+    Ok(())
+}
+
+/// Verifica o formato de um token de sessão (64 dígitos hexadecimais).
+pub fn session_token(token: &str) -> bool {
+    token.len() == SESSION_TOKEN_LEN && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Escolhas da criação de personagem: casa e corpo são obrigatórios.
+pub fn character_choice(house: House, gender: Gender) -> Result<(), String> {
+    if house == House::Unknown {
+        return Err("escolha uma casa".into());
+    }
+    if gender == Gender::Unknown {
+        return Err("escolha o tipo de corpo".into());
+    }
+    Ok(())
+}
+
+/// Visual enviado pelo mod: slots sem repetição, obrigatórios presentes e nomes de preset
+/// com formato de `FName` seguro (letras ASCII, dígitos, `_` e `-`).
+pub fn character_look(look: &CharacterLook) -> Result<(), String> {
+    if look.presets.len() > AvatarSlot::ALL.len() {
+        return Err("presets demais".into());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &look.presets {
+        if !seen.insert(p.slot) {
+            return Err(format!("slot repetido: {:?}", p.slot));
+        }
+        if p.name.is_empty() || p.name.len() > PRESET_NAME_MAX {
+            return Err(format!("nome de preset inválido em {:?}", p.slot));
+        }
+        if !p
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(format!("caractere inválido no preset de {:?}", p.slot));
+        }
+    }
+    if let Some(missing) = AvatarSlot::REQUIRED.iter().find(|s| !seen.contains(s)) {
+        return Err(format!("falta o slot obrigatório {missing:?}"));
+    }
+    Ok(())
+}
+
+/// Posição a salvar: precisa ser finita e dentro do mundo.
+pub fn saved_transform(t: &SavedTransform) -> bool {
+    let p = t.position;
+    p.is_finite()
+        && t.yaw.is_finite()
+        && p.x.abs() <= WORLD_BOUND
+        && p.y.abs() <= WORLD_BOUND
+        && p.z.abs() <= WORLD_BOUND
+}
+
 /// Normaliza e valida uma mensagem de chat. Retorna o texto limpo.
 pub fn chat(text: &str) -> Result<String, String> {
     let clean: String = text.trim().chars().filter(|c| !c.is_control()).collect();
@@ -64,9 +148,79 @@ pub fn player_state(state: &PlayerState) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Tamanho máximo de um id de conteúdo (feitiço, item, criatura...).
+pub const CONTENT_ID_MAX: usize = 64;
+/// Máximo de unidades numa compra.
+pub const PURCHASE_MAX: u32 = 99;
+
+/// Id de conteúdo: `a-z`, `0-9`, `_`, de 1 a [`CONTENT_ID_MAX`] caracteres.
+pub fn content_id(id: &str) -> bool {
+    (1..=CONTENT_ID_MAX).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Alvo de feitiço numericamente válido (ponto finito e dentro do mundo).
+pub fn target(t: &crate::gameplay::Target) -> bool {
+    match t {
+        crate::gameplay::Target::Point(p) => {
+            p.is_finite()
+                && p.x.abs() <= WORLD_BOUND
+                && p.y.abs() <= WORLD_BOUND
+                && p.z.abs() <= WORLD_BOUND
+        }
+        _ => true,
+    }
+}
+
+/// Pedido de feitiço bem formado (o servidor ainda valida as regras de jogo).
+pub fn cast(spell: &str, t: &crate::gameplay::Target) -> Result<(), &'static str> {
+    if !content_id(spell) {
+        return Err("id de feitiço inválido");
+    }
+    if !target(t) {
+        return Err("alvo inválido");
+    }
+    Ok(())
+}
+
+/// Pedido de compra bem formado.
+pub fn purchase(item: &str, quantity: u32) -> Result<(), &'static str> {
+    if !content_id(item) {
+        return Err("id de item inválido");
+    }
+    if !(1..=PURCHASE_MAX).contains(&quantity) {
+        return Err("quantidade fora do limite");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gameplay_requests() {
+        use crate::gameplay::Target;
+        assert!(content_id("rajada_de_fogo_2"));
+        assert!(!content_id("Fogo"));
+        assert!(!content_id(""));
+        assert!(!content_id(&"a".repeat(CONTENT_ID_MAX + 1)));
+        assert!(cast("raio", &Target::Caster).is_ok());
+        assert!(cast("raio", &Target::Point(Vec3::new(f32::NAN, 0.0, 0.0))).is_err());
+        assert!(
+            cast(
+                "raio",
+                &Target::Point(Vec3::new(WORLD_BOUND * 2.0, 0.0, 0.0))
+            )
+            .is_err()
+        );
+        assert!(purchase("pocao", 1).is_ok());
+        assert!(purchase("pocao", 0).is_err());
+        assert!(purchase("pocao", PURCHASE_MAX + 1).is_err());
+        assert!(purchase("Poção", 1).is_err());
+    }
 
     #[test]
     fn nicknames() {
@@ -76,6 +230,46 @@ mod tests {
         assert!(nickname(" Ominis").is_err());
         assert!(nickname("<script>").is_err());
         assert!(nickname(&"x".repeat(NICKNAME_MAX + 1)).is_err());
+    }
+
+    #[test]
+    fn passwords_and_tokens() {
+        assert!(password("1234567").is_err());
+        assert!(password("12345678").is_ok());
+        assert!(password(&"x".repeat(PASSWORD_MAX + 1)).is_err());
+        assert!(session_token(&"aF".repeat(32)));
+        assert!(!session_token("abc"));
+        assert!(!session_token(&"zz".repeat(32)));
+        assert_eq!(username_key("Ávila"), "ávila");
+    }
+
+    #[test]
+    fn character_rules() {
+        use crate::character::AvatarPreset;
+        assert!(character_choice(House::Unknown, Gender::Male).is_err());
+        assert!(character_choice(House::Ravenclaw, Gender::Unknown).is_err());
+        assert!(character_choice(House::Ravenclaw, Gender::Female).is_ok());
+
+        let preset = |slot, name: &str| AvatarPreset {
+            slot,
+            name: name.into(),
+        };
+        let mut look = CharacterLook {
+            presets: vec![
+                preset(AvatarSlot::HeadStyle, "HeadStyle_Female_03"),
+                preset(AvatarSlot::SkinColor, "Skin-07"),
+            ],
+        };
+        assert!(character_look(&look).is_ok());
+        look.presets.push(preset(AvatarSlot::SkinColor, "Skin_01"));
+        assert!(character_look(&look).is_err(), "slot repetido");
+        look.presets.pop();
+        look.presets.push(preset(AvatarSlot::HairStyle, "a b"));
+        assert!(character_look(&look).is_err(), "espaço no nome");
+        assert!(
+            character_look(&CharacterLook::default()).is_err(),
+            "faltam obrigatórios"
+        );
     }
 
     #[test]

@@ -2,35 +2,55 @@
 //!
 //! Este crate é **puro**: não faz IO, não depende de tokio nem do jogo. Ele define:
 //!
-//! - [`messages`]: tudo o que trafega entre cliente e servidor;
+//! - [`messages`]: o que trafega na conexão de jogo (QUIC/UDP);
+//! - [`portal de contas`]: cadastro, login, criação de personagem e status (TCP+TLS);
+//! - [`character`]: personagem (o servidor é a fonte de verdade);
+//! - [`gameplay`]: combate, feitiços, criaturas/NPCs, inventário, lojas, hora e clima (v3);
 //! - [`codec`]: serialização (postcard) e enquadramento por tamanho;
-//! - [`validate`]: regras compartilhadas (apelido, chat), usadas pelo servidor e pelo launcher;
-//! - [`handoff`]: o arquivo que o launcher entrega ao mod dentro do jogo.
+//! - [`validate`]: regras compartilhadas (usuário, senha, chat), usadas pelo servidor e pelo launcher;
+//! - [`handoff`]: os arquivos trocados entre o launcher e o mod dentro do jogo.
 //!
 //! Regra: qualquer mudança incompatível no formato das mensagens **exige** incrementar
 //! [`PROTOCOL_VERSION`] e atualizar `docs/protocol.md`.
 
+pub mod accounts;
+pub mod character;
 pub mod codec;
+pub mod gameplay;
 pub mod handoff;
 pub mod math;
 pub mod messages;
+pub mod rules;
 pub mod validate;
 
+pub use character::{AvatarPreset, AvatarSlot, Character, CharacterLook, SavedTransform};
 pub use codec::{CodecError, MAX_FRAME_SIZE};
+pub use gameplay::{
+    Actor, DamageEvent, Dialogue, Disposition, EntityAction, EntityId, EntityInfo, EntityKind,
+    EntitySnapshot, EntityState, Inventory, ItemInfo, ItemStack, ShopOffer, SpellInfo, SpellKind,
+    Target, Vitals, Weather, WorldTime,
+};
 pub use math::{Rot3, Vec3};
 pub use messages::*;
+pub use rules::{PvpMode, ServerRules};
 
 /// Versão do protocolo. Cliente e servidor precisam ter exatamente o mesmo valor.
-pub const PROTOCOL_VERSION: u16 = 1;
+///
+/// Histórico: 1 = apelido livre no `Hello`; 2 = contas (portal de contas TCP + token de sessão);
+/// 3 = combate, feitiços, criaturas/NPCs, inventário, lojas, hora e clima.
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Identificador ALPN negociado no handshake QUIC/TLS.
 pub const ALPN: &[u8] = b"hlmp/1";
+
+/// Identificador ALPN do portal de contas (TCP+TLS).
+pub const ACCOUNTS_ALPN: &[u8] = b"hlmp-accounts/1";
 
 /// Nome de servidor (SNI) usado no TLS. O certificado é autoassinado e validado por
 /// impressão digital (fingerprint), então o nome é fixo.
 pub const TLS_SERVER_NAME: &str = "hlmp.server";
 
-/// Porta UDP padrão do servidor.
+/// Porta UDP padrão do servidor de jogo (QUIC). O portal de contas usa [`portal de contas::DEFAULT_ACCOUNTS_PORT`] (TCP).
 pub const DEFAULT_PORT: u16 = 7777;
 
 /// Identificador de jogador atribuído pelo servidor durante a sessão.

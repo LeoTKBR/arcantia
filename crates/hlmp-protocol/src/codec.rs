@@ -50,6 +50,16 @@ pub fn frame_len(header: [u8; FRAME_HEADER_SIZE]) -> Result<usize, CodecError> {
     Ok(size)
 }
 
+/// Lê apenas a versão de protocolo de um `ClientMessage::Hello` codificado, mesmo que o
+/// resto da mensagem seja de outra versão (o layout mudou entre versões).
+pub fn peek_hello_version(payload: &[u8]) -> Option<u16> {
+    let (variant, rest) = postcard::take_from_bytes::<u32>(payload).ok()?;
+    if variant != 0 {
+        return None;
+    }
+    postcard::take_from_bytes::<u16>(rest).ok().map(|(v, _)| v)
+}
+
 fn check_frame_size(size: usize) -> Result<(), CodecError> {
     if size > MAX_FRAME_SIZE {
         return Err(CodecError::FrameTooLarge {
@@ -81,12 +91,7 @@ mod tests {
         let msg = ClientMessage::Hello(Hello {
             protocol_version: PROTOCOL_VERSION,
             client_version: "0.1.0".into(),
-            nickname: "Sebastian".into(),
-            appearance: Appearance {
-                house: House::Slytherin,
-                gender: Gender::Male,
-            },
-            password: None,
+            session_token: "ab".repeat(32),
         });
         let frame = encode_frame(&msg).unwrap();
         let header: [u8; 4] = frame[..4].try_into().unwrap();
@@ -122,6 +127,133 @@ mod tests {
             "snapshot de 16 jogadores ocupa {} bytes",
             bytes.len()
         );
+    }
+
+    /// Quantas entidades o servidor põe num [`ServerDatagram::Entities`].
+    const ENTITIES_PER_DATAGRAM: usize = 32;
+
+    #[test]
+    fn entity_snapshot_fits_in_datagram() {
+        let dg = ServerDatagram::Entities(EntitySnapshot {
+            tick: u64::MAX,
+            entities: (0..ENTITIES_PER_DATAGRAM as u32)
+                .map(|i| EntityState {
+                    entity: u32::MAX - i,
+                    position: Vec3::new(-123_456.7, 98_765.4, -3_210.5),
+                    yaw: 179.9,
+                    action: EntityAction::Return,
+                })
+                .collect(),
+        });
+        let bytes = encode(&dg).unwrap();
+        assert!(bytes.len() < 1200, "{} bytes", bytes.len());
+        assert_eq!(decode::<ServerDatagram>(&bytes).unwrap(), dg);
+    }
+
+    #[test]
+    fn entity_batch_fits_in_frame() {
+        let info = EntityInfo {
+            entity: u32::MAX,
+            kind: EntityKind::Creature,
+            name: "N".repeat(64),
+            archetype: "A".repeat(256),
+            level: 100,
+            scale: 1.0,
+            disposition: Disposition::Hostile,
+            vitals: Vitals::full(1e6),
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            interactive: true,
+            attackable: true,
+        };
+        let msg = ServerMessage::EntitiesSpawned(vec![info; ENTITY_BATCH_MAX]);
+        let frame = encode_frame(&msg).unwrap();
+        assert!(frame.len() < MAX_FRAME_SIZE / 16, "{} bytes", frame.len());
+    }
+
+    #[test]
+    fn v3_messages_roundtrip() {
+        let client = [
+            ClientMessage::CastSpell {
+                spell: "raio".into(),
+                target: Target::Point(Vec3::new(1.0, 2.0, 3.0)),
+            },
+            ClientMessage::Respawn,
+            ClientMessage::Interact { entity: 7 },
+            ClientMessage::BuyItem {
+                npc: 7,
+                item: "pocao".into(),
+                quantity: 3,
+            },
+        ];
+        for msg in client {
+            let bytes = encode(&msg).unwrap();
+            assert_eq!(decode::<ClientMessage>(&bytes).unwrap(), msg);
+        }
+        let server = [
+            ServerMessage::SpellCast {
+                caster: Actor::Player(1),
+                spell: "raio".into(),
+                target: Target::Entity(2),
+            },
+            ServerMessage::Damaged(DamageEvent {
+                source: Some(Actor::Entity(2)),
+                target: Actor::Player(1),
+                spell: None,
+                amount: 12.5,
+                vitals: Vitals {
+                    health: 87.5,
+                    max_health: 100.0,
+                },
+            }),
+            ServerMessage::Died {
+                actor: Actor::Entity(2),
+                killer: Some(Actor::Player(1)),
+            },
+            ServerMessage::Inventory(Inventory {
+                gold: 10,
+                items: vec![ItemStack {
+                    item: "pocao".into(),
+                    quantity: 2,
+                }],
+            }),
+            ServerMessage::Dialogue(Dialogue {
+                entity: 3,
+                name: "Vendedora".into(),
+                lines: vec!["Olá!".into()],
+                shop: vec![ShopOffer {
+                    item: "pocao".into(),
+                    name: "Poção".into(),
+                    price: 5,
+                    stock: None,
+                }],
+            }),
+            ServerMessage::WorldTime(WorldTime {
+                hour: 13.5,
+                day_length_secs: 2880,
+                weather: Weather::Rain,
+            }),
+        ];
+        for msg in server {
+            let bytes = encode(&msg).unwrap();
+            assert_eq!(decode::<ServerMessage>(&bytes).unwrap(), msg);
+        }
+    }
+
+    /// O servidor lê só o primeiro campo do `Hello` para responder `VersionMismatch` a
+    /// clientes de outra versão. Se este teste quebrar, essa garantia foi perdida.
+    #[test]
+    fn hello_starts_with_protocol_version() {
+        let msg = ClientMessage::Hello(Hello {
+            protocol_version: 0x1234,
+            client_version: String::new(),
+            session_token: String::new(),
+        });
+        let bytes = encode(&msg).unwrap();
+        // [índice da variante = 0][varint u16 0x1234 = 0xB4 0x24]...
+        assert_eq!(&bytes[..3], &[0, 0xB4, 0x24]);
+        assert_eq!(peek_hello_version(&bytes), Some(0x1234));
+        assert_eq!(peek_hello_version(&[1, 0]), None);
     }
 
     #[test]
