@@ -126,7 +126,7 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 
 | Variante | Quando |
 |---|---|
-| `Welcome(Welcome)` | `Hello` aceito: id, apelido, nome/MOTD, tick, até 100 jogadores online (o resto vem em seguida como `PlayerJoined`), **personagem do banco**, **regras**; v3: `vitals`, `level`, `experience`, `inventory`, `spells` (feitiços do servidor) e `world_time`; v5: `game_unlocks` (travas do jogo que o mod abre, `validate::game_unlock`) |
+| `Welcome(Welcome)` | `Hello` aceito: id, apelido, nome/MOTD, tick, até 100 jogadores online (o resto vem em seguida como `PlayerJoined`), **personagem do banco**, **regras**; v3: `vitals`, `level`, `experience`, `inventory`, `spells` (feitiços do servidor) e `world_time`; v5: `game_unlocks` (travas do jogo que o mod abre: nomes ou padrões com `*` e `!`, `validate::game_unlock`) |
 | `Rejected(RejectReason)` | `VersionMismatch`, `ServerFull`, `InvalidSession`, `Banned`, `NoCharacter`, `ProtocolViolation` |
 | `Status(ServerStatus)` | resposta a `StatusRequest` |
 | `PlayerJoined` / `PlayerLeft` / `PlayerUpdated` | mudanças na lista de jogadores online (nome, casa, visual) |

@@ -259,6 +259,11 @@ impl Puppets {
         self.registry.key_of(actor as u64)
     }
 
+    /// O ator é um boneco do mod (vivo ou corpo esperando a retirada).
+    pub fn owns(&self, actor: ObjectPtr) -> bool {
+        self.key_of(actor).is_some() || self.bodies.iter().any(|b| b.actor == actor)
+    }
+
     pub fn actor(&self, key: PuppetKey) -> Option<ObjectPtr> {
         self.registry.actor(key).map(|a| a as ObjectPtr)
     }

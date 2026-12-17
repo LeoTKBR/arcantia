@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hlmp_mod::game::{CastTarget, GameBridge, Loadout, LocalCast, SpellVisual, WorldPhase};
+use hlmp_mod::game::{
+    CastTarget, GameBridge, GameLock, Loadout, LocalCast, SpellVisual, WorldPhase,
+};
 use hlmp_mod::handoff::config::ModConfig;
 use hlmp_mod::handoff::status::NullReporter;
 use hlmp_mod::runtime::net::NetClient;
@@ -112,6 +114,15 @@ impl GameBridge for FakeBridge {
             }],
             _ => Vec::new(),
         }
+    }
+    fn game_locks(&mut self) -> Vec<GameLock> {
+        // Parte da lista que o jogo carrega: os padrões do servidor (`Menu_*`) abrem só o que casa.
+        ["Menu_SpellSelection", "M_Story_Checkpoint"]
+            .map(|name| GameLock {
+                name: name.to_owned(),
+                locked: true,
+            })
+            .to_vec()
     }
     fn apply_loadout(&mut self, loadout: &Loadout) -> anyhow::Result<()> {
         self.seen.lock().unwrap().loadouts.push(loadout.clone());
@@ -238,6 +249,12 @@ async fn entities_and_spells_reach_the_mods() {
     assert_eq!(dora_seen.loadouts.len(), 1, "aplicado uma vez por entrada");
     let loadout = &dora_seen.loadouts[0];
     assert!(loadout.unlocks.contains(&"Menu_SpellSelection".to_owned()));
+    assert!(
+        !loadout
+            .unlocks
+            .iter()
+            .any(|u| u.contains('*') || u == "M_Story_Checkpoint")
+    );
     assert!(loadout.unlocks.contains(&"Spell_Confringo".to_owned()));
     assert_eq!(loadout.slots[0].spell, "Confringo");
     assert!(

@@ -218,14 +218,39 @@ pub const GAME_UNLOCK_MAX: usize = 48;
 /// Máximo de travas liberadas pelo servidor.
 pub const GAME_UNLOCKS_MAX: usize = 200;
 
-/// Nome de trava do jogo (`Spell_Lumos`, `FT_OL_Pitt-UponFord_HN_AK`): letras ASCII, números,
-/// `_`, `-` e espaço, de 1 a [`GAME_UNLOCK_MAX`] caracteres.
-pub fn game_unlock(name: &str) -> bool {
+/// Trava do jogo a liberar: um nome (`Spell_Lumos`, `FT_OL_Pitt-UponFord_HN_AK`) ou um padrão
+/// sobre a lista de travas do jogo, em que `*` vale qualquer trecho (`FT_OL_*`) e um `!` no
+/// início exclui o que casar (`!*Test*`). Letras ASCII, números, `_`, `-`, espaço e `*`, de 1 a
+/// [`GAME_UNLOCK_MAX`] caracteres.
+pub fn game_unlock(entry: &str) -> bool {
+    let name = entry.strip_prefix('!').unwrap_or(entry);
     (1..=GAME_UNLOCK_MAX).contains(&name.len())
         && name.trim() == name
+        && name.bytes().any(|b| b != b'*')
         && name
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' '))
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b' ' | b'*'))
+}
+
+/// `name` casa com o padrão de [`game_unlock`] (sem o `!`): `*` vale qualquer trecho.
+pub fn unlock_matches(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        // Sem `*`: nome exato.
+        return rest.is_empty();
+    };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
 }
 
 /// Alvo de feitiço numericamente válido (ponto finito e dentro do mundo).
@@ -293,10 +318,35 @@ mod tests {
     fn game_unlocks() {
         assert!(game_unlock("Spell_Lumos"));
         assert!(game_unlock("FT_OL_Pitt-UponFord_HN_AK"));
-        for bad in ["", " Spell_Lumos", "Spell.Lumos", "Feitiço", "a\nb"] {
+        assert!(game_unlock("FT_OL_*"));
+        assert!(game_unlock("!*Test*"));
+        for bad in [
+            "",
+            " Spell_Lumos",
+            "Spell.Lumos",
+            "Feitiço",
+            "a\nb",
+            "*",
+            "!**",
+            "!!x",
+        ] {
             assert!(!game_unlock(bad), "{bad:?}");
         }
         assert!(!game_unlock(&"a".repeat(GAME_UNLOCK_MAX + 1)));
+    }
+
+    #[test]
+    fn unlock_patterns() {
+        assert!(unlock_matches("Spell_Lumos", "Spell_Lumos"));
+        assert!(!unlock_matches("Spell_Lumos", "Spell_Lumos2"));
+        assert!(unlock_matches("FT_OL_*", "FT_OL_HamletHearth_HN_BD"));
+        assert!(!unlock_matches("FT_OL_*", "M_FT_OL_X"));
+        assert!(unlock_matches("*Test*", "FT_Floo_TestA"));
+        assert!(unlock_matches("Vendor_Broom*", "Vendor_BroomUpgrade1"));
+        assert!(unlock_matches("FT_*Room", "FT_HW_GryffindorCommonRoom"));
+        assert!(!unlock_matches("FT_*Room", "FT_HW_RoomOfRequirement"));
+        assert!(unlock_matches("A*BA", "ABA"));
+        assert!(!unlock_matches("AB*BA", "ABA"), "pedaços não se sobrepõem");
     }
 
     #[test]

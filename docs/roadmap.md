@@ -60,7 +60,9 @@ jogo · ⏳ pendente. Atualize ao concluir etapas. O que foi provado no jogo, e 
 - ✅ Servidor valida feitiços (existe, nível, recarga, alcance, PvP) · ✅ relato pelo mod (#19)
 - ✅ Abates reais → `World::player_killed` nos 3 modos de PvP (#20)
 - ✅ Reaparecimento com proteção e teleporte do personagem local (#21)
-- ✅ Travas e feitiços do jogo liberados pelo servidor (`[gameplay] game_unlocks` + nível)
+- ✅ Travas e feitiços do jogo liberados pelo servidor (`[gameplay] game_unlocks` + nível), com padrões (`FT_OL_*`)
+- ✅ Mundo sem a população do modo história: só entidades do servidor e vendedores atravessáveis
+- ✅ HUD visual: fontes grandes em negrito, painéis com moldura, barras de vida e nomes sobre a cabeça
 - 🧪 Efeitos dos feitiços nos bonecos (`SpawnFX`, só visual); duelo entre duas pessoas reais; ataque básico
 
 ## Fase 6 — Mundo compartilhado: criaturas e NPCs ✅

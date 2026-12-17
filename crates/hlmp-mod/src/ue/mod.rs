@@ -188,6 +188,17 @@ impl Names {
         found
     }
 
+    /// Como [`Names::resolve`], conferindo cada leitura: vale para um `FName` lido de memória
+    /// nativa sem reflexão (layout que pode ter mudado com uma atualização do jogo).
+    pub fn resolve_checked(&self, name: FName) -> Option<String> {
+        let base = self.entry_checked(name.comparison_index)?;
+        Some(if name.number > 0 {
+            format!("{base}_{}", name.number - 1)
+        } else {
+            base
+        })
+    }
+
     /// Texto completo de um `FName` (com sufixo `_N` quando `number > 0`).
     ///
     /// # Safety

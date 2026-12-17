@@ -2905,6 +2905,169 @@ pub mod engine {
         }
     }
 
+    /// `Class Engine.Canvas` (`UCanvas`) — tamanho `0x2d0`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `Engine_classes.h`.
+    pub mod canvas {
+        pub const PACKAGE: &str = "Engine";
+        pub const NAME: &str = "Canvas";
+        pub const FULL_NAME: &str = "Engine.Canvas";
+        pub const CPP_NAME: &str = "UCanvas";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Engine.Canvas");
+        pub const SIZE: usize = 0x2d0;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `float OrgX` (`0x4` bytes)
+            pub const ORG_X: usize = 0x28;
+            /// `float OrgY` (`0x4` bytes)
+            pub const ORG_Y: usize = 0x2c;
+            /// `float ClipX` (`0x4` bytes)
+            pub const CLIP_X: usize = 0x30;
+            /// `float ClipY` (`0x4` bytes)
+            pub const CLIP_Y: usize = 0x34;
+            /// `struct FColor DrawColor` (`0x4` bytes)
+            pub const DRAW_COLOR: usize = 0x38;
+            /// `char bCenterX` (`0x1` bytes)
+            pub const B_CENTER_X: crate::BitField = crate::BitField {
+                offset: 0x3c,
+                bit: 0,
+                width: 1,
+            };
+            /// `char bCenterY` (`0x1` bytes)
+            pub const B_CENTER_Y: crate::BitField = crate::BitField {
+                offset: 0x3c,
+                bit: 1,
+                width: 1,
+            };
+            /// `char bNoSmooth` (`0x1` bytes)
+            pub const B_NO_SMOOTH: crate::BitField = crate::BitField {
+                offset: 0x3c,
+                bit: 2,
+                width: 1,
+            };
+            /// `int32_t SizeX` (`0x4` bytes)
+            pub const SIZE_X: usize = 0x40;
+            /// `int32_t SizeY` (`0x4` bytes)
+            pub const SIZE_Y: usize = 0x44;
+            /// `struct FPlane ColorModulate` (`0x10` bytes)
+            pub const COLOR_MODULATE: usize = 0x50;
+            /// `struct UTexture2D* DefaultTexture` (`0x8` bytes)
+            pub const DEFAULT_TEXTURE: usize = 0x60;
+            /// `struct UTexture2D* GradientTexture0` (`0x8` bytes)
+            pub const GRADIENT_TEXTURE0: usize = 0x68;
+            /// `struct UReporterGraph* ReporterGraph` (`0x8` bytes)
+            pub const REPORTER_GRAPH: usize = 0x70;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `struct FVector2D K2_TextSize(struct Ufont* RenderFont, struct FString RenderText, struct FVector2D Scale)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_TEXT_SIZE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_TextSize",
+                owner: "Engine.Canvas",
+                name: "K2_TextSize",
+                signature: "struct FVector2D K2_TextSize(struct Ufont* RenderFont, struct FString RenderText, struct FVector2D Scale)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `struct FVector2D K2_StrLen(struct Ufont* RenderFont, struct FString RenderText)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_STR_LEN: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_StrLen",
+                owner: "Engine.Canvas",
+                name: "K2_StrLen",
+                signature: "struct FVector2D K2_StrLen(struct Ufont* RenderFont, struct FString RenderText)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `struct FVector K2_Project(struct FVector WorldLocation)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_PROJECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_Project",
+                owner: "Engine.Canvas",
+                name: "K2_Project",
+                signature: "struct FVector K2_Project(struct FVector WorldLocation)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawTriangle(struct UTexture* RenderTexture, struct TArray<struct FCanvasUVTri> Triangles)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const K2_DRAW_TRIANGLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawTriangle",
+                owner: "Engine.Canvas",
+                name: "K2_DrawTriangle",
+                signature: "void K2_DrawTriangle(struct UTexture* RenderTexture, struct TArray<struct FCanvasUVTri> Triangles)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void K2_DrawTexture(struct UTexture* RenderTexture, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, struct FLinearColor RenderColor, enum class EBlendMode BlendMode, float Rotation, struct FVector2D PivotPoint)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_TEXTURE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawTexture",
+                owner: "Engine.Canvas",
+                name: "K2_DrawTexture",
+                signature: "void K2_DrawTexture(struct UTexture* RenderTexture, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, struct FLinearColor RenderColor, enum class EBlendMode BlendMode, float Rotation, struct FVector2D PivotPoint)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawText(struct Ufont* RenderFont, struct FString RenderText, struct FVector2D ScreenPosition, struct FVector2D Scale, struct FLinearColor RenderColor, float Kerning, struct FLinearColor shadowColor, struct FVector2D ShadowOffset, bool bCentreX, bool bCentreY, bool bOutlined, struct FLinearColor OutlineColor)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_TEXT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawText",
+                owner: "Engine.Canvas",
+                name: "K2_DrawText",
+                signature: "void K2_DrawText(struct Ufont* RenderFont, struct FString RenderText, struct FVector2D ScreenPosition, struct FVector2D Scale, struct FLinearColor RenderColor, float Kerning, struct FLinearColor shadowColor, struct FVector2D ShadowOffset, bool bCentreX, bool bCentreY, bool bOutlined, struct FLinearColor OutlineColor)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawPolygon(struct UTexture* RenderTexture, struct FVector2D ScreenPosition, struct FVector2D Radius, int32_t NumberOfSides, struct FLinearColor RenderColor)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_POLYGON: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawPolygon",
+                owner: "Engine.Canvas",
+                name: "K2_DrawPolygon",
+                signature: "void K2_DrawPolygon(struct UTexture* RenderTexture, struct FVector2D ScreenPosition, struct FVector2D Radius, int32_t NumberOfSides, struct FLinearColor RenderColor)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawMaterialTriangle(struct UMaterialInterface* RenderMaterial, struct TArray<struct FCanvasUVTri> Triangles)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const K2_DRAW_MATERIAL_TRIANGLE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawMaterialTriangle",
+                owner: "Engine.Canvas",
+                name: "K2_DrawMaterialTriangle",
+                signature: "void K2_DrawMaterialTriangle(struct UMaterialInterface* RenderMaterial, struct TArray<struct FCanvasUVTri> Triangles)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void K2_DrawMaterial(struct UMaterialInterface* RenderMaterial, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, float Rotation, struct FVector2D PivotPoint)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_MATERIAL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawMaterial",
+                owner: "Engine.Canvas",
+                name: "K2_DrawMaterial",
+                signature: "void K2_DrawMaterial(struct UMaterialInterface* RenderMaterial, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, float Rotation, struct FVector2D PivotPoint)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawLine(struct FVector2D ScreenPositionA, struct FVector2D ScreenPositionB, float Thickness, struct FLinearColor RenderColor)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_LINE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawLine",
+                owner: "Engine.Canvas",
+                name: "K2_DrawLine",
+                signature: "void K2_DrawLine(struct FVector2D ScreenPositionA, struct FVector2D ScreenPositionB, float Thickness, struct FLinearColor RenderColor)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawBox(struct FVector2D ScreenPosition, struct FVector2D ScreenSize, float Thickness, struct FLinearColor RenderColor)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_BOX: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawBox",
+                owner: "Engine.Canvas",
+                name: "K2_DrawBox",
+                signature: "void K2_DrawBox(struct FVector2D ScreenPosition, struct FVector2D ScreenSize, float Thickness, struct FLinearColor RenderColor)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_DrawBorder(struct UTexture* BorderTexture, struct UTexture* BackgroundTexture, struct UTexture* LeftBorderTexture, struct UTexture* RightBorderTexture, struct UTexture* TopBorderTexture, struct UTexture* BottomBorderTexture, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, struct FLinearColor RenderColor, struct FVector2D BorderScale, struct FVector2D BackgroundScale, float Rotation, struct FVector2D PivotPoint, struct FVector2D CornerSize)` — `(Final|Native|Public|HasDefaults|BlueprintCallable)`
+            pub const K2_DRAW_BORDER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_DrawBorder",
+                owner: "Engine.Canvas",
+                name: "K2_DrawBorder",
+                signature: "void K2_DrawBorder(struct UTexture* BorderTexture, struct UTexture* BackgroundTexture, struct UTexture* LeftBorderTexture, struct UTexture* RightBorderTexture, struct UTexture* TopBorderTexture, struct UTexture* BottomBorderTexture, struct FVector2D ScreenPosition, struct FVector2D ScreenSize, struct FVector2D CoordinatePosition, struct FVector2D CoordinateSize, struct FLinearColor RenderColor, struct FVector2D BorderScale, struct FVector2D BackgroundScale, float Rotation, struct FVector2D PivotPoint, struct FVector2D CornerSize)",
+                flags: "Final|Native|Public|HasDefaults|BlueprintCallable",
+            };
+            /// `void K2_Deproject(struct FVector2D ScreenPosition, struct FVector& WorldOrigin, struct FVector& WorldDirection)` — `(Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable)`
+            pub const K2_DEPROJECT: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Engine.Canvas.K2_Deproject",
+                owner: "Engine.Canvas",
+                name: "K2_Deproject",
+                signature: "void K2_Deproject(struct FVector2D ScreenPosition, struct FVector& WorldOrigin, struct FVector& WorldDirection)",
+                flags: "Final|Native|Public|HasOutParms|HasDefaults|BlueprintCallable",
+            };
+        }
+    }
+
     /// `Class Engine.CapsuleComponent` (`UCapsuleComponent`) — tamanho `0x4a0`, herda de `Engine.ShapeComponent`.
     ///
     /// Origem: `Engine_classes.h`.
@@ -17123,6 +17286,46 @@ pub mod phoenix {
         }
     }
 
+    /// `Class Phoenix.AmbientCreatureSpawnManager` (`UAmbientCreatureSpawnManager`) — tamanho `0x270`, herda de `CoreUObject.Object`.
+    ///
+    /// Origem: `Phoenix_classes.h`.
+    pub mod ambient_creature_spawn_manager {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "AmbientCreatureSpawnManager";
+        pub const FULL_NAME: &str = "Phoenix.AmbientCreatureSpawnManager";
+        pub const CPP_NAME: &str = "UAmbientCreatureSpawnManager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.AmbientCreatureSpawnManager");
+        pub const SIZE: usize = 0x270;
+        pub const SUPER: Option<&str> = Some("CoreUObject.Object");
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void SetSpawningEnabled(bool bEnabled)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_SPAWNING_ENABLED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AmbientCreatureSpawnManager.SetSpawningEnabled",
+                owner: "Phoenix.AmbientCreatureSpawnManager",
+                name: "SetSpawningEnabled",
+                signature: "void SetSpawningEnabled(bool bEnabled)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `struct UAmbientCreatureSpawnManager* Get()` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AmbientCreatureSpawnManager.Get",
+                owner: "Phoenix.AmbientCreatureSpawnManager",
+                name: "Get",
+                signature: "struct UAmbientCreatureSpawnManager* Get()",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
+            };
+            /// `void CullAllCreatures(bool bFadeOut)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const CULL_ALL_CREATURES: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.AmbientCreatureSpawnManager.CullAllCreatures",
+                owner: "Phoenix.AmbientCreatureSpawnManager",
+                name: "CullAllCreatures",
+                signature: "void CullAllCreatures(bool bFadeOut)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+        }
+    }
+
     /// `Class Phoenix.AvatarPresetsManager` (`UAvatarPresetsManager`) — tamanho `0x28`, herda de `CoreUObject.Object`.
     ///
     /// Origem: `Phoenix_classes.h`.
@@ -21663,6 +21866,62 @@ pub mod phoenix {
                 name: "ActorDismount",
                 signature: "bool ActorDismount(struct AActor* InActor)",
                 flags: "Final|Native|Public|BlueprintCallable",
+            };
+        }
+    }
+
+    /// `Class Phoenix.LockManager` (`ULockManager`) — tamanho `0x108`, herda de `Phoenix.PhxDbRegistryTypeManager`.
+    ///
+    /// Origem: `Phoenix_classes.h`.
+    pub mod lock_manager {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "LockManager";
+        pub const FULL_NAME: &str = "Phoenix.LockManager";
+        pub const CPP_NAME: &str = "ULockManager";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.LockManager");
+        pub const SIZE: usize = 0x108;
+        pub const SUPER: Option<&str> = Some("Phoenix.PhxDbRegistryTypeManager");
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void OnSaveLoad()` — `(Final|Native|Private)`
+            pub const ON_SAVE_LOAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.LockManager.OnSaveLoad",
+                owner: "Phoenix.LockManager",
+                name: "OnSaveLoad",
+                signature: "void OnSaveLoad()",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnPreSaveLoad()` — `(Final|Native|Private)`
+            pub const ON_PRE_SAVE_LOAD: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.LockManager.OnPreSaveLoad",
+                owner: "Phoenix.LockManager",
+                name: "OnPreSaveLoad",
+                signature: "void OnPreSaveLoad()",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnPreNewGame()` — `(Final|Native|Private)`
+            pub const ON_PRE_NEW_GAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.LockManager.OnPreNewGame",
+                owner: "Phoenix.LockManager",
+                name: "OnPreNewGame",
+                signature: "void OnPreNewGame()",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnNewGame()` — `(Final|Native|Private)`
+            pub const ON_NEW_GAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.LockManager.OnNewGame",
+                owner: "Phoenix.LockManager",
+                name: "OnNewGame",
+                signature: "void OnNewGame()",
+                flags: "Final|Native|Private",
+            };
+            /// `struct FName GetLockName(struct FDatabaseLockList DatabaseLockList)` — `(Final|Native|Static|Public|BlueprintCallable|BlueprintPure)`
+            pub const GET_LOCK_NAME: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.LockManager.GetLockName",
+                owner: "Phoenix.LockManager",
+                name: "GetLockName",
+                signature: "struct FName GetLockName(struct FDatabaseLockList DatabaseLockList)",
+                flags: "Final|Native|Static|Public|BlueprintCallable|BlueprintPure",
             };
         }
     }

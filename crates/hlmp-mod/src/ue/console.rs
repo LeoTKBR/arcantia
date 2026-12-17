@@ -290,6 +290,34 @@ fn run(engine: &Arc<Engine>, line: &str) -> Result<String> {
             }
         },
         "dump" => out = super::dump::dump(engine, std::path::Path::new(arg(1).context("pasta")?))?,
+        // Memória crua (leitura conferida): `mem <hex> [bytes]`, 16 bytes por linha, com o
+        // FName que cada par de u32 formaria (para achar mapas nativos sem reflexão).
+        "mem" => {
+            let start =
+                usize::from_str_radix(arg(1).context("endereço")?.trim_start_matches("0x"), 16)?;
+            let len: usize = arg(2).unwrap_or("256").parse::<usize>()?.min(16 * 1024);
+            for line in (start..start + len).step_by(16) {
+                let Some(bytes) = read_checked::<[u8; 16]>(line) else {
+                    let _ = writeln!(out, "{line:x} ilegível");
+                    break;
+                };
+                let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                let names: Vec<String> = [0usize, 8]
+                    .iter()
+                    .map(|&o| {
+                        // Bytes quaisquer: só leituras conferidas no pool de nomes.
+                        let id = u32::from_le_bytes([
+                            bytes[o],
+                            bytes[o + 1],
+                            bytes[o + 2],
+                            bytes[o + 3],
+                        ]);
+                        engine.names.entry_checked(id).unwrap_or_else(|| "-".into())
+                    })
+                    .collect();
+                let _ = writeln!(out, "{line:x} {} | {}", hex.join(" "), names.join(" "));
+            }
+        }
         "wait" => std::thread::sleep(Duration::from_secs(arg(1).unwrap_or("1").parse()?)),
         other => bail!("comando desconhecido: {other}"),
     }

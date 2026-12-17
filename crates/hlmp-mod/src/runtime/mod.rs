@@ -32,7 +32,7 @@ use crate::diagnostics::Calibration;
 use crate::game::{GameBridge, SpellVisual};
 use crate::handoff::config::ModConfig;
 use crate::handoff::status::{FileReporter, Reporter};
-use crate::hud::{ConnectionState, Hud, HudCommand, Nameplate, NoticeKind};
+use crate::hud::{ConnectionState, Hud, HudCommand, Nameplate, NoticeKind, PlateKind};
 use crate::sync::RemotePlayers;
 use crate::sync::clock::{self, WorldClock};
 use crate::sync::entities::RemoteEntities;
@@ -261,6 +261,8 @@ struct Client<'a> {
     pvp: bool,
     /// Vida do jogador local segundo o servidor.
     vitals: Option<Vitals>,
+    /// Vida dos outros jogadores (barra sobre a cabeça).
+    player_vitals: std::collections::HashMap<PlayerId, Vitals>,
     local_id: Option<PlayerId>,
     nickname: String,
     level: u32,
@@ -307,6 +309,7 @@ impl<'a> Client<'a> {
             ignore_casts_until: None,
             pvp: false,
             vitals: None,
+            player_vitals: std::collections::HashMap::new(),
             local_id: None,
             nickname: String::new(),
             level: 0,
@@ -415,6 +418,7 @@ impl<'a> Client<'a> {
         self.hud
             .set_server(&welcome.server_name, welcome.rules.pvp.label());
         self.hud.set_connection(ConnectionState::Connected);
+        self.hud.set_player_name(&welcome.nickname);
         self.hud.set_vitals(welcome.vitals);
         self.hud.set_progress(welcome.level, welcome.experience);
         self.hud.set_item_names(&welcome.items);
@@ -447,6 +451,7 @@ impl<'a> Client<'a> {
             ServerMessage::PlayerLeft { player_id } => {
                 let name = self.player_name(player_id);
                 self.remotes.remove(player_id);
+                self.player_vitals.remove(&player_id);
                 self.bridge.on_player_left(player_id);
                 self.bridge.show_message(&format!("{name} saiu"));
                 self.hud.system(&format!("{name} saiu"), now);
@@ -664,8 +669,11 @@ impl<'a> Client<'a> {
             self.bridge.set_local_vitals(vitals);
             return;
         }
-        if let Actor::Entity(id) = actor {
-            self.entities.set_vitals(id, vitals);
+        match actor {
+            Actor::Entity(id) => self.entities.set_vitals(id, vitals),
+            Actor::Player(id) => {
+                self.player_vitals.insert(id, vitals);
+            }
         }
         self.bridge.set_vitals(actor, vitals);
     }
@@ -675,8 +683,14 @@ impl<'a> Client<'a> {
         if self.loadout_at.is_none_or(|at| now < at) {
             return;
         }
-        let mut loadout =
-            loadout::build(&self.spells, self.level, &self.game_unlocks, self.equipped);
+        let locks = self.bridge.game_locks();
+        let mut loadout = loadout::build(
+            &self.spells,
+            self.level,
+            &self.game_unlocks,
+            &locks,
+            self.equipped,
+        );
         loadout.announce = std::mem::take(&mut self.announce);
         self.ignore_casts_until = Some(now + LOADOUT_SETTLE);
         match self.bridge.apply_loadout(&loadout) {
@@ -920,7 +934,9 @@ impl<'a> Client<'a> {
                     plates.push(Nameplate {
                         world: self.above_head(Actor::Player(*id), state.position),
                         text: self.player_name(*id),
-                        hostile: false,
+                        kind: PlateKind::Player,
+                        level: None,
+                        health: self.player_vitals.get(id).map(|v| vitals_fraction(*v)),
                     });
                 }
             }
@@ -929,14 +945,21 @@ impl<'a> Client<'a> {
                     continue;
                 }
                 if let Some(e) = self.entities.get(*id).filter(|e| !e.is_dead()) {
-                    let text = match e.info.kind {
-                        EntityKind::Npc => e.info.name.clone(),
-                        EntityKind::Creature => format!("{} (nv {})", e.info.name, e.info.level),
+                    let (kind, level) = match e.info.kind {
+                        EntityKind::Npc => (PlateKind::Npc, None),
+                        EntityKind::Creature => (
+                            PlateKind::Creature {
+                                hostile: e.info.disposition == hlmp_protocol::Disposition::Hostile,
+                            },
+                            Some(e.info.level),
+                        ),
                     };
                     plates.push(Nameplate {
                         world: self.above_head(Actor::Entity(*id), state.position),
-                        text,
-                        hostile: e.info.disposition == hlmp_protocol::Disposition::Hostile,
+                        text: e.info.name.clone(),
+                        kind,
+                        level,
+                        health: Some(vitals_fraction(e.info.vitals)),
                     });
                 }
             }
@@ -992,6 +1015,7 @@ impl<'a> Client<'a> {
             self.bridge.on_entity_despawned(id);
         }
         self.remotes.clear();
+        self.player_vitals.clear();
         self.entities.clear();
         self.bridge.clear_remotes();
         self.bridge.show_message(&format!("Desconectado: {reason}"));
@@ -1089,5 +1113,14 @@ pub fn sync_loop(
         if let Some(rest) = period.checked_sub(tick_start.elapsed()) {
             std::thread::sleep(rest);
         }
+    }
+}
+
+/// Vida de 0 a 1 (barras do HUD).
+fn vitals_fraction(v: Vitals) -> f32 {
+    if v.is_dead() || v.max_health <= 0.0 {
+        0.0
+    } else {
+        (v.health / v.max_health).clamp(0.0, 1.0)
     }
 }

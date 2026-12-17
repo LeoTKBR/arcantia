@@ -18,7 +18,7 @@ use crate::diagnostics::VerificationReport;
 use crate::hud::InputEvent;
 use crate::hud::draw::HudFrame;
 pub use crate::runtime::bootstrap::{CreatedCharacter, WorldPhase};
-pub use crate::sync::loadout::Loadout;
+pub use crate::sync::loadout::{GameLock, Loadout};
 pub use crate::sync::spells::{CastTarget, LocalCast};
 
 /// Efeito visual de um feitiço lançado por outro jogador ou entidade.
@@ -148,6 +148,12 @@ pub trait GameBridge {
         None
     }
 
+    /// Travas que o jogo carregou, para expandir os padrões do servidor (`FT_OL_*`). Vazia se
+    /// não deu para ler.
+    fn game_locks(&mut self) -> Vec<GameLock> {
+        Vec::new()
+    }
+
     /// Abre as travas do jogo e equipa os feitiços que o servidor liberou.
     fn apply_loadout(&mut self, loadout: &Loadout) -> anyhow::Result<()> {
         info!(?loadout, "apply_loadout (sem efeito nesta ponte)");
@@ -249,6 +255,54 @@ pub fn server_gender(gender: u8) -> hlmp_protocol::Gender {
     }
 }
 
+/// Personagens do próprio jogo que ficam como estão: não são gente nem bicho, só usam a classe
+/// `Character` (placas de viagem rápida, quadros que se mexem), servem o jogador (montarias e
+/// vassoura) ou são prévias da interface.
+pub fn keeps_native_character(class_name: &str) -> bool {
+    const KEEP: [&str; 7] = [
+        "FastTravel",
+        "PillarPlaque",
+        "Portrait",
+        "Mount",
+        "Broom",
+        "Player",
+        "Preview",
+    ];
+    KEEP.iter().any(|k| class_name.contains(k))
+}
+
+/// Até esta distância (cm, no plano) de uma estação de venda o NPC é o vendedor dela.
+pub const VENDOR_RADIUS: f32 = 300.0;
+
+/// O que fazer com um personagem do próprio jogo no mundo multiplayer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeAction {
+    /// Peça do cenário ou do jogador: não mexer.
+    Keep,
+    /// Útil (vendedor): fica visível, mas não bloqueia a passagem.
+    Passable,
+    /// População do modo história (guardas, aldeões, alunos, fantasmas, inimigos e bichos dos
+    /// encontros): escondido, sem colisão, sem movimento e sem IA. O mundo do servidor só tem as
+    /// entidades dele.
+    Hide,
+}
+
+/// Decide pelo nome da classe e pela distância até as estações de venda do mapa.
+pub fn native_action(class_name: &str, position: Vec3, vendor_stations: &[Vec3]) -> NativeAction {
+    if keeps_native_character(class_name) {
+        return NativeAction::Keep;
+    }
+    let at_station = vendor_stations.iter().any(|s| {
+        let (dx, dy) = (s.x - position.x, s.y - position.y);
+        (dx * dx + dy * dy).sqrt() <= VENDOR_RADIUS && (s.z - position.z).abs() <= VENDOR_RADIUS
+    });
+    if at_station {
+        NativeAction::Passable
+    } else {
+        NativeAction::Hide
+    }
+}
+
 /// Traduz o `EMovementMode` da engine + velocidade para o modo simplificado do protocolo,
 /// com os limiares padrão.
 pub fn classify_movement(
@@ -318,6 +372,51 @@ mod tests {
             classify_movement(EMovementMode(200), Vec3::ZERO),
             MovementMode::Idle
         );
+    }
+
+    #[test]
+    fn vendors_stay_passable_and_the_rest_hides() {
+        let stations = [Vec3::new(1000.0, 0.0, 0.0)];
+        let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        assert_eq!(
+            native_action("BP_Tier3_Character_C", at(1200.0, 50.0), &stations),
+            NativeAction::Passable,
+            "aldeão atrás do balcão = vendedor"
+        );
+        assert_eq!(
+            native_action("BP_Tier3_Character_C", at(1400.0, 0.0), &stations),
+            NativeAction::Hide
+        );
+        assert_eq!(
+            native_action("BP_Tier3_Character_C", at(1000.0, 600.0), &stations),
+            NativeAction::Hide,
+            "andar de cima não é a mesma loja"
+        );
+        assert_eq!(
+            native_action("BP_FastTravel_PillarPlaque_C", at(9e5, 0.0), &[]),
+            NativeAction::Keep
+        );
+    }
+
+    #[test]
+    fn story_population_goes_and_world_props_stay() {
+        for gone in [
+            "BP_Tier3_Character_C",
+            "BP_Student_C",
+            "BP_Ghost_C",
+            "BP_Sheep_Creature_C",
+            "BP_Goblin_Warrior_C",
+        ] {
+            assert!(!keeps_native_character(gone), "{gone}");
+        }
+        for kept in [
+            "BP_FastTravel_PillarPlaque_C",
+            "BP_PortraitCharacter_C",
+            "BP_Biped_Player_C",
+            "BP_Graphorn_Mount_C",
+        ] {
+            assert!(keeps_native_character(kept), "{kept}");
+        }
     }
 
     #[test]

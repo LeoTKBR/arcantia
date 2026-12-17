@@ -213,7 +213,11 @@ thread antes de qualquer chamada; ator morto pelo jogo vira "recriar".
 
 - **O que o jogador pode usar.** Um jogo novo tem tudo trancado. Na entrada e a cada nível, `sync::loadout` monta o
   pacote: travas de `Welcome.game_unlocks` (`[gameplay] game_unlocks` do servidor), feitiços do nível e a barra de
-  4 espaços. Ordem que funciona: `LockManagerInterface.Unlock` → `WandTool.LoadAllSlottedSpells`/
+  4 espaços. A lista do servidor aceita nomes exatos e padrões (`FT_OL_*`; `!*Test*` exclui): o mod lê as travas
+  que o jogo carregou no `ULockManager` (`game/ue_bridge/locks.rs`: `TMap<FName, ELockStates>` nativo em 0xa8,
+  elementos de 0x14 bytes, conferido no build 1613387 com o comando `mem` do console; leitura toda conferida e
+  descartada se o layout não bater) e abre só as que casam e ainda estão fechadas. As travas da história (`M_*`,
+  `Mission_*`) nunca entram nos padrões padrão. Ordem que funciona: `LockManagerInterface.Unlock` → `WandTool.LoadAllSlottedSpells`/
   `LoadAllAccessibleSpells` → `QuickActionManager.SlotSpellFromCode`. Feitiços com botão próprio (Stupefy,
   Protego, ataque básico) não vão para a barra, nem Episkey, que o jogo não deixa lançar.
 - **Local → servidor.** O observador de `WandTool.OnActiveSpellToolChanged` copia a ferramenta ativa; na game
@@ -225,6 +229,23 @@ thread antes de qualquer chamada; ator morto pelo jogo vira "recriar".
   `UMultiFX2_Base*` de `MuzzleFX2` (0x370) e `ProjectileFiredFX2` (0x390) do CDO da classe do feitiço
   (`BP_<X>Spell_C`, conferida como `SpellTool`) via `MultiFX2.MultiFX2Manager.SpawnFX` no boneco de quem lançou,
   virado para o alvo. Limite de 6 efeitos/s. Nada que aplique dano no jogo é chamado (dano é do servidor).
+
+## Mundo sem a população do modo história
+
+O jogo enche o mapa sozinho (guardas, aldeões `BP_Tier3_Character_C`, alunos agendados, fantasmas, bichos do
+ambiente, inimigos dos encontros). Para o servidor essa gente não existe e ainda fecha passagens. Em cada mapa
+(`game/ue_bridge/population.rs`):
+
+- `AmbientCreatureSpawnManager.SetSpawningEnabled(false)` + `CullAllCreatures`: sem bichos do ambiente.
+- A cada 2 s uma thread à parte lista os `Character` vivos e as estações de venda (`BP_StationVendor_C`), e
+  `game::native_action` decide: placas de viagem, quadros, montarias, vassoura, prévias e o jogador ficam como
+  estão; **NPC a até 3 m de uma estação de venda** fica visível e atravessável (cápsula ignora o canal `Pawn`);
+  **o resto** é escondido pelo gerenciador de visibilidade do jogo (`ManagedStateComponent`, prioridade máxima),
+  sem colisão, sem movimento e sem IA (`DetachFromControllerPendingDestroy`). O jogo recicla aldeões e os mostra
+  de novo: quem voltar a aparecer é tratado na varredura seguinte.
+- **Nada é destruído** e o `DynamicObjectManager` não é desligado: as duas coisas travaram a tela de carregamento
+  da viagem rápida no teste. Bonecos do mod nunca são tocados (precisam aparecer em duas varreduras seguidas e não
+  estar no registro de bonecos).
 
 ## Hora do dia e clima (#27)
 
@@ -241,14 +262,24 @@ bInstantChange = false)`. Desligue com `sync_world_time = false`.
 `ExecuteCommandLists` e uma camada de UI (ex. `hudhook`/imgui). Isso traz um segundo MinHook para o processo
 (conflito com o nosso), depende de offsets da fila de comandos do D3D12 e não pode ser validado sem o jogo:
 risco alto de travar o jogo de todos. Escolhemos desenhar **no canvas do próprio jogo**: observador pós
-`Engine.HUD.ReceiveDrawHUD` chamando `HUD.DrawRect`, `HUD.DrawText` e `HUD.Project` (todas no dump), sem
-hook gráfico nem dependência nova.
+`Engine.HUD.ReceiveDrawHUD` chamando `HUD.DrawRect`, `HUD.Project` e, no `UCanvas` do HUD, `K2_DrawText`
+(contorno, sombra, centralizar) e `K2_TextSize` (medir para alinhar) — todas no dump —, sem hook gráfico nem
+dependência nova.
+
+**Visual.** Fontes que a engine já carrega: texto corrido em Roboto e destaque em `RobotoDistanceField` (Roboto
+Black de campo de distância: grossa e nítida em qualquer tamanho; só tem Latin-1, então `hud::draw::bold_safe` troca
+travessões e aspas curvas). A altura de cada fonte é medida no primeiro quadro e cada texto é escalado para o
+tamanho pedido (`hud::draw::size`, 22 a 64 px numa tela de 1080). Blocos: cartão de status (servidor, PvP, nome,
+nível, barra de vida em degradê, ouro, XP e relógio), avisos com faixa colorida que somem no último segundo, chat
+com autor em negrito, painéis com faixa de título e moldura dourada (jogadores, inventário com quantidade à
+direita), loja com selos de tecla e preço em vermelho quando falta ouro, faixa de derrota e, sobre a cabeça,
+nome com contorno, nível das criaturas e barra de vida de quem é hostil ou está ferido.
 
 - Camada pura (`hud/`, testada): `Hud` (chat com histórico, avisos com prazo, lista de jogadores, vida/XP,
   inventário, diálogo/loja, dica de interação, estado da conexão) gera um `HudFrame` em coordenadas virtuais
   1920×1080 (`hud::draw`). `hud::keys` converte teclas configuráveis.
 - Camada gráfica (`ue::overlay`): recebe o quadro pronto (`GameBridge::render_hud`) e só desenha; nunca
-  bloqueia a game thread (`try_lock`), no máximo 400 comandos por quadro.
+  bloqueia a game thread (`try_lock`), no máximo 700 comandos por quadro.
 - Teclado (`ue::input`): subclasse da janela `UnrealWindow` deste processo (`SetWindowLongPtrW`). Em modo de
   digitação, `WM_KEYDOWN`/`WM_CHAR` não chegam ao jogo; `WM_KEYUP` sempre passa (sem teclas "presas").
 
@@ -291,9 +322,13 @@ Conferido no jogo real em dezembro de 2026 (conteúdo 1613387), com o servidor d
 | Loja (`F4`): compra e recusa por falta de ouro; inventário (`F3`) | provado |
 | Sair para o menu principal no meio da sessão: o mod volta sozinho ao mundo (cerca de 40 s) | provado |
 | Criaturas atrás do mesmo jogador se espalham em volta dele | provado |
+| HUD novo (fontes grandes em negrito, cartão, faixa de derrota, nome e vida sobre a cabeça) | provado |
+| Travas por padrão (`FT_OL_*`...): lista do jogo lida (436 travas) e 113 abertas numa conta nova | provado |
+| Guardas, aldeões, alunos e bichos nativos escondidos e sem colisão em Hogsmeade; viagem rápida conclui | provado |
 
-Ainda **não** conferido: ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem
-rápida pelo mapa, montaria, carregar um save do jogo pelo menu durante a sessão, outros modelos de criatura e
+Ainda **não** conferido: vendedor nativo numa estação de venda (fica visível e atravessável; nenhum estava
+carregado no teste), ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem rápida
+pelo menu do mapa, montaria, carregar um save do jogo pelo menu durante a sessão, outros modelos de criatura e
 outras versões do jogo.
 
 ### Como testar
@@ -301,7 +336,8 @@ outras versões do jogo.
 1. Servidor à parte, com porta própria e `[database] mode = "memory"`, sem tocar no banco de ninguém.
 2. `cargo build --release -p hlmp-mod --features dev-console`: a DLL ganha um console por arquivo em
    `%LOCALAPPDATA%\hlmp\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
-   `names`. É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
+   `names`, além de `mem <endereço hex> [bytes]` (dump conferido de memória, com FNames dos pares de u32; foi assim
+   que o layout das travas foi lido). É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
 3. Entrada sem cliques: `hlmp-launcher --play --server <endereço> --user <conta> --password-stdin`.
 4. Bots perto do personagem: `hlmp-bot --center=x,y,z --radius 300`.
 5. Guarde uma cópia de `%LOCALAPPDATA%\Phoenix\Saved` antes e devolva depois.

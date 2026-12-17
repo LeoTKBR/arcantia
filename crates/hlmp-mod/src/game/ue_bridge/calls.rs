@@ -409,7 +409,7 @@ fn clip_for(clips: &Clips, skeleton: ObjectPtr, wanted: Clip) -> Option<(Clip, O
 }
 
 /// `EManagedVisibilityPriority::Highest`.
-const HIGHEST_VISIBILITY_PRIORITY: u8 = 15;
+pub(super) const HIGHEST_VISIBILITY_PRIORITY: u8 = 15;
 
 /// Como vestir um boneco.
 #[derive(Debug, Clone, PartialEq)]

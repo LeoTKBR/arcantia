@@ -121,10 +121,13 @@ pub struct GameplayConfig {
     pub game_unlocks: Vec<String>,
 }
 
-/// Travas liberadas por padrão. Nomes conferidos no jogo (`LockManager`).
-pub const DEFAULT_GAME_UNLOCKS: [&str; 49] = [
-    // Menus e feitiços do dia a dia (os de combate seguem o nível pedido em content/feiticos).
-    "Menu_SpellSelection",
+/// Travas liberadas por padrão: nomes e padrões (`*`, `!` exclui) conferidos na lista do
+/// `LockManager` do jogo (build 1613387).
+pub const DEFAULT_GAME_UNLOCKS: [&str; 24] = [
+    // Menus (mapa, inventário, talentos...) e a roda de feitiços.
+    "Menu_*",
+    "MenuTab_*",
+    // Feitiços do dia a dia (os de combate seguem o nível pedido em content/feiticos).
     "Spell_AimMode",
     "Spell_Lumos",
     "Spell_Revelio",
@@ -133,50 +136,24 @@ pub const DEFAULT_GAME_UNLOCKS: [&str; 49] = [
     "Spell_Levioso",
     "Spell_Wingardium",
     "Spell_Disillusionment",
+    // Alohomora em todos os níveis: nenhuma porta fica fechada esperando a história.
     "Spell_Alohomora",
-    // Vassoura e montaria.
+    "Spell_Alohomora_L2",
+    "Spell_Alohomora_L3",
+    // Vassoura, montaria e as melhorias da vassoura.
     "BroomAvailable",
     "MountAvailable",
-    "Vendor_Broom_Acquired",
-    // Viagem rápida: castelo.
-    "FT_HW_GreatHall",
-    "FT_HW_Library",
-    "FT_HW_CentralTower",
-    "FT_HW_GrandStaircaseTower",
-    "FT_HW_Grandstaircase",
-    "FT_HW_LowerGrandstaircase",
-    "FT_HW_AstronomyTower",
-    "FT_HW_BellTowerCourtyard",
-    "FT_HW_Boathouse",
-    "FT_HW_CharmsClass",
-    "FT_HW_ClockTowerCourtyard",
-    "FT_HW_DADATower",
-    "FT_HW_DivinationClass",
-    "FT_HW_FacultyTower",
-    "FT_HW_FlyingClass",
-    "FT_HW_Greenhouses",
-    "FT_HW_HospitalWing",
-    "FT_HW_MagicalCreatures",
-    "FT_HW_NorthExitHogwarts",
-    "FT_HW_NorthTower",
-    "FT_HW_PotionsClass",
-    "FT_HW_QuadCourtyard",
-    "FT_HW_RavenclawTower",
-    "FT_HW_SouthExitHogwarts",
-    "FT_HW_TransfigurationCourtyard",
-    "FT_HW_TrophyRoom",
-    "FT_HW_ViaductCourtyard",
-    // Viagem rápida: Hogsmeade.
-    "FT_Hogsmeade_North",
-    "FT_Hogsmeade_South",
-    "FT_Hogsmeade_West",
-    // Viagem rápida: vilarejos e arredores.
-    "FT_OL_Forbidden_Forest_Entrance_HN_AV",
-    "FT_OL_HamletIrondale_HS_AY",
-    "FT_OL_HamletKeenbridge_HS_AR",
-    "FT_OL_HamletLowerHogsfield_HN_BG",
-    "FT_OL_NorthFeldcroft_HS_AG",
-    "FT_OL_Pitt-UponFord_HN_AK",
+    "Vendor_Broom*",
+    "Broom_Upgrade*",
+    // Viagem rápida já descoberta: castelo, Hogsmeade e todo o mapa aberto.
+    "FT_HW_*",
+    "FT_Hogsmeade_*",
+    "FT_OL_*",
+    // Pontos de teste e lugares de missão da história ficam travados.
+    "!*Test*",
+    "!FT_HW_Haven",
+    "!FT_HW_RoomOfRequirement",
+    "!FT_OL_SNC_*",
 ];
 
 impl Default for GameplayConfig {

@@ -14,6 +14,8 @@
 
 mod calls;
 mod entry;
+mod locks;
+mod population;
 mod puppets;
 mod spells;
 
@@ -34,11 +36,12 @@ use hlmp_sdk::{
 use tracing::{debug, info, warn};
 
 use self::calls::LookSpec;
+use self::population::Population;
 use self::puppets::{FxOp, PuppetKey, Puppets};
 use self::spells::SpellFx;
 use super::{
-    CreatedCharacter, GameBridge, MovementSample, MovementThresholds, SpellVisual, WorldPhase,
-    classify_movement_with, game_gender, game_house_id,
+    CreatedCharacter, GameBridge, GameLock, MovementSample, MovementThresholds, SpellVisual,
+    WorldPhase, classify_movement_with, game_gender, game_house_id,
 };
 use crate::diagnostics::VerificationReport;
 use crate::handoff::config::ModConfig;
@@ -140,6 +143,13 @@ pub const REQUIRED_FUNCTIONS: &[&FunctionRef] = &[
     &gamescheduler::scheduler::functions::STOP_TIME,
     &weather::weather_master_component::functions::GET_VALID_WEATHER_PRESETS,
     &weather::weather_master_component::functions::SET_OVERRIDE_WEATHER,
+    &phoenix::ambient_creature_spawn_manager::functions::GET,
+    &phoenix::ambient_creature_spawn_manager::functions::SET_SPAWNING_ENABLED,
+    &phoenix::ambient_creature_spawn_manager::functions::CULL_ALL_CREATURES,
+    &engine::primitive_component::functions::SET_COLLISION_RESPONSE_TO_CHANNEL,
+    &engine::pawn::functions::DETACH_FROM_CONTROLLER_PENDING_DESTROY,
+    &engine::canvas::functions::K2_DRAW_TEXT,
+    &engine::canvas::functions::K2_TEXT_SIZE,
 ];
 
 /// Classes cujo objeto padrão (CDO) é usado para funções estáticas.
@@ -158,6 +168,7 @@ const STATIC_CLASSES: &[&str] = &[
     multifx2::multi_fx2_manager::FULL_NAME,
     gamescheduler::scheduler::FULL_NAME,
     weather::weather_master_component::FULL_NAME,
+    phoenix::ambient_creature_spawn_manager::FULL_NAME,
 ];
 
 /// Estado da instalação dos observadores opcionais.
@@ -189,6 +200,10 @@ pub struct UeBridge {
     created: bool,
     entered_world: Option<Instant>,
     puppets: Puppets,
+    /// Limpeza da população do modo história no mapa atual.
+    population: Population,
+    /// A lista de travas do jogo já foi lida (ou falhou) uma vez: só para o log.
+    locks_logged: bool,
     spell_fx: SpellFx,
     fx_budget: SpawnBudget,
     installs: Installs,
@@ -232,6 +247,8 @@ impl UeBridge {
             created: false,
             entered_world: None,
             puppets,
+            population: Population::default(),
+            locks_logged: false,
             spell_fx: SpellFx::default(),
             fx_budget: SpawnBudget::new(FX_BURST, FX_PER_SECOND),
             installs: Installs::default(),
@@ -591,6 +608,46 @@ impl UeBridge {
             .first_instance(phoenix::fast_travel_manager::FULL_NAME)
     }
 
+    /// Mundo multiplayer sem a população do modo história (ver `population`): desliga os bichos
+    /// do ambiente, esconde guardas, aldeões e companhia, e deixa os vendedores atravessáveis.
+    fn clean_world(&mut self) {
+        if !self.population.systems_off {
+            match self.on_game_thread("population_off", population::systems_off_now) {
+                Ok(()) => {
+                    self.population.systems_off = true;
+                    info!("bichos do ambiente do modo história desligados");
+                }
+                Err(e) => debug!("bichos do ambiente ainda ligados: {e:#}"),
+            }
+        }
+        let player = self.local_player;
+        let pawn = self.controlled_pawn();
+        let puppets = &self.puppets;
+        let pending = self.population.take_pending(|actor| {
+            Some(actor) == player || Some(actor) == pawn || puppets.owns(actor)
+        });
+        if !pending.is_empty() {
+            match self.on_game_thread("native_population", move |engine| {
+                population::apply_now(engine, &pending)
+            }) {
+                Ok(applied) => {
+                    let hidden = applied
+                        .iter()
+                        .filter(|a| a.2 == super::NativeAction::Hide)
+                        .count();
+                    debug!(
+                        escondidos = hidden,
+                        vendedores = applied.len() - hidden,
+                        "personagens do modo história tratados"
+                    );
+                    self.population.mark_done(&applied);
+                }
+                Err(e) => debug!("personagens do modo história não tratados: {e:#}"),
+            }
+        }
+        self.population.start_scan(&self.engine);
+    }
+
     fn puppet_key(actor: Actor) -> PuppetKey {
         match actor {
             Actor::Player(id) => PuppetKey::Player(id),
@@ -654,6 +711,7 @@ impl GameBridge for UeBridge {
         }
         if phase == WorldPhase::InWorld {
             self.release_from_cinematic();
+            self.clean_world();
         }
         phase
     }
@@ -790,6 +848,7 @@ impl GameBridge for UeBridge {
 
     fn on_world_unloaded(&mut self) {
         self.puppets.world_unloaded();
+        self.population.world_unloaded();
         self.spell_fx.clear();
         self.weather_presets = None;
         self.time_frozen = None;
@@ -862,6 +921,25 @@ impl GameBridge for UeBridge {
                 spells::local_cast(&self.engine, r, target, aim, |a| puppets.key_of(a))
             })
             .collect()
+    }
+
+    fn game_locks(&mut self) -> Vec<GameLock> {
+        let locks = locks::read_locks(&self.engine);
+        if !self.locks_logged {
+            self.locks_logged = true;
+            match &locks {
+                Some(l) => info!(
+                    travas = l.len(),
+                    fechadas = l.iter().filter(|l| l.locked).count(),
+                    "lista de travas do jogo lida"
+                ),
+                None => warn!(
+                    "lista de travas do jogo não lida (layout mudou?): só os nomes exatos do \
+                     servidor serão liberados"
+                ),
+            }
+        }
+        locks.unwrap_or_default()
     }
 
     fn apply_loadout(&mut self, loadout: &Loadout) -> Result<()> {

@@ -70,15 +70,20 @@ classes = [
     "UtilitiesRuntime.ManagedStateComponent", # o jogo decide a visibilidade dos NPCs por prioridade
     "CustomizableCharacter.CustomizableCharacterComponent", # veste um personagem do jogo pelo nome
     "Phoenix.FastTravelManager",    # leva o jogador à posição salva e espera o chão carregar
-    "Engine.HUD",                   # ReceiveDrawHUD (gancho), DrawText, DrawRect, Project (nomes sobre a cabeça)
+    "Engine.HUD",                   # ReceiveDrawHUD (gancho), DrawRect, Project (nomes sobre a cabeça), Canvas
+    "Engine.Canvas",                # K2_DrawText (contorno, sombra, centralizar), K2_TextSize, K2_DrawLine
 
     # --- Feitiços ---
     "Phoenix.SpellTool",            # GetActiveTarget, DatabaseName, MuzzleFX2/ProjectileFiredFX2
     "Phoenix.WandTool",             # OnActiveSpellToolChanged (detectar o lançamento), LoadAll*Spells
     "Phoenix.LockManagerInterface", # Unlock: libera feitiços, menus e viagem que a história travaria
+    "Phoenix.LockManager",          # lista de travas do jogo (padrões do servidor, como FT_OL_*)
     "Phoenix.QuickActionManager",   # SlotSpellFromCode: feitiços do servidor na barra 1-4
 
     "Phoenix.PhoenixHUDWidget",     # OnAddSpecialItemNotification: avisos em série ao liberar tudo na entrada
+
+    # --- Mundo sem a população do modo história (só entidades do servidor) ---
+    "Phoenix.AmbientCreatureSpawnManager", # SetSpawningEnabled, CullAllCreatures: sem bichos nativos
 
     # --- Vida (decidida pelo servidor) ---
     "Phoenix.ObjectStateInfo",      # SetInvulnerableToDamage, SetHealth, GetMaxHealth
