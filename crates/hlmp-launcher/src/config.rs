@@ -1,27 +1,49 @@
 //! Configuração persistente do launcher (`%APPDATA%\hlmp\config\launcher.toml`).
+//!
+//! Nada sensível fica aqui: **nem senha nem token de sessão**. Só a lista de servidores, o
+//! fingerprint aprendido no primeiro contato (TOFU) e o último usuário usado em cada um.
 
 use std::path::PathBuf;
 
+use hlmp_net::tls::normalize_fingerprint;
 use hlmp_protocol::{Gender, House};
 use serde::{Deserialize, Serialize};
 
+/// Nome de um servidor recém-adicionado; trocado pelo nome anunciado no primeiro contato.
+pub const NEW_SERVER_NAME: &str = "Novo servidor";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ServerEntry {
     pub name: String,
-    /// `host[:porta]`.
+    /// `host[:porta_do_jogo]` (o portal de contas fica na porta seguinte).
     pub address: String,
-    /// SHA-256 do certificado (exibido no log do servidor ao iniciar).
+    /// SHA-256 do certificado. Vazio = ainda não confiamos (será gravado no primeiro contato).
     pub fingerprint: String,
+    /// Último usuário que entrou por este launcher (só para preencher o campo).
+    pub username: String,
+}
+
+impl ServerEntry {
+    pub fn new(name: &str, address: &str) -> Self {
+        Self {
+            name: name.into(),
+            address: address.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Fingerprint salvo e válido.
+    pub fn pinned(&self) -> Option<String> {
+        normalize_fingerprint(&self.fingerprint)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
-    pub nickname: String,
-    pub house: House,
-    pub gender: Gender,
-    /// Caminho do `HogwartsLegacy.exe` (raiz da instalação).
-    pub game_exe: PathBuf,
+    /// `HogwartsLegacy.exe` escolhido manualmente (senão, detecção automática Steam/Epic).
+    pub game_exe: Option<PathBuf>,
     pub servers: Vec<ServerEntry>,
     pub selected: Option<usize>,
 }
@@ -29,17 +51,11 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
-            nickname: String::new(),
-            house: House::Unknown,
-            gender: Gender::Unknown,
-            game_exe: PathBuf::from(
-                r"C:\Program Files (x86)\Steam\steamapps\common\Hogwarts Legacy\HogwartsLegacy.exe",
-            ),
-            servers: vec![ServerEntry {
-                name: "Servidor local".into(),
-                address: format!("127.0.0.1:{}", hlmp_protocol::DEFAULT_PORT),
-                fingerprint: String::new(),
-            }],
+            game_exe: None,
+            servers: vec![ServerEntry::new(
+                "Servidor local",
+                &format!("127.0.0.1:{}", hlmp_protocol::DEFAULT_PORT),
+            )],
             selected: Some(0),
         }
     }
@@ -66,6 +82,10 @@ impl LauncherConfig {
         std::fs::write(path, toml::to_string_pretty(self)?)?;
         Ok(())
     }
+
+    pub fn selected_server(&self) -> Option<&ServerEntry> {
+        self.selected.and_then(|i| self.servers.get(i))
+    }
 }
 
 pub fn house_label(h: House) -> &'static str {
@@ -78,8 +98,8 @@ pub fn house_label(h: House) -> &'static str {
     }
 }
 
-pub const HOUSES: [House; 5] = [
-    House::Unknown,
+/// Casas que o jogador pode escolher.
+pub const HOUSES: [House; 4] = [
     House::Gryffindor,
     House::Hufflepuff,
     House::Ravenclaw,
@@ -89,12 +109,13 @@ pub const HOUSES: [House; 5] = [
 pub fn gender_label(g: Gender) -> &'static str {
     match g {
         Gender::Unknown => "—",
-        Gender::Male => "Masculino",
-        Gender::Female => "Feminino",
+        Gender::Male => "Bruxo",
+        Gender::Female => "Bruxa",
     }
 }
 
-pub const GENDERS: [Gender; 3] = [Gender::Unknown, Gender::Male, Gender::Female];
+/// Tipos de corpo que o jogador pode escolher.
+pub const GENDERS: [Gender; 2] = [Gender::Male, Gender::Female];
 
 #[cfg(test)]
 mod tests {
@@ -102,12 +123,33 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        let c = LauncherConfig {
-            nickname: "Alice".into(),
-            ..Default::default()
-        };
+        let mut c = LauncherConfig::default();
+        c.servers[0].username = "Alice".into();
+        c.servers[0].fingerprint = "AB".repeat(32);
         let back: LauncherConfig = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
-        assert_eq!(back.nickname, "Alice");
         assert_eq!(back.servers, c.servers);
+        assert_eq!(
+            back.selected_server().unwrap().pinned(),
+            Some("ab".repeat(32))
+        );
+    }
+
+    #[test]
+    fn old_config_still_loads() {
+        // Formato da versão anterior (apelido/casa no launcher): campos extras são ignorados.
+        let old = r#"
+            nickname = "Alice"
+            house = "Gryffindor"
+            gender = "Female"
+            game_exe = 'C:\Jogos\HogwartsLegacy.exe'
+            selected = 0
+            [[servers]]
+            name = "Local"
+            address = "127.0.0.1:7777"
+            fingerprint = ""
+        "#;
+        let c: LauncherConfig = toml::from_str(old).unwrap();
+        assert_eq!(c.servers[0].pinned(), None);
+        assert!(c.game_exe.is_some());
     }
 }
