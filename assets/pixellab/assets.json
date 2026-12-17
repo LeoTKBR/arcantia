@@ -1,0 +1,70 @@
+{
+  "$comment": "Artes geradas no Pixellab (tools/assets/pixellab-generate.mjs). Tema: bruxaria/magia genérica. NÃO use nomes, brasões ou logotipos oficiais da franquia (marcas registradas).",
+  "style": {
+    "outline": "single color black outline",
+    "shading": "detailed shading",
+    "detail": "highly detailed"
+  },
+  "assets": [
+    {
+      "name": "app-icon",
+      "size": [128, 128],
+      "no_background": true,
+      "description": "fantasy game app icon, round emblem, purple wizard hat with golden stars and a glowing magic wand crossing it, sparkles, deep violet and gold palette"
+    },
+    {
+      "name": "server-icon",
+      "size": [128, 128],
+      "no_background": true,
+      "description": "fantasy game app icon, round emblem, glowing blue crystal ball on an ornate golden stand, small stone castle tower behind it, magical runes, sparkles"
+    },
+    {
+      "name": "launcher-banner",
+      "size": [400, 160],
+      "no_background": false,
+      "description": "wide banner, magical stone castle on a hill at night, glowing warm windows, starry purple night sky, crescent moon, floating candles, mist, fantasy wizard school atmosphere"
+    },
+    {
+      "name": "server-banner",
+      "size": [400, 160],
+      "no_background": false,
+      "description": "wide banner, wizard tower observatory at night, giant glowing crystal ball on the top, constellations and magic runes in a deep blue sky, fantasy"
+    },
+    {
+      "name": "icon-play",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "magic wand icon with a golden sparkle at the tip"
+    },
+    {
+      "name": "icon-players",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "purple wizard hat icon"
+    },
+    {
+      "name": "icon-server",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "small glowing crystal ball icon"
+    },
+    {
+      "name": "icon-shield",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "magic shield icon with a glowing blue rune"
+    },
+    {
+      "name": "icon-scroll",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "rolled parchment scroll icon with red wax seal"
+    },
+    {
+      "name": "icon-potion",
+      "size": [32, 32],
+      "no_background": true,
+      "description": "green bubbling potion bottle icon"
+    }
+  ]
+}
