@@ -2,7 +2,8 @@
 //!
 //! Abas: **Painel** (iniciar/parar, endereço para divulgar, rede, saves, conteúdo),
 //! **Jogadores** (lista virtualizada com busca, ordenação, expulsar e banir), **Moderação**
-//! (aviso global, banimentos, convites), **Chat** (registro do chat global), **Desempenho** (métricas locais com histórico curto),
+//! (aviso global, banimentos, convites), **Chat** (registro do chat global), **Mods** (estado,
+//! ligar/desligar, recarregar), **Desempenho** (métricas locais com histórico curto),
 //! **Configurações** (server.toml) e **Registro** (log).
 //! Fechar a janela com o servidor ligado salva todos e desliga com segurança antes de sair.
 
@@ -22,6 +23,7 @@ use crate::controller::{self, Command, Event, RunInfo};
 use crate::logbuf::LogBuffer;
 use crate::metrics::History;
 use crate::moderation::{BanForm, ModerationTab};
+use crate::mods::ModsTab;
 use crate::players::{PlayerList, RowAction};
 use crate::settings::{self, SettingsForm};
 
@@ -31,6 +33,7 @@ enum Tab {
     Players,
     Moderation,
     Chat,
+    Mods,
     Performance,
     Settings,
     Log,
@@ -60,6 +63,7 @@ pub struct HostApp {
     history: History,
     moderation: ModerationTab,
     chat: ChatTab,
+    mods: ModsTab,
     /// Janela de banimento aberta pela lista de jogadores.
     ban_dialog: Option<BanForm>,
     /// Resultado da última ação de administração (aparece no rodapé).
@@ -95,6 +99,7 @@ impl HostApp {
             history: History::default(),
             moderation: ModerationTab::default(),
             chat: ChatTab::default(),
+            mods: ModsTab::default(),
             ban_dialog: None,
             admin_message: None,
             form: None,
@@ -146,6 +151,14 @@ impl HostApp {
                     self.moderation.loaded = true;
                 }
                 Event::Chat { result, older } => self.chat.receive(result, older),
+                Event::Mods(view) => self.mods.view = Some(*view),
+                Event::ModsDone(result) => {
+                    self.mods.waiting = false;
+                    self.mods.message = Some(match result {
+                        Ok(m) => (false, m),
+                        Err(e) => (true, e),
+                    });
+                }
                 Event::InviteCreated(invite) => self.moderation.new_invite = Some(invite),
                 Event::Admin(result) => {
                     let message = match result {
@@ -185,6 +198,7 @@ impl HostApp {
                 (Tab::Players, Icon::Hat, "Jogadores"),
                 (Tab::Moderation, Icon::Shield, "Moderação"),
                 (Tab::Chat, Icon::Scroll, "Chat"),
+                (Tab::Mods, Icon::Potion, "Mods"),
                 (Tab::Performance, Icon::Wand, "Desempenho"),
                 (Tab::Settings, Icon::Potion, "Configurações"),
                 (Tab::Log, Icon::Scroll, "Registro"),
@@ -717,6 +731,33 @@ impl HostApp {
                 widgets::hint(ui, "0 dias = guardar para sempre. As mensagens ficam no banco e aparecem na aba Chat.");
             });
             widgets::card(ui, |ui| {
+                ui.label(RichText::new("Mods").color(theme::GOLD));
+                egui::Grid::new("mods").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                    ui.label("Carregar mods");
+                    ui.checkbox(&mut form.mods.enabled, "");
+                    ui.end_row();
+                    ui.label("Ler recursos package.json");
+                    ui.checkbox(&mut form.mods.compat, "")
+                        .on_hover_text(
+                            "Formato com bloco \"mafiahub\": só os scripts de servidor e só a parte mais \
+                             usada da API. Conferir se a licença de cada recurso permite o uso é \
+                             responsabilidade sua.",
+                        );
+                    ui.end_row();
+                    ui.label("Limites de cada mod");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut form.mods.time_limit_ms).range(5..=1000).suffix(" ms"));
+                        ui.label("por evento e");
+                        ui.add(egui::DragValue::new(&mut form.mods.memory_mb).range(8..=1024).suffix(" MB"));
+                    });
+                    ui.end_row();
+                    ui.label("Início dos comandos no chat");
+                    ui.add(egui::TextEdit::singleline(&mut form.mods.command_prefix).char_limit(3).desired_width(40.0));
+                    ui.end_row();
+                });
+                widgets::hint(ui, "Permissões e administradores dos mods: seção [mods] do server.toml.");
+            });
+            widgets::card(ui, |ui| {
                 ui.label(RichText::new("Vida e reaparecimento").color(theme::GOLD));
                 egui::Grid::new("vida").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
                     ui.label("Vida no nível 1");
@@ -912,6 +953,11 @@ impl eframe::App for HostApp {
             Tab::Players => self.players_tab(ui),
             Tab::Moderation => self.moderation_tab(ui),
             Tab::Chat => self.chat_tab(ui),
+            Tab::Mods => {
+                if let Some(cmd) = self.mods.show(ui, &self.art) {
+                    self.send(cmd);
+                }
+            }
             Tab::Performance => self.performance_tab(ui),
             Tab::Settings => self.settings_tab(ui),
             Tab::Log => self.log_tab(ui),

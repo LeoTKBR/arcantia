@@ -11,6 +11,7 @@ mod controller;
 mod logbuf;
 mod metrics;
 mod moderation;
+mod mods;
 mod players;
 mod settings;
 

@@ -15,12 +15,14 @@ use hlmp_server::admin::{BanRecord, CreatedInvite, InviteRecord, describe_durati
 use hlmp_server::config::PersistenceConfig;
 use hlmp_server::db::{AccountId, ChatMessage};
 use hlmp_server::host::Host;
+use hlmp_server::mods::ModState;
 use hlmp_server::net::reach::Reachability;
 use hlmp_server::world::OnlinePlayer;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 use crate::metrics::Sample;
+use crate::mods::{ModsView, save_enabled};
 
 /// Intervalo de atualização de status, jogadores e métricas.
 pub const REFRESH: Duration = Duration::from_secs(2);
@@ -71,6 +73,13 @@ pub enum Command {
         username: String,
         before_id: Option<u64>,
     },
+    /// Relê os mods do disco; no ar, reinicia-os. `None` = todos.
+    ReloadMods(Option<String>),
+    /// Liga ou desliga um mod, agora e no `server.toml`.
+    SetModEnabled {
+        id: String,
+        enabled: bool,
+    },
 }
 
 /// Resumo fixo de uma execução.
@@ -107,6 +116,9 @@ pub enum Event {
         result: Result<Vec<ChatMessage>, String>,
         older: bool,
     },
+    Mods(Box<ModsView>),
+    /// Resultado de uma ação da aba Mods.
+    ModsDone(Result<String, String>),
     InviteCreated(CreatedInvite),
     /// Resultado de uma ação de administração: `Ok(mensagem)` ou `Err(erro)`.
     Admin(Result<String, String>),
@@ -131,6 +143,8 @@ pub fn spawn(
         let mut last_sample = Instant::now();
         let mut ticks: u32 = 0;
         let mut network = None;
+        let mut mods = mods_view(None, &config_path).await;
+        send(Event::Mods(Box::new(mods.clone())));
         loop {
             tokio::select! {
                 cmd = cmd_rx.recv() => match cmd {
@@ -143,6 +157,8 @@ pub fn spawn(
                                 send(moderation(&h).await);
                                 last_sample = Instant::now();
                                 network = None;
+                                mods = mods_view(Some(&h), &config_path).await;
+                                send(Event::Mods(Box::new(mods.clone())));
                                 host = Some(h);
                             }
                             Err(e) => {
@@ -157,6 +173,17 @@ pub fn spawn(
                             h.shutdown().await;
                         }
                         send(Event::Stopped);
+                        mods = mods_view(None, &config_path).await;
+                        send(Event::Mods(Box::new(mods.clone())));
+                    }
+                    Some(cmd @ (Command::ReloadMods(_) | Command::SetModEnabled { .. })) => {
+                        let result = change_mods(host.as_ref(), &config_path, cmd).await;
+                        if let Err(e) = &result {
+                            warn!("mods: {e:#}");
+                        }
+                        mods = mods_view(host.as_ref(), &config_path).await;
+                        send(Event::Mods(Box::new(mods.clone())));
+                        send(Event::ModsDone(result.map_err(|e| format!("{e:#}"))));
                     }
                     Some(cmd) => {
                         if let Some(h) = &host {
@@ -174,6 +201,11 @@ pub fn spawn(
                         if network.as_ref() != Some(&now) {
                             send(Event::Network(Box::new(now.clone())));
                             network = Some(now);
+                        }
+                        let now = mods_view(Some(h), &config_path).await;
+                        if mods != now {
+                            send(Event::Mods(Box::new(now.clone())));
+                            mods = now;
                         }
                     }
                     if let Some(h) = &host
@@ -210,7 +242,9 @@ async fn admin(h: &Host, cmd: Command) -> Vec<Event> {
     let mut events = Vec::new();
     let mut reload = false;
     let result: anyhow::Result<String> = match cmd {
-        Command::Start | Command::Stop => return events,
+        Command::Start | Command::Stop | Command::ReloadMods(_) | Command::SetModEnabled { .. } => {
+            return events;
+        }
         Command::SaveNow => {
             let n = h.server.save_now().await;
             info!(jogadores = n, "save manual pelo painel");
@@ -313,6 +347,84 @@ async fn admin(h: &Host, cmd: Command) -> Vec<Event> {
         events.push(moderation(h).await);
     }
     events
+}
+
+async fn change_mods(
+    host: Option<&Host>,
+    path: &std::path::Path,
+    cmd: Command,
+) -> anyhow::Result<String> {
+    let running = host.and_then(|h| h.server.mods());
+    let (id, done) = match cmd {
+        Command::SetModEnabled { id, enabled } => {
+            save_enabled(path, &id, enabled)?;
+            if let Some(mods) = running {
+                mods.set_enabled(&id, enabled).await;
+            }
+            let verb = if enabled { "ligado" } else { "desligado" };
+            info!(id, "mod {verb} pelo painel");
+            let done = format!("{id} {verb}.");
+            (Some(id), done)
+        }
+        Command::ReloadMods(id) => {
+            if let Some(mods) = running {
+                mods.reload(id.as_deref()).await;
+            }
+            let done = match &id {
+                Some(id) => format!("{id} recarregado."),
+                None => "Lista atualizada.".into(),
+            };
+            (id, done)
+        }
+        _ => return Ok(String::new()),
+    };
+    // O motivo aparece na linha do mod; aqui basta dizer que não funcionou.
+    let failed = running.is_some_and(|mods| {
+        mods.list()
+            .iter()
+            .any(|m| Some(&m.id) == id.as_ref() && matches!(m.state, ModState::Failed(_)))
+    });
+    anyhow::ensure!(!failed, "o mod não carregou: veja o erro abaixo");
+    Ok(done)
+}
+
+/// No ar, a lista do servidor; parado (ou com os mods desligados), o que há na pasta.
+async fn mods_view(host: Option<&Host>, path: &std::path::Path) -> ModsView {
+    if let Some(h) = host
+        && let Some(mods) = h.server.mods()
+    {
+        return ModsView {
+            dir: h.config.mods.dir.display().to_string(),
+            enabled: true,
+            running: true,
+            list: Ok(mods.list()),
+            dropped: mods.dropped_events(),
+        };
+    }
+    let path = path.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || {
+        let (config, _) = ServerConfig::load_or_create(&path).map_err(|e| format!("{e:#}"))?;
+        let list = hlmp_server::mods::installed(&config.mods);
+        Ok((config.mods, list))
+    });
+    let failed = |e: String| ModsView {
+        dir: String::new(),
+        enabled: true,
+        running: false,
+        list: Err(e),
+        dropped: 0,
+    };
+    match read.await {
+        Ok(Ok((config, list))) => ModsView {
+            dir: config.dir.display().to_string(),
+            enabled: config.enabled,
+            running: false,
+            list,
+            dropped: 0,
+        },
+        Ok(Err(e)) => failed(e),
+        Err(e) => failed(e.to_string()),
+    }
 }
 
 /// Relê banimentos e convites.

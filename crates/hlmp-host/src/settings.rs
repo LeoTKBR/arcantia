@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use hlmp_protocol::{PvpMode, Weather};
 use hlmp_server::ServerConfig;
-use hlmp_server::config::{ChatConfig, RatesConfig, WeatherWeights};
+use hlmp_server::config::{ChatConfig, ModsConfig, RatesConfig, WeatherWeights};
 use toml_edit::{Array, DocumentMut, value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +31,8 @@ pub struct SettingsForm {
     pub max_level: u32,
     pub rates: RatesConfig,
     pub chat: ChatConfig,
+    /// Só as opções gerais: a lista de desligados é da aba Mods.
+    pub mods: ModsConfig,
     /// Em metros na tela; gravado em cm.
     pub view_distance_m: f32,
     pub max_visible_players: u16,
@@ -80,6 +82,7 @@ impl SettingsForm {
             max_level: c.gameplay.max_level,
             rates: c.rates,
             chat: c.chat.clone(),
+            mods: c.mods.clone(),
             view_distance_m: c.gameplay.view_distance / 100.0,
             max_visible_players: c.gameplay.max_visible_players,
             max_visible_entities: c.gameplay.max_visible_entities,
@@ -173,10 +176,8 @@ impl SettingsForm {
         doc["gameplay"]["simulate_creatures"] = value(self.simulate_creatures);
 
         // Seções que um server.toml antigo não tem (sem isto viriam como tabela em linha).
-        for section in ["rates", "chat"] {
-            if !doc.contains_key(section) {
-                doc[section] = toml_edit::table();
-            }
+        for section in ["rates", "chat", "mods"] {
+            ensure_section(&mut doc, section);
         }
         doc["rates"]["exp"] = value(self.rates.exp);
         doc["rates"]["loot"] = value(self.rates.loot);
@@ -185,6 +186,12 @@ impl SettingsForm {
         doc["chat"]["flood_max_messages"] = value(i64::from(self.chat.flood_max_messages));
         doc["chat"]["flood_window_secs"] = value(i64::from(self.chat.flood_window_secs));
         doc["chat"]["retention_days"] = value(i64::from(self.chat.retention_days));
+
+        doc["mods"]["enabled"] = value(self.mods.enabled);
+        doc["mods"]["compat"] = value(self.mods.compat);
+        doc["mods"]["time_limit_ms"] = value(i64::from(self.mods.time_limit_ms));
+        doc["mods"]["memory_mb"] = value(i64::from(self.mods.memory_mb));
+        doc["mods"]["command_prefix"] = value(self.mods.command_prefix.trim());
 
         doc["world"]["day_length_minutes"] = value(float(self.day_length_minutes));
         doc["world"]["start_hour"] = value(float(self.start_hour));
@@ -204,23 +211,40 @@ impl SettingsForm {
         doc["persistence"]["history_retention_days"] =
             value(i64::from(self.history_retention_days));
 
-        let text = doc.to_string();
-        let parsed: ServerConfig = toml::from_str(&text).context("configuração inválida")?;
-        parsed.validate()?;
-        Ok(text)
+        checked(&doc)
     }
 
     /// Grava em `path` (o arquivo precisa existir: o servidor o cria na primeira execução).
     pub fn save(&self, path: &Path) -> Result<()> {
-        let original = std::fs::read_to_string(path)
-            .with_context(|| format!("não foi possível ler {}", path.display()))?;
-        let text = self.apply_to(&original)?;
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("não foi possível gravar {}", path.display()))?;
-        Ok(())
+        edit_file(path, |original| self.apply_to(original))
     }
+}
+
+/// Troca o conteúdo de `path` pelo que `edit` devolver, de uma vez só.
+pub fn edit_file(path: &Path, edit: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+    let original = std::fs::read_to_string(path)
+        .with_context(|| format!("não foi possível ler {}", path.display()))?;
+    let text = edit(&original)?;
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+        .with_context(|| format!("não foi possível gravar {}", path.display()))?;
+    Ok(())
+}
+
+/// Cria a seção que falta (por atribuição direta viraria uma tabela em linha).
+pub fn ensure_section(doc: &mut DocumentMut, section: &str) {
+    if !doc.contains_key(section) {
+        doc[section] = toml_edit::table();
+    }
+}
+
+/// O texto do documento, se o servidor o aceitar.
+pub fn checked(doc: &DocumentMut) -> Result<String> {
+    let text = doc.to_string();
+    let parsed: ServerConfig = toml::from_str(&text).context("configuração inválida")?;
+    parsed.validate()?;
+    Ok(text)
 }
 
 /// Valor em f64 com a mesma grafia curta do f32 (`0.1`, não `0.10000000149011612`).
@@ -371,9 +395,14 @@ mod tests {
             form.chat.history_on_join = 10;
             form.chat.flood_max_messages = 8;
             form.chat.flood_window_secs = 20;
+            form.mods.enabled = false;
+            form.mods.compat = true;
+            form.mods.time_limit_ms = 80;
+            form.mods.memory_mb = 64;
+            form.mods.command_prefix = "!".into();
             let text = form.apply_to(original).unwrap();
             assert!(
-                text.contains("[rates]") && text.contains("[chat]"),
+                text.contains("[rates]") && text.contains("[chat]") && text.contains("[mods]"),
                 "{text}"
             );
             assert!(text.contains("exp = 2.5") && text.contains("loot = 0.1"));
