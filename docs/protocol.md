@@ -174,6 +174,8 @@ O **abate é decidido pelo servidor**. O cliente nunca informa "ganhei XP"; o XP
   interesse). O remetente também recebe a própria mensagem de volta, que é a confirmação.
 - O servidor limpa o texto (`validate::chat`): espaços das pontas, caracteres de controle, invisíveis e de
   inversão de direção. Vazio ou acima de 256 caracteres é recusado com `Notice`.
+- Com `[mods]` ligado, uma linha que começa com `/` (`command_prefix`) é um comando: não é distribuída nem
+  gravada. A resposta vem em `Notice`. Um mod também pode cancelar ou alterar mensagens ([mods.md](mods.md)).
 - Limite de envio por **conta** (`[chat] flood_*`): sair e entrar não zera. O excesso é descartado e o
   jogador recebe um `Notice` por janela.
 - O apelido nunca vem do cliente: o servidor manda o `PlayerId` de quem está na sessão.

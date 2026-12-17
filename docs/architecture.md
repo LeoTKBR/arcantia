@@ -90,7 +90,7 @@ host.rs        Host::start: conteúdo → TLS → chave mestra → banco → ser
 lib.rs         start(): sobe portal de contas, endpoint QUIC, mundo e tarefas de persistência
 config.rs      server.toml: [gameplay] (PvP, nível, vida, reaparecimento, área de interesse),
                [rates] (exp, saque, spawn), [chat] (histórico, flood, retenção),
-               [world] (relógio e clima), [persistence], [database]...
+               [mods], [world] (relógio e clima), [persistence], [database]...
 net/           accounts.rs (portal TCP) · session.rs (sessão QUIC)
                · reach/ (como chegar aqui: local.rs placa e VPNs, igd.rs UPnP, pmp.rs NAT-PMP/PCP,
                public.rs IP público e CGNAT, mod.rs tarefa, estado e passos para o dono)
@@ -99,6 +99,9 @@ world/         mod.rs (ator) · combat.rs (vida, dano, recargas, morte, proteç�
                · clock.rs (hora e clima) · interest.rs (grades espaciais) · rng.rs (SplitMix64)
                · persistence.rs (política de saves) · progression.rs (curva de
                níveis, XP por abate, rates) · chat.rs (histórico em memória e limite de envio)
+               · mods.rs (eventos para os mods, pedidos deles, chat retido)
+mods/          manifest.rs (mod.toml, package.json, ordem) · permissions.rs · engine.rs (QuickJS por
+               mod, limites) · manager.rs (thread dos mods) · storage.rs · js/ (api.js, compat.js)
 db/            Store (MySQL | memória) · um arquivo por domínio · managed.rs (MySQL gerenciado)
 security/      auth.rs (Argon2id, tokens, limite por IP) · crypto.rs (AES-256-GCM, chave mestra)
 content/       model.rs (TOML: criaturas, NPCs, spawns, itens, feitiços) · validate.rs · carga
@@ -115,6 +118,9 @@ flowchart LR
     W -- Snapshot por<br/>área de interesse --> C[(conexões)]
     W -- PersistCmd --> P[persist_loop] --> DB
     W -- ChatRecord --> K[chat_loop<br/>em lotes] --> DB
+    W -- ModEvent<br/>try_send --> MD[mods<br/>thread própria]
+    MD -- WorldCmd::Mod --> W
+    MD -- StorageCmd --> MS[mods::storage] --> DB
 ```
 
 - **Mundo = ator.** O estado de jogo só muda dentro de `world/`, via `WorldCmd`. Sem `Mutex` em estado de
@@ -131,6 +137,10 @@ flowchart LR
   em dois lugares: o log do servidor (`data/logs`) e a tabela `chat_messages`, por uma fila própria que não
   atrasa os saves. As últimas mensagens ficam em memória (relidas do banco ao ligar) e vão a quem entra em
   `ChatHistory`. Opções em `[chat]`; consulta pela aba Chat do painel (`Host::chat_log`).
+- **Mods:** scripts do dono, um runtime QuickJS por mod, todos numa thread própria. O mundo nunca espera por
+  eles: manda eventos por um canal limitado e recebe pedidos como comandos. Só a mensagem de chat aguarda
+  (até 0,5 s) se algum mod ouve o chat. Guia em [mods.md](mods.md); decisões no
+  [ADR 0015](adr/0015-mods-do-servidor.md).
 - **Mundo público:** até `max_players` (padrão 1000). A lista de jogadores é global; os snapshots usam
   a área de interesse (`view_distance`, `max_visible_players`).
 - **Combate autoritativo:** o mod só **relata** (`CastSpell { spell, target }`). O mundo confere
@@ -206,6 +216,7 @@ flowchart TB
 | Vazamento do banco | senhas Argon2id; tokens só como SHA-256; IPs cifrados com AES-256-GCM (`data/keys/master.key`) |
 | Força bruta | limite por IP no portal; conta bloqueada após 5 senhas erradas |
 | Cliente trapaceando | servidor revalida estado, visual e texto; XP e abates só pelo servidor |
+| Mod com defeito ou abusivo | runtime isolado sem disco/rede/processos, limite de tempo e memória, permissões, suspensão por erros; não recebe IP, senha nem token |
 | Segredos no repositório (público) | `keys/*.env` fora do git; hook bloqueia leitura pelo agente |
 
 ## Decisões registradas
@@ -224,3 +235,4 @@ flowchart TB
 - [ADR 0012 — Assinatura pós-quântica](adr/0012-assinatura-pos-quantica.md)
 - [ADR 0013 — Chat global gravado, curva de níveis, XP por diferença e rates](adr/0013-chat-e-rates.md)
 - [ADR 0014 — Como os jogadores chegam no servidor](adr/0014-como-chegar-no-servidor.md)
+- [ADR 0015 — Mods do servidor em JavaScript](adr/0015-mods-do-servidor.md)

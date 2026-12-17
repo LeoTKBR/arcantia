@@ -23,8 +23,8 @@ combate ficam no banco dele. O jogo só executa o que o servidor manda.
 
 | Peça | Situação |
 |---|---|
-| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP e níveis, rates (experiência, saque, spawn), chat global gravado, saves, MySQL gerenciado, abertura automática de portas; Windows e Linux |
-| Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, chat, métricas, configurações, registro |
+| Servidor | ✅ portal de contas, mundo público com área de interesse, PvP (3 modos), vida/dano/feitiços autoritativos, reaparecimento, criaturas com IA, NPCs com loja, saque/ouro/inventário, hora do dia e clima, XP e níveis, rates (experiência, saque, spawn), chat global gravado, mods em JavaScript, saves, MySQL gerenciado, abertura automática de portas; Windows e Linux |
+| Painel do servidor (`hlmp-host`) | ✅ iniciar/parar, endereço, jogadores (lista para 1000+ com busca), expulsar/banir, avisos, convites de uso único, chat, mods, métricas, configurações, registro |
 | Launcher | ✅ cadastro/login, criação de personagem, regras do servidor, detecção Steam/Epic, abrir + injetar, status do mod |
 | Mod: rede, sincronização, HUD (lógica), reconexão | ✅ testado ponta a ponta **sem o jogo** (jogadores, feitiços, criaturas) |
 | Mod: engine (mundo, visual, bonecos, criaturas, feitiços, HUD no canvas, hora/clima) | 🧪 implementado, **compila, mas não foi validado no jogo** — roteiro em [mod-runtime.md](docs/mod-runtime.md) |
@@ -52,6 +52,7 @@ Detalhes em [docs/roadmap.md](docs/roadmap.md).
 5. Compartilhe o endereço mostrado no painel. Faça **backup da pasta `data\`**.
 
 Monstros, NPCs, lojas, itens, feitiços e spawns personalizados: [config/content/README.md](config/content/README.md).
+Mods (comandos e regras próprias em JavaScript): [docs/mods.md](docs/mods.md).
 Moderação (banir, avisos, convites) e métricas: [docs/painel.md](docs/painel.md).
 
 **Linux** (servidor de console, sem painel): `build.sh` gera `hlmp-server-<versão>-linux-x86_64.tar.gz`;
@@ -89,7 +90,7 @@ Passo a passo completo: [docs/development.md](docs/development.md).
 crates/
   hlmp-protocol/   mensagens, codec, validação, regras (puro)
   hlmp-net/        QUIC + TLS (fingerprint, troca de chaves pós-quântica), portal de contas
-  hlmp-server/     servidor: net/ world/ db/ security/ content/ + Host
+  hlmp-server/     servidor: net/ world/ mods/ db/ security/ content/ + Host
   hlmp-host/       painel gráfico do servidor
   hlmp-ui/         tema, artes e widgets compartilhados
   hlmp-sdk/        tipagens do jogo (núcleo UE + gerado do dump)
@@ -101,7 +102,7 @@ tools/
   assets/          geração de artes (Pixellab)
   secrets/         wrappers que carregam chaves de keys/ sem expô-las
 assets/            artes aprovadas (ui/*.png, icons/*.ico)
-config/            server.example.toml + content/ (criaturas, NPCs, itens, feitiços, spawns)
+config/            server.example.toml + content/ (criaturas, NPCs, itens, feitiços, spawns) + mods/ (exemplos)
 packaging/         LEIA-ME e scripts dos pacotes
 sdk/               dump do jogo (headers) + bindings.toml
 docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
@@ -111,6 +112,6 @@ docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
 
 - [Arquitetura](docs/architecture.md) · [Protocolo](docs/protocol.md) · [Runtime do mod](docs/mod-runtime.md)
 - [SDK e gerador](docs/sdk.md) · [Desenvolvimento](docs/development.md) · [Roadmap](docs/roadmap.md)
-- [Painel do servidor](docs/painel.md)
+- [Painel do servidor](docs/painel.md) · [Mods do servidor](docs/mods.md)
 - [Decisões (ADRs)](docs/adr/) · [Migrações do banco](crates/hlmp-server/migrations/README.md)
 - Regras para agentes de IA: [CLAUDE.md](CLAUDE.md)

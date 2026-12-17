@@ -12,8 +12,8 @@ Leia antes de mudanças grandes: [docs/architecture.md](docs/architecture.md), [
 |---|---|---|
 | `crates/hlmp-protocol` | Mensagens, codec (postcard), validação, ticket do launcher. **Puro, sem IO.** | todas |
 | `crates/hlmp-net` | Transporte QUIC (quinn), TLS com fingerprint, stream de controle, cliente | todas |
-| `crates/hlmp-server` | Servidor (lib + bin console): `net/` (portal de contas TCP, sessão QUIC, `reach/`: portas no roteador, IP público e teste do endereço), `world/` (ator, área de interesse, combate, criaturas/IA, economia, relógio, saves, progressão e rates, chat), `db/` (MySQL/memória, um arquivo por domínio), `security/`, `content/`, `host.rs`, `admin.rs` (moderação/convites) | todas |
-| `crates/hlmp-host` | Painel gráfico do servidor (egui) sobre `hlmp_server::host::Host`: jogadores, moderação, métricas, configurações ([docs/painel.md](docs/painel.md)) | Windows (compila em todas) |
+| `crates/hlmp-server` | Servidor (lib + bin console): `net/` (portal de contas TCP, sessão QUIC, `reach/`: portas no roteador, IP público e teste do endereço), `world/` (ator, área de interesse, combate, criaturas/IA, economia, relógio, saves, progressão e rates, chat), `mods/` (scripts QuickJS do dono, em thread própria: [docs/mods.md](docs/mods.md)), `db/` (MySQL/memória, um arquivo por domínio), `security/`, `content/`, `host.rs`, `admin.rs` (moderação/convites) | todas |
+| `crates/hlmp-host` | Painel gráfico do servidor (egui) sobre `hlmp_server::host::Host`: jogadores, moderação, mods, métricas, configurações ([docs/painel.md](docs/painel.md)) | Windows (compila em todas) |
 | `crates/hlmp-ui` | Tema bruxo, artes embutidas (`assets/ui`) e widgets do launcher e do painel | todas |
 | `crates/hlmp-sdk` | Tipagens do jogo: `ue.rs` (núcleo UE escrito à mão) + `generated.rs` (gerado) | todas |
 | `crates/hlmp-mod` | DLL injetada: `handoff/` (ticket, status, config), `runtime/` (orquestração, bootstrap, rede, reconexão), `sync/` (bonecos, entidades, feitiços, relógio), `hud/`, `game/`, `ue/` | Windows (lógica pura testável em todas) |
@@ -23,13 +23,13 @@ Leia antes de mudanças grandes: [docs/architecture.md](docs/architecture.md), [
 | `tools/hlmp-bot` | Jogadores falsos andando em círculo (testes sem o jogo) | todas |
 | `tools/secrets`, `tools/assets` | Wrappers que carregam chaves de `keys/` no processo filho; geração de artes no Pixellab | Node |
 | `assets/` | Artes aprovadas: `ui/*.png` (embutidas), `icons/*.ico` (ícones dos `.exe`), `pixellab/assets.json` | — |
-| `config/` | `server.example.toml` (modelo comentado) e `content/` (criaturas, NPCs, itens, feitiços, spawns + README) | — |
+| `config/` | `server.example.toml` (modelo comentado) e `content/` (criaturas, NPCs, itens, feitiços, spawns + README) e `mods/` (exemplos de mod, nossos) | — |
 | `packaging/` | LEIA-ME e scripts copiados pelo `build.bat` (Windows, CRLF) e pelo `build.sh` (`server-linux/`, LF) | — |
 | `.github/workflows` | `ci.yml` (Windows + Linux) e `release.yml` (tag `v*` → release em rascunho com os pacotes) | — |
 | `sdk/headers` | Dump bruto do jogo (7.380 headers). **Somente leitura.** | — |
 | `sdk/dumps` | GNames/GObjects (~230 MB, fora do git). **Somente leitura.** | — |
 | `sdk/bindings.toml` | Lista de tipos do dump expostos ao Rust | — |
-| `docs/` | Arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs | — |
+| `docs/` | Arquitetura, protocolo, mods do servidor, runtime do mod, SDK, roadmap, ADRs | — |
 
 Grafo de dependências (não crie ciclos nem atalhos):
 `protocol ← net ← {server, mod, launcher, bot}` · `server ← host` · `ui ← {host, launcher}` · `sdk ← mod` ·
@@ -61,7 +61,8 @@ HLMP_TEST_MANAGED_MYSQL=1 cargo test -p hlmp-server managed  # MySQL gerenciado 
 
 `build.bat` é o empacotamento oficial. Binário novo que deve ser distribuído entra na seção "Pacotes" do
 script (launcher ou servidor) e no `LEIA-ME.txt` correspondente em `packaging/`. O script **nunca** pode
-sobrescrever `builds\server\data`, `server.toml` ou `content\` do dono.
+sobrescrever `builds\server\data`, `server.toml`, `content\` ou `mods\` do dono (os exemplos de mod vão só para
+`modelos\mods`).
 
 ## Definição de pronto (obrigatório antes de dizer que terminou)
 
@@ -98,6 +99,11 @@ sobrescrever `builds\server\data`, `server.toml` ou `content\` do dono.
   controle precisam caber em `MAX_FRAME_SIZE` e não podem lotar a fila de saída (`OUTBOUND_CAPACITY`).
 - **Mundo do servidor = ator.** Estado só em `world/`, alterado via `WorldCmd`. Não adicione `Mutex` em estado
   de jogo; adicione um comando. IO de banco fica fora do ator (`PersistCmd` → `persist_loop`).
+- **Mods do servidor** (`crates/hlmp-server/src/mods`, [docs/mods.md](docs/mods.md)): o mundo nunca espera um mod
+  (eventos por `try_send`, pedidos por `WorldCmd::Mod`). Função nova na API `hlmp` = `js/api.js` + operação em
+  `manager.rs` (com permissão, se muda algo) + `ModAction` conferido em `world/mods.rs` + docs. Script não ganha
+  disco, rede nem processo, e nunca recebe IP, e-mail ou token. A camada compatível (`js/compat.js`) é escrita do
+  zero: **nunca** copie código, comentários ou tipagens de terceiros, nem ponha recursos deles no repositório.
 - **Banco:** migração nova = arquivo novo em `crates/hlmp-server/migrations` (nunca edite uma aplicada, nem
   comentários); SQL estático (sqlx 0.9); equivalente em `MemoryDb`; dado sensível cifrado ou com hash
   (ver `migrations/README.md`).

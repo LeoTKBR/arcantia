@@ -96,10 +96,13 @@ O mod já traz o **autoteste** que gera `logs/verificacao.toml` com tudo o que e
 - ✅ `build.bat` validado em cache limpo: SHA-256 do MySQL, sem internet, disco cheio, sem cargo (#33)
 - ✅ Métricas locais no painel: jogadores, tick, datagramas/mensagens, entidades (#34)
 - ✅ Certificado ML-DSA-65 opcional (`tls_signature = "ml-dsa-65"`) (ADR 0012) (#35)
+- ✅ Mods do servidor em JavaScript: API `hlmp`, permissões, limites, armazenamento (migração 0013), leitor de
+  `package.json`, aba no painel ([mods.md](mods.md), ADR 0015)
 
 ## Próximos passos (sem issue ainda)
 
 - ⏳ Executar o roteiro de validação no jogo real e corrigir o que o `verificacao.toml` apontar
+- ⏳ Mods: teleporte (mensagem nova no protocolo), scripts no cliente, papel de moderador pelo painel
 - ⏳ Comandos de administração também pelo console (`hlmp-server` sem painel)
 - ⏳ Lista pública de servidores no launcher (opcional, sem telemetria)
 - ⏳ Linha de visão/terreno no servidor (hoje alcance só por distância; criaturas andam em linha reta)
