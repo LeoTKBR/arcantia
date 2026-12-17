@@ -40,7 +40,7 @@ impl Pattern {
         self.positions(haystack).next()
     }
 
-    /// Até `limit` ocorrências (para conferir se a assinatura é única, #1).
+    /// Até `limit` ocorrências (para conferir se a assinatura é única).
     pub fn find_all(&self, haystack: &[u8], limit: usize) -> Vec<usize> {
         self.positions(haystack).take(limit).collect()
     }

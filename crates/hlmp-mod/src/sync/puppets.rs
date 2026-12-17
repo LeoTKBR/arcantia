@@ -1,10 +1,10 @@
-//! Registro dos bonecos (puppets) que representam jogadores e entidades no jogo (#9, #13, #25).
+//! Registro dos bonecos (puppets) que representam jogadores e entidades no jogo.
 //!
 //! Lógica pura, usada pela ponte com a engine: sabe **o que deveria existir** (desejado),
 //! **o que existe** (ator criado, um ponteiro opaco `u64`) e **o que falta criar**, respeitando
 //! um orçamento de criações por segundo (spawn é caro e roda na game thread).
 //!
-//! Regras de vida (#13):
+//! Regras de vida:
 //! - saída/despawn → o ator é devolvido para ser destruído;
 //! - desconexão → todos são devolvidos para destruição;
 //! - troca de mapa → os ponteiros viram lixo: são **esquecidos sem destruir** (o mapa novo

@@ -1,4 +1,4 @@
-//! Bonecos de jogadores remotos (#9–#13) e de entidades do servidor (#25) no jogo.
+//! Bonecos de jogadores remotos e de entidades do servidor no jogo.
 //!
 //! O estado "o que deveria existir" fica no [`PuppetRegistry`] puro (`sync::puppets`). Aqui
 //! acumulamos as operações de um tick (criar, mover, trocar visual, destruir, efeitos) e as

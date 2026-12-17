@@ -1,4 +1,4 @@
-//! Feitiços: detecção do lançamento local (#19) e efeito visual dos remotos (#22).
+//! Feitiços: detecção do lançamento local (#19) e efeito visual dos remotos.
 //!
 //! - Local: `ue::events` observa `Phoenix.SpellTool.OnCastSpell`; aqui filtramos os do
 //!   personagem local (`Owner`/`Instigator` do `SpellTool`) e traduzimos o alvo (boneco de

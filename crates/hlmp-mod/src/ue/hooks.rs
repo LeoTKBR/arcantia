@@ -35,7 +35,7 @@ pub enum Phase {
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static HAS_WORK: AtomicBool = AtomicBool::new(false);
 static QUEUE: Mutex<Vec<Task>> = Mutex::new(Vec::new());
-/// Chamadas do detour (diagnóstico #2: prova que o índice da vtable está certo).
+/// Chamadas do detour (diagnóstico: prova que o índice da vtable está certo).
 static CALLS: AtomicU64 = AtomicU64::new(0);
 
 const WATCH_SLOTS: usize = 4;

@@ -1,4 +1,4 @@
-//! Locomoção dos bonecos (#11): o que aplicar no `CharacterMovementComponent` do boneco
+//! Locomoção dos bonecos: o que aplicar no `CharacterMovementComponent` do boneco
 //! para que o Animation Blueprint do jogo escolha andar/correr/pular/nadar/voar.
 //!
 //! Os Animation Blueprints de personagem do UE costumam ler a velocidade e o modo de

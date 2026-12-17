@@ -1,4 +1,4 @@
-//! Teclado para o HUD (#16): subclasse do procedimento de janela (`WndProc`) da janela do
+//! Teclado para o HUD: subclasse do procedimento de janela (`WndProc`) da janela do
 //! jogo (`UnrealWindow` deste processo).
 //!
 //! - Sempre: `WM_KEYDOWN` (sem repetição) vira [`InputEvent::KeyDown`] para os atalhos do HUD;

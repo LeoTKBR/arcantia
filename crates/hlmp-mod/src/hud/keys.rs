@@ -1,4 +1,4 @@
-//! Teclas do HUD (#16): nomes configuráveis em `mod.toml` → códigos de tecla virtual do
+//! Teclas do HUD: nomes configuráveis em `mod.toml` → códigos de tecla virtual do
 //! Windows (`VK_*`). Puro: os números são os da API do Windows, mas nada aqui chama o sistema.
 
 use serde::Deserialize;

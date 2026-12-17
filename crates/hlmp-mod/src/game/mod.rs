@@ -20,7 +20,7 @@ use crate::hud::draw::HudFrame;
 pub use crate::runtime::bootstrap::WorldPhase;
 pub use crate::sync::spells::{CastTarget, LocalCast};
 
-/// Efeito visual de um feitiço lançado por outro jogador ou entidade (#22).
+/// Efeito visual de um feitiço lançado por outro jogador ou entidade.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpellVisual {
     pub caster: Actor,
@@ -31,7 +31,7 @@ pub struct SpellVisual {
     pub target_position: Option<Vec3>,
 }
 
-/// Leitura bruta do movimento local para calibração (#6).
+/// Leitura bruta do movimento local para calibração.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MovementSample {
     /// `EMovementMode` da engine (valor cru).
@@ -88,13 +88,13 @@ pub trait GameBridge {
 
     /// O mundo foi descarregado (troca de mapa / tela de carregamento): os ponteiros dos
     /// bonecos ficaram inválidos. A ponte esquece os atores sem destruí-los e os recria
-    /// quando o mundo voltar (#13).
+    /// quando o mundo voltar.
     fn on_world_unloaded(&mut self) {}
 
     /// Sessão encerrada: destruir todos os bonecos e entidades.
     fn clear_remotes(&mut self) {}
 
-    /// Uma criatura/NPC do servidor entrou na área de interesse (#25).
+    /// Uma criatura/NPC do servidor entrou na área de interesse.
     fn on_entity_spawned(&mut self, info: &EntityInfo) {
         let _ = info;
     }
@@ -120,7 +120,7 @@ pub trait GameBridge {
         Vec::new()
     }
 
-    /// Reproduz o efeito visual de um feitiço remoto (sem dano: o servidor decide) (#22).
+    /// Reproduz o efeito visual de um feitiço remoto (sem dano: o servidor decide).
     fn play_spell_effect(&mut self, visual: &SpellVisual) {
         let _ = visual;
     }
@@ -142,13 +142,13 @@ pub trait GameBridge {
         Ok(())
     }
 
-    /// Impede que o jogo grave o save local enquanto conectado (#8). Devolve se o bloqueio
+    /// Impede que o jogo grave o save local enquanto conectado. Devolve se o bloqueio
     /// está ativo.
     fn protect_local_save(&mut self) -> anyhow::Result<bool> {
         Ok(false)
     }
 
-    // ----- HUD e teclado (#15–#17) -----
+    // ----- HUD e teclado -----
 
     /// Entrega o quadro do HUD para a camada gráfica.
     fn render_hud(&mut self, frame: &HudFrame) {
@@ -165,7 +165,7 @@ pub trait GameBridge {
         let _ = capture;
     }
 
-    // ----- diagnóstico (#1, #2, #6) -----
+    // ----- diagnóstico -----
 
     /// Autoteste da inicialização (assinaturas, vtable, game thread).
     fn run_diagnostics(&mut self) -> Option<VerificationReport> {
@@ -210,7 +210,7 @@ pub fn classify_movement(
     classify_movement_with(mode, velocity, &MovementThresholds::default())
 }
 
-/// Como [`classify_movement`], com limiares configuráveis (`mod.toml`, #6).
+/// Como [`classify_movement`], com limiares configuráveis (`mod.toml`).
 pub fn classify_movement_with(
     mode: hlmp_sdk::types::EMovementMode,
     velocity: hlmp_protocol::Vec3,

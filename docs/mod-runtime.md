@@ -33,7 +33,7 @@ Layouts (UE 4.27, conferidos com os tamanhos do dump) ficam em `crates/hlmp-sdk/
 Ao verificar no jogo real, atualize esta tabela, `ue/signatures.rs` (`verified_on`) e o roadmap.
 O jeito recomendado de verificar é o **autoteste** (próxima seção).
 
-## Autoteste e registro de `verified_on` (#1, #2)
+## Autoteste e registro de `verified_on`
 
 Ligue `diagnostics = true` no `mod.toml`. O mod roda o autoteste duas vezes: logo depois de localizar a
 engine e de novo na primeira vez que o personagem entra no mundo. O resultado vai para o log e para
@@ -54,7 +54,7 @@ engine e de novo na primeira vez que o personagem entra no mundo. O resultado va
 Quando `problems` vier vazio: copie `suggested_verified_on` para o `verified_on` das assinaturas em
 `ue/signatures.rs`, atualize a tabela acima e anexe o `verificacao.toml` ao PR.
 
-## Calibração dos limiares de movimento (#6)
+## Calibração dos limiares de movimento
 
 `game::classify_movement_with` converte `EMovementMode` + velocidade horizontal em `MovementMode` do protocolo
 usando `MovementThresholds` (`idle_speed` 10, `jog_speed` 250, `sprint_speed` 550 cm/s por padrão, todos no
@@ -145,12 +145,12 @@ O menu inicial é reconhecido pela classe `UI_BP_FrontEnd_Menu_C`. Toda chamada 
 > partir do save local do jogador (`ContinueGame`) ou de um jogo novo (`NewGame`), então o progresso da
 > história continua sendo o do save local. O servidor controla visual, posição, XP e regras.
 
-**Casa (#7).** Com `apply_house = true`, `LoadLookFromArrays` recebe `HouseIDOverride` = FName devolvido por
+**Casa.** Com `apply_house = true`, `LoadLookFromArrays` recebe `HouseIDOverride` = FName devolvido por
 `Phoenix.SocialEnumsBlueprintLibrary.GetHouseIDNameFromID(HouseIds)` (enum `Phoenix.HouseIds`: Grifinória 0,
 Lufa-Lufa 1, Corvinal 2, Sonserina 3; os FNames `Gryffindor`/`Hufflepuff`/`Ravenclaw`/`Slytherin` existem no
 `NamesDump`). Se a função falhar, o visual é aplicado sem forçar a casa.
 
-**Save local (#8).** Com `block_local_saves = true`, a cada 30 s (fora do carregamento) o mod chama
+**Save local.** Com `block_local_saves = true`, a cada 30 s (fora do carregamento) o mod chama
 `Phoenix.SaveManager.IsSaveGameBlocked()` e, se o save não estiver bloqueado, `AddBlockRequest(BLOCK_SAVE_UNKNOWN)`
 (funções estáticas no CDO). Assim nada do que acontece na sessão multiplayer é gravado no save do jogador; o
 save só serve de "palco" para carregar o mundo. O bloqueio é refeito a cada troca de mapa e **não** é removido
@@ -166,7 +166,7 @@ reutilizando o **mesmo** token de sessão do ticket. Enquanto isso o HUD mostra 
 No `Welcome` seguinte o bootstrap continua de onde estava (quem já jogava não recarrega o mundo nem reaplica o
 personagem) e o runtime reconcilia bonecos e entidades: remove quem não está mais na lista e recria o resto.
 
-## Bonecos de jogadores e entidades (#9–#14, #25)
+## Bonecos de jogadores e entidades
 
 Lógica pura em `sync/` (testada): `sync::puppets::PuppetRegistry` (o que deveria existir, falhas com nova
 tentativa em 5 s até 3 vezes, criação limitada por `SpawnBudget`), `sync::interp::InterpBuffer` genérico
@@ -189,7 +189,7 @@ acumular lotes enquanto a game thread está parada.
 Todo ator é conferido com `Engine::is_live` (índice do GObjects + flags `PendingKill`/`Unreachable`) na game
 thread antes de qualquer chamada; ator morto pelo jogo vira "recriar".
 
-## Feitiços (#19, #22)
+## Feitiços (#19)
 
 - **Local → servidor.** O observador pré-`SpellTool.OnCastSpell` copia `DatabaseName` (0x450), a classe,
   `Owner`/`Instigator` do `SpellTool` e os parâmetros `Target`/`Location`. Só valem lançamentos cujo
@@ -211,9 +211,9 @@ Clima: `Weather.WeatherMasterComponent.GetValidWeatherPresets` (uma vez por mapa
 `weather_presets` do `mod.toml` ou por palavra-chave (`clear`, `rain`, `storm`...) → `SetOverrideWeather(...,
 bInstantChange = false)`. Desligue com `sync_world_time = false`.
 
-## HUD, chat e avisos (#15–#17)
+## HUD, chat e avisos
 
-**Avaliação do overlay DX12 (#15).** Um overlay próprio exigiria hook de `IDXGISwapChain::Present` +
+**Avaliação do overlay DX12.** Um overlay próprio exigiria hook de `IDXGISwapChain::Present` +
 `ExecuteCommandLists` e uma camada de UI (ex. `hudhook`/imgui). Isso traz um segundo MinHook para o processo
 (conflito com o nosso), depende de offsets da fila de comandos do D3D12 e não pode ser validado sem o jogo:
 risco alto de travar o jogo de todos. Escolhemos desenhar **no canvas do próprio jogo**: observador pós
@@ -236,7 +236,7 @@ hook gráfico nem dependência nova.
 | `F4` | falar com o NPC mais próximo (até `interact_distance` cm) — abre diálogo/loja; `1`–`9` compra |
 | `F6` | reaparecer depois de derrotado |
 
-Avisos (#17): entrada/saída, expulsão, XP e subida de nível, dano recebido, derrota/reaparecimento, itens
+Avisos: entrada/saída, expulsão, XP e subida de nível, dano recebido, derrota/reaparecimento, itens
 recebidos, compras e recusas, avisos do servidor e mudança de clima.
 
 ## Testes sem o jogo
@@ -251,19 +251,19 @@ chega ao servidor e vira efeito visual no outro). A parte `ue/` + `game/ue_bridg
 Ordem sugerida (cada passo depende do anterior). Registre o resultado em `docs/roadmap.md` e, para os
 endereços, em `ue/signatures.rs`.
 
-1. **Endereços (#1–#3):** `diagnostics = true`; abrir o jogo pelo launcher; conferir `verificacao.toml` sem
+1. **Endereços:** `diagnostics = true`; abrir o jogo pelo launcher; conferir `verificacao.toml` sem
    `problems` (assinaturas com 1 ocorrência, vtable concordando, detour chamado, game thread < 100 ms).
 2. **Personagem local:** no mundo, o segundo relatório deve trazer `K2_GetActorLocation` ok; `calibration_log =
-   true` e ajustar `idle/jog/sprint_speed` (#6).
-3. **Bootstrap:** conta nova (criador do jogo → `SubmitLook`) e conta existente (visual, casa (#7) e posição
-   aplicados). Conferir no log `IsSaveGameBlocked` verdadeiro (#8) e que o save do jogo não muda ao sair.
-4. **HUD (#15–#17):** HUD aparece; `Enter` abre o chat e o personagem não anda enquanto digita; avisos.
-5. **Bonecos (#9–#14):** com `hlmp-bot` (`--count 3`): bonecos aparecem, andam com animação, têm nome, somem
+   true` e ajustar `idle/jog/sprint_speed`.
+3. **Bootstrap:** conta nova (criador do jogo → `SubmitLook`) e conta existente (visual, casa e posição
+   aplicados). Conferir no log `IsSaveGameBlocked` verdadeiro e que o save do jogo não muda ao sair.
+4. **HUD:** HUD aparece; `Enter` abre o chat e o personagem não anda enquanto digita; avisos.
+5. **Bonecos:** com `hlmp-bot` (`--count 3`): bonecos aparecem, andam com animação, têm nome, somem
    ao sair do bot e são recriados após viagem rápida/troca de mapa. Testar `puppet_class` alternativa se o
    estudante não aparecer.
-6. **Feitiços (#19, #22):** lançar Incendio/Confringo num bot e num inimigo do servidor; conferir
+6. **Feitiços (#19):** lançar Incendio/Confringo num bot e num inimigo do servidor; conferir
    `CastSpell` no log do servidor e o efeito visual no outro cliente.
-7. **Entidades (#25, #26):** criaturas/NPCs do `content/` aparecem com a classe certa; `F4` abre diálogo e
+7. **Entidades (#26):** criaturas/NPCs do `content/` aparecem com a classe certa; `F4` abre diálogo e
    loja; compra chega ao inventário (`F3`).
 8. **Morte e reaparecimento (#21):** ser derrotado, `F6`, teleporte para o ponto do servidor.
 9. **Hora e clima (#27):** hora do jogo segue a do servidor; trocar clima no painel.
@@ -284,20 +284,20 @@ Opções do `mod.toml` (todas opcionais; valores inválidos impedem o mod de ini
 |---|---|---|
 | `gobjects_rva`, `gnames_rva`, `process_event_vtable_index` | assinaturas, `0x44` | endereços manuais |
 | `diagnostics` | `false` | autoteste + `verificacao.toml` |
-| `calibration_log` | `false` | velocidades medidas no log (#6) |
+| `calibration_log` | `false` | velocidades medidas no log |
 | `idle_speed`, `jog_speed`, `sprint_speed` | 10, 250, 550 | limiares de movimento (cm/s) |
 | `sync_rate` | 30 | ticks por segundo do runtime |
 | `interpolation_delay_ms` | 100 | atraso de interpolação |
 | `auto_enter_world` | `true` | pular o menu do jogo |
 | `reconnect`, `reconnect_max_attempts` | `true`, 20 | reconexão automática (#28) |
-| `apply_house` | `true` | casa do servidor no visual (#7) |
-| `block_local_saves` | `true` | bloquear o save local (#8) |
+| `apply_house` | `true` | casa do servidor no visual |
+| `block_local_saves` | `true` | bloquear o save local |
 | `sync_world_time` | `true` | hora e clima do servidor (#27) |
 | `weather_presets` | vazio | tabela `clear`/`cloudy`/`rain`/`storm`/`fog`/`snow` → preset do jogo |
 | `puppet_class` | `BlueprintGeneratedClass BP_Student.BP_Student_C` | classe dos bonecos de jogadores |
 | `puppet_collision` | `false` | bonecos colidem |
 | `puppet_spawns_per_second` | 4 | ritmo de criação de bonecos |
 | `nameplate_distance`, `interact_distance` | 3000, 400 | distâncias (cm) |
-| `spell_effects`, `report_spells` | `true`, `true` | feitiços (#22, #19) |
+| `spell_effects`, `report_spells` | `true`, `true` | feitiços (#19) |
 | `hud` | `true` | HUD, chat e teclado |
 | `[keys]` `chat`, `players`, `inventory`, `interact`, `respawn` | `Enter`, `F2`, `F3`, `F4`, `F6` | teclas (`A`–`Z`, `0`–`9`, `F1`–`F12`, `Enter`, `Tab`...; `Esc` é reservado) |

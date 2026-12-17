@@ -59,7 +59,7 @@ const FRONT_END_MENU_CLASS: &str =
 const FX_BURST: u32 = 4;
 const FX_PER_SECOND: f32 = 6.0;
 
-/// Funções do jogo usadas pelo mod. O autoteste (#1) confere que todas existem.
+/// Funções do jogo usadas pelo mod. O autoteste confere que todas existem.
 pub const REQUIRED_FUNCTIONS: &[&FunctionRef] = &[
     &phoenix::phoenix_game_instance::functions::HAS_LOAD_SAVE_DATA,
     &phoenix::phoenix_game_instance::functions::NEW_GAME,

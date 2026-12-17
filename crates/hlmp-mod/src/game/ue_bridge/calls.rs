@@ -79,7 +79,7 @@ pub(super) fn start_world_now(engine: &Engine, new_character: bool) -> Result<()
 }
 
 /// `FName` da casa (`SocialEnumsBlueprintLibrary.GetHouseIDNameFromID`), para o
-/// `HouseIDOverride` de `LoadLookFromArrays` (#7).
+/// `HouseIDOverride` de `LoadLookFromArrays`.
 pub(super) fn house_name_now(engine: &Engine, house: u8) -> Result<FName> {
     use phoenix::social_enums_blueprint_library::{FULL_NAME, functions};
 
@@ -220,7 +220,7 @@ pub(super) fn capture_look_now(engine: &Engine, actor: ObjectPtr) -> Result<Opti
     Ok((!presets.is_empty()).then_some(CharacterLook { presets }))
 }
 
-// ----- bonecos (#9–#13, #25) -----
+// ----- bonecos -----
 
 fn transform(position: Vec3, yaw: f32, scale: f32) -> FTransform {
     let [x, y, z, w] = yaw_quat(yaw);
@@ -316,7 +316,7 @@ pub(super) fn destroy_now(engine: &Engine, actor: ObjectPtr) -> Result<()> {
 }
 
 /// Escreve velocidade e modo no `CharacterMovementComponent` do boneco, para o Animation
-/// Blueprint escolher a animação (#11). Atores sem `CharacterMovement` são ignorados.
+/// Blueprint escolher a animação. Atores sem `CharacterMovement` são ignorados.
 pub(super) fn apply_motion_now(engine: &Engine, actor: ObjectPtr, motion: PuppetMotion) {
     let Some(character) = engine.find_class(engine::character::FULL_NAME) else {
         return;
@@ -347,7 +347,7 @@ pub(super) fn apply_motion_now(engine: &Engine, actor: ObjectPtr, motion: Puppet
     }
 }
 
-// ----- efeitos de feitiço (#22) -----
+// ----- efeitos de feitiço -----
 
 /// `MultiFX2Manager.SpawnFX` com o efeito `fx` (um `UMultiFX2_Base*` do CDO do feitiço).
 pub(super) fn spawn_fx_now(
@@ -381,7 +381,7 @@ pub(super) fn spawn_fx_now(
     Ok(())
 }
 
-// ----- hora, clima e save (#8, #27) -----
+// ----- hora, clima e save (#27) -----
 
 /// Hora do jogo (0–24) por `Scheduler.GetSimulatedHourBP/MinuteBP`.
 pub(super) fn game_hour_now(engine: &Engine) -> Result<f32> {
@@ -503,7 +503,7 @@ pub(super) fn set_weather_now(
 }
 
 /// Garante o bloqueio do save local (`SaveManager.AddBlockRequest`) e devolve
-/// `IsSaveGameBlocked()` (#8).
+/// `IsSaveGameBlocked()`.
 pub(super) fn block_saves_now(engine: &Engine) -> Result<bool> {
     use phoenix::save_manager::{FULL_NAME, functions};
 

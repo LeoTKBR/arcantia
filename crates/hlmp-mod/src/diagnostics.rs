@@ -1,4 +1,4 @@
-//! Diagnóstico e verificação no jogo real (#1, #2, #6). Lógica **pura**:
+//! Diagnóstico e verificação no jogo real. Lógica **pura**:
 //!
 //! - [`VerificationReport`]: resultado do autoteste da inicialização (assinaturas, índice do
 //!   ProcessEvent na vtable, hook na game thread, testes de leitura). O mod grava em
@@ -154,7 +154,7 @@ pub fn game_build_id(time_date_stamp: u32, size_of_image: u32) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Calibração de velocidades (#6)
+// Calibração de velocidades
 // ---------------------------------------------------------------------------
 
 /// Velocidades (cm/s) a partir das quais o jogador está andando/correndo/em sprint.

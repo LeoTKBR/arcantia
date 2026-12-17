@@ -1,5 +1,5 @@
-//! Ponta a ponta sem o jogo, com conteúdo no servidor: criaturas replicadas para o mod (#25),
-//! feitiço lançado por um mod relatado ao servidor (#19) e efeito visual no outro mod (#22).
+//! Ponta a ponta sem o jogo, com conteúdo no servidor: criaturas replicadas para o mod,
+//! feitiço lançado por um mod relatado ao servidor (#19) e efeito visual no outro mod.
 
 #![allow(clippy::unwrap_used)] // testes podem usar unwrap
 

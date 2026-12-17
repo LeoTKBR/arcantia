@@ -2,7 +2,9 @@
 
 Legenda: ✅ feito e testado · 🧪 implementado e compilando, **falta validar no jogo real** (ou no GitHub
 Actions) · ⏳ pendente. Atualize ao concluir etapas.
-Cada fase é um **milestone** no GitHub; os itens viram issues com o mesmo título (número entre parênteses).
+As fases 1, 5, 6 e Infraestrutura são **milestones** no GitHub (todos fechados); o número entre parênteses é
+a issue. As fases 2 a 4 não têm issues: só podem ser concluídas validando no jogo real, e serão abertas
+quando houver como testar.
 
 > O jogo não estava instalado na máquina de desenvolvimento: tudo que toca a engine está 🧪. O roteiro de
 > validação no jogo (10 passos, com o relatório `logs/verificacao.toml`) está em
@@ -39,30 +41,30 @@ Cada fase é um **milestone** no GitHub; os itens viram issues com o mesmo títu
 Objetivo: entrar pelo launcher e cair no mundo com o personagem do servidor; `mod.log` sem erros.
 O mod já traz o **autoteste** que gera `logs/verificacao.toml` com tudo o que estas issues pedem conferir.
 
-- 🧪 Confirmar assinaturas de GObjects e FNamePool (#1) — autoteste conta as ocorrências e sugere `verified_on`
-- 🧪 Confirmar o índice de `ProcessEvent` na vtable (#2) — conferido em 16 classes + ida e volta na game thread
-- 🧪 Validar o bootstrap `NewGame`/`ContinueGame` (#3)
-- 🧪 Validar captura e aplicação do visual (#4)
-- 🧪 Validar teleporte e leitura de estado (#5) — `K2_GetActorLocation` comparado com a memória
-- 🧪 Calibrar velocidades (#6) — limiares configuráveis em `mod.toml` + log de calibração
-- 🧪 Forçar a casa do servidor (`HouseIDOverride` via `GetHouseIDNameFromID`) (#7)
-- 🧪 Reduzir a dependência do save local (`SaveManager.AddBlockRequest`) (#8)
+- 🧪 Confirmar assinaturas de GObjects e FNamePool — autoteste conta as ocorrências e sugere `verified_on`
+- 🧪 Confirmar o índice de `ProcessEvent` na vtable — conferido em 16 classes + ida e volta na game thread
+- 🧪 Validar o bootstrap `NewGame`/`ContinueGame`
+- 🧪 Validar captura e aplicação do visual
+- 🧪 Validar teleporte e leitura de estado — `K2_GetActorLocation` comparado com a memória
+- 🧪 Calibrar velocidades — limiares configuráveis em `mod.toml` + log de calibração
+- 🧪 Forçar a casa do servidor (`HouseIDOverride` via `GetHouseIDNameFromID`)
+- 🧪 Reduzir a dependência do save local (`SaveManager.AddBlockRequest`)
 
 ## Fase 3 — Ver os outros jogadores 🧪
 
-- 🧪 Bonecos remotos (`BP_Student_C`, IA desligada) criados na game thread (#9)
-- 🧪 Movimento a partir do estado interpolado (#10)
-- 🧪 Animação de locomoção (velocidade + modo de movimento) (#11)
-- 🧪 Visual do servidor nos bonecos (#12)
-- 🧪 Destruição na saída, desconexão e troca de mapa (#13)
-- 🧪 Nome acima da cabeça (#14)
+- 🧪 Bonecos remotos (`BP_Student_C`, IA desligada) criados na game thread
+- 🧪 Movimento a partir do estado interpolado
+- 🧪 Animação de locomoção (velocidade + modo de movimento)
+- 🧪 Visual do servidor nos bonecos
+- 🧪 Destruição na saída, desconexão e troca de mapa
+- 🧪 Nome acima da cabeça
 
 ## Fase 4 — HUD dentro do jogo 🧪
 
 - 🧪 HUD (chat, jogadores, conexão, vida, XP, inventário, loja) desenhado no canvas do próprio jogo
-  (`ReceiveDrawHUD`); o overlay DX12 foi avaliado e descartado — ver mod-runtime.md (#15)
-- 🧪 Tecla para abrir o chat e enviar mensagens (#16)
-- 🧪 Notificações: entrou/saiu/expulso, XP, nível, dano, morte, saque, compras, clima (#17)
+  (`ReceiveDrawHUD`); o overlay DX12 foi avaliado e descartado — ver mod-runtime.md
+- 🧪 Tecla para abrir o chat e enviar mensagens
+- 🧪 Notificações: entrou/saiu/expulso, XP, nível, dano, morte, saque, compras, clima
 
 ## Fase 5 — Combate e PvP ✅ servidor · 🧪 mod
 
@@ -70,13 +72,13 @@ O mod já traz o **autoteste** que gera `logs/verificacao.toml` com tudo o que e
 - ✅ Servidor valida feitiços (existe, nível, recarga, alcance, PvP) · 🧪 relato pelo mod (`OnCastSpell`) (#19)
 - ✅ Abates reais → `World::player_killed` nos 3 modos de PvP (#20)
 - ✅ Reaparecimento com proteção · 🧪 teleporte do personagem local (#21)
-- 🧪 Efeitos dos feitiços nos bonecos (`SpawnFX`, só visual) (#22)
+- 🧪 Efeitos dos feitiços nos bonecos (`SpawnFX`, só visual)
 
 ## Fase 6 — Mundo compartilhado: criaturas e NPCs ✅ servidor · 🧪 mod
 
 - ✅ Spawns do `content/` no mundo (corpo, reaparecimento, leash) (#23)
 - ✅ IA no servidor: perseguição, ataque, habilidades, retorno (grade espacial) (#24)
-- ✅ Réplica por área de interesse (lotes + datagramas) · 🧪 representação no jogo (#25)
+- ✅ Réplica por área de interesse (lotes + datagramas) · 🧪 representação no jogo
 - ✅ Saque, ouro e XP por criatura; lojas com estoque; inventário no banco (migração 0009) (#26)
 - ✅ Hora do dia e clima no servidor · 🧪 aplicados no jogo (`Scheduler`, `WeatherMasterComponent`) (#27)
 

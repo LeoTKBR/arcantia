@@ -1,4 +1,4 @@
-//! HUD do HLMP dentro do jogo (#15, #16, #17, #21, #26): **modelo puro**.
+//! HUD do HLMP dentro do jogo (#21, #26): **modelo puro**.
 //!
 //! Guarda o que o jogador precisa ver (estado da conexão, chat, jogadores, notificações,
 //! vida/nível/XP, inventário, diálogo/loja, dica de interação, relógio) e transforma teclas em
@@ -90,7 +90,7 @@ struct ChatLine {
     color: Rgba,
 }
 
-/// Nome sobre a cabeça de um boneco (#14).
+/// Nome sobre a cabeça de um boneco.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nameplate {
     /// Ponto do mundo onde o nome aparece (acima da cabeça).
@@ -198,7 +198,7 @@ impl Hud {
         });
     }
 
-    /// Notificação temporária no topo da tela (#17).
+    /// Notificação temporária no topo da tela.
     pub fn notify(&mut self, text: impl Into<String>, kind: NoticeKind, now: Instant) {
         if self.notifications.len() == NOTIFICATIONS_MAX {
             self.notifications.pop_front();

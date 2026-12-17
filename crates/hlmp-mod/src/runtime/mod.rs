@@ -119,7 +119,7 @@ pub fn net_options(config: &ModConfig) -> NetOptions {
     }
 }
 
-/// Autoteste (#1, #2): grava `logs/verificacao.toml`.
+/// Autoteste: grava `logs/verificacao.toml`.
 fn run_diagnostics(bridge: &mut dyn GameBridge, dir: &std::path::Path) {
     let Some(report) = bridge.run_diagnostics() else {
         warn!("diagnóstico indisponível (engine não localizada)");
@@ -612,7 +612,7 @@ impl<'a> Client<'a> {
         }
     }
 
-    /// Feitiço lançado por alguém por perto (#22): só o efeito visual.
+    /// Feitiço lançado por alguém por perto: só o efeito visual.
     fn on_spell_cast(&mut self, caster: Actor, spell: &str, target: Target) {
         if self.is_local(caster) || !self.config.spell_effects {
             return; // o jogo já desenhou o nosso
@@ -698,7 +698,7 @@ impl<'a> Client<'a> {
         }
     }
 
-    /// Bloqueia o save local (#8) e confere periodicamente.
+    /// Bloqueia o save local e confere periodicamente.
     fn protect_save(&mut self, phase: WorldPhase, now: Instant) {
         if !self.config.block_local_saves || phase == WorldPhase::NotReady {
             return;
@@ -788,7 +788,7 @@ impl<'a> Client<'a> {
         self.report_local_casts(now);
         self.sync_world_time(now);
 
-        // HUD: NPC ao alcance e nomes sobre a cabeça (#14).
+        // HUD: NPC ao alcance e nomes sobre a cabeça.
         let local = self.last_local.map(|s| s.position);
         let target = local.and_then(|p| {
             self.entities

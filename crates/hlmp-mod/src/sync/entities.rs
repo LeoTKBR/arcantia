@@ -1,4 +1,4 @@
-//! Criaturas e NPCs do servidor que estão na área de interesse do jogador (#25).
+//! Criaturas e NPCs do servidor que estão na área de interesse do jogador.
 //!
 //! O servidor decide tudo (posição, ação, vida). O mod só guarda o que recebeu
 //! (`EntitiesSpawned`/`EntitiesDespawned` no stream de controle, `ServerDatagram::Entities`

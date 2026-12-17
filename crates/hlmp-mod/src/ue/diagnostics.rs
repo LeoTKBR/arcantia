@@ -1,4 +1,4 @@
-//! Autoteste no jogo real (#1, #2): coleta os dados do [`VerificationReport`].
+//! Autoteste no jogo real: coleta os dados do [`VerificationReport`].
 //!
 //! - assinaturas: quantas vezes cada padrão casa no executável (o ideal é exatamente 1) e o
 //!   RVA resolvido;

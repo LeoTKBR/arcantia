@@ -1,4 +1,4 @@
-//! Detecção de troca de mapa (#13): o jogador sai do mundo (tela de carregamento, menu) e
+//! Detecção de troca de mapa: o jogador sai do mundo (tela de carregamento, menu) e
 //! volta. Os atores do mundo antigo deixam de existir, então os ponteiros dos bonecos ficam
 //! inválidos. Lógica pura sobre a sequência de [`WorldPhase`].
 

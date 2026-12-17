@@ -1,4 +1,4 @@
-//! Camada gráfica do HUD do HLMP (#15): desenha o [`HudFrame`] no **canvas do próprio jogo**.
+//! Camada gráfica do HUD do HLMP: desenha o [`HudFrame`] no **canvas do próprio jogo**.
 //!
 //! Avaliação (ver `docs/mod-runtime.md`): um overlay DX12 (hook de `Present` +
 //! `ExecuteCommandLists` com uma crate como `hudhook`) exige criar uma swapchain falsa para

@@ -26,7 +26,7 @@ pub struct ModConfig {
     /// Índice de `UObject::ProcessEvent` na vtable (UE 4.27 costuma ser 0x44; **validar**).
     pub process_event_vtable_index: usize,
 
-    // --- Diagnóstico (#1, #2, #6) ---
+    // --- Diagnóstico ---
     /// Roda o autoteste na inicialização e grava `logs/verificacao.toml`.
     pub diagnostics: bool,
     /// Registra no log, a cada 10 s, as velocidades medidas por modo de movimento.
@@ -52,9 +52,9 @@ pub struct ModConfig {
     pub reconnect_max_attempts: u32,
 
     // --- Personagem e mundo ---
-    /// Força a casa do servidor no visual aplicado (`HouseIDOverride`, #7).
+    /// Força a casa do servidor no visual aplicado (`HouseIDOverride`).
     pub apply_house: bool,
-    /// Bloqueia o save local do jogo enquanto conectado (`SaveManager.AddBlockRequest`, #8).
+    /// Bloqueia o save local do jogo enquanto conectado (`SaveManager.AddBlockRequest`).
     pub block_local_saves: bool,
     /// Aplica a hora do dia e o clima do servidor (#27).
     pub sync_world_time: bool,
@@ -62,7 +62,7 @@ pub struct ModConfig {
     /// storm, fog, snow). Sem entrada, o mod procura por palavra-chave nos presets do jogo.
     pub weather_presets: BTreeMap<String, String>,
 
-    // --- Bonecos (#9–#14, #22, #25) ---
+    // --- Bonecos ---
     /// Classe usada para os jogadores remotos (nome no formato do dump).
     pub puppet_class: String,
     /// Bonecos colidem com o jogador local.
@@ -78,7 +78,7 @@ pub struct ModConfig {
     /// Relata ao servidor os feitiços lançados pelo jogador local (#19).
     pub report_spells: bool,
 
-    // --- HUD (#15–#17) ---
+    // --- HUD ---
     /// Desenha o HUD do HLMP no canvas do jogo.
     pub hud: bool,
     /// Teclas do HUD.

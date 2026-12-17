@@ -1,5 +1,5 @@
 //! Feitiços: do que o jogo lançou para o que o servidor conhece (#19), e do feitiço do
-//! servidor para o efeito visual nos bonecos (#22).
+//! servidor para o efeito visual nos bonecos.
 //!
 //! O jogo identifica um feitiço pelo `ASpellTool` (classe `BP_IncendioSpell_C`, campo
 //! `DatabaseName`). O servidor manda, no `Welcome.spells`, o `SpellInfo.effect` = nome do

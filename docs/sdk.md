@@ -62,11 +62,11 @@ Cada entrada de `bindings.toml` tem um comentário dizendo para quê. Resumo por
 | Recurso | Classes / enums |
 |---|---|
 | Personagem local, bootstrap | `Phoenix.Biped_Player`, `Engine.Actor`/`SceneComponent`/`Character`/`CharacterMovementComponent`, `Phoenix.PhoenixGameInstance`, `Phoenix.AvatarPresetsManager`, `Engine.KismetStringLibrary`, `Engine.EMovementMode` |
-| Casa (#7) | `Phoenix.SocialEnumsBlueprintLibrary`, `Phoenix.HouseIds` |
-| Save local (#8) | `Phoenix.SaveManager`, `Phoenix.ESaveBlockReason` |
-| Bonecos e entidades (#9–#14, #25) | `Engine.GameplayStatics`, `Engine.Pawn`, `Engine.EAutoPossessAI`, `Engine.ESpawnActorCollisionHandlingMethod`, `CoreUObject.Transform`/`Quat` |
-| HUD (#15–#17) | `Engine.HUD` (`ReceiveDrawHUD`, `DrawText`, `DrawRect`, `Project`), `CoreUObject.LinearColor` |
-| Feitiços (#19, #22) | `Phoenix.SpellTool` (`OnCastSpell`, `DatabaseName`, `MuzzleFX2`, `ProjectileFiredFX2`), `MultiFX2.MultiFX2Manager` (`SpawnFX`) |
+| Casa | `Phoenix.SocialEnumsBlueprintLibrary`, `Phoenix.HouseIds` |
+| Save local | `Phoenix.SaveManager`, `Phoenix.ESaveBlockReason` |
+| Bonecos e entidades | `Engine.GameplayStatics`, `Engine.Pawn`, `Engine.EAutoPossessAI`, `Engine.ESpawnActorCollisionHandlingMethod`, `CoreUObject.Transform`/`Quat` |
+| HUD | `Engine.HUD` (`ReceiveDrawHUD`, `DrawText`, `DrawRect`, `Project`), `CoreUObject.LinearColor` |
+| Feitiços (#19) | `Phoenix.SpellTool` (`OnCastSpell`, `DatabaseName`, `MuzzleFX2`, `ProjectileFiredFX2`), `MultiFX2.MultiFX2Manager` (`SpawnFX`) |
 | Hora e clima (#27) | `GameScheduler.Scheduler`, `Weather.WeatherMasterComponent` |
 
 Classes de blueprint (`BP_Student_C`, `BP_<X>Spell_C`, arquétipos das entidades) não entram no
