@@ -20,7 +20,7 @@ rem  Saída (builds\):
 rem    launcher\   hlmp-launcher.exe + hlmp_mod.dll + LEIA-ME.txt   (jogadores)
 rem    server\     hlmp-host.exe (painel) + hlmp-server.exe (console)
 rem                + server.toml + content\ + mysql\ + scripts + LEIA-ME.txt (dono)
-rem                -> data\, server.toml e content\ já existentes são PRESERVADOS
+rem                -> data\, mods\, server.toml e content\ já existentes são PRESERVADOS
 rem                   (o dono pode rodar o servidor direto daqui e recompilar)
 rem    tools\      hlmp-bot.exe, sdk-gen.exe (desenvolvimento)
 rem    symbols\    .pdb (análise de travamentos)
@@ -184,6 +184,8 @@ copy /y "%ROOT%config\server.example.toml" "%STAGE%\server\server.toml" >nul || 
 copy /y "%ROOT%config\server.example.toml" "%STAGE%\server\modelos\server.toml" >nul || goto :fail
 call :mirror "%ROOT%config\content" "%STAGE%\server\content" || goto :fail
 call :mirror "%ROOT%config\content" "%STAGE%\server\modelos\content" || goto :fail
+rem Só como modelo: a pasta mods\ é do dono e nunca é criada nem alterada aqui.
+call :mirror "%ROOT%config\mods" "%STAGE%\server\modelos\mods" || goto :fail
 if "%WITH_MYSQL%"=="1" call :mirror "%MYSQL_RUNTIME%" "%STAGE%\server\mysql" || goto :fail
 if exist "%STAGE%\server\mysql\hlmp-mysql-version.txt" del /q "%STAGE%\server\mysql\hlmp-mysql-version.txt"
 

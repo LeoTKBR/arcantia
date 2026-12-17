@@ -88,6 +88,13 @@ CONTEÚDO (pasta content/)
   arquivos .toml. Veja content/README.md e os exemplos. O servidor valida
   tudo ao iniciar e mostra o erro com o arquivo e o campo.
 
+MODS (pasta mods/)
+  Scripts em JavaScript que criam comandos e reagem ao jogo. Copie a pasta do
+  mod para mods/ (crie-a se não existir) e reinicie o servidor. Exemplos em
+  modelos/mods; opções e permissões em [mods], no server.toml.
+  Para desligar um: disabled = ["nome-da-pasta"] em [mods], no server.toml.
+  Instale só mods em que você confia e cuja licença permita o uso.
+
 REDE
   Basta uma porta: 7777, em UDP (jogo) e TCP (contas: cadastro e login).
   Ao iniciar, o servidor mostra o endereço para divulgar, se ele foi testado e
@@ -108,8 +115,9 @@ REDE
 
 ATUALIZAR
   Substitua hlmp-server e a pasta mysql/ pelos da nova versão.
-  Mantenha data/, server.toml e content/.
-  A pasta modelos/ traz o server.toml e o conteúdo de exemplo da versão nova.
+  Mantenha data/, mods/, server.toml e content/.
+  A pasta modelos/ traz o server.toml, o conteúdo e os mods de exemplo da
+  versão nova.
 
 LICENÇAS
   MySQL Community Server: GPLv2 (mysql/LICENSE). HLMP: veja LICENSE do projeto.

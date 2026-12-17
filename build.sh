@@ -17,7 +17,7 @@
 #
 #  Saída:
 #    builds/server-linux/   hlmp-server + server.toml + content/ + mysql/ + scripts
-#                           -> data/, server.toml e content/ já existentes são PRESERVADOS
+#                           -> data/, mods/, server.toml e content/ já existentes são PRESERVADOS
 #    builds/hlmp-server-<versão>-linux-x86_64.tar.gz   pacote limpo, sem dados
 #
 #  MySQL Community Server 8.4 (tarball oficial "Linux - Generic, glibc 2.28, minimal"):
@@ -340,6 +340,8 @@ cp "$ROOT/config/server.example.toml" "$S/server.toml" || fail
 cp "$ROOT/config/server.example.toml" "$S/modelos/server.toml" || fail
 cp -R "$ROOT/config/content" "$S/content" || fail
 cp -R "$ROOT/config/content" "$S/modelos/content" || fail
+# Só como modelo: a pasta mods/ é do dono e nunca é criada nem alterada aqui.
+cp -R "$ROOT/config/mods" "$S/modelos/mods" || fail
 # Permissões previsíveis (o checkout pode vir de um sistema de arquivos sem bits Unix).
 find "$S" -type d -exec chmod 755 {} + || fail
 find "$S" -type f -exec chmod 644 {} + || fail
