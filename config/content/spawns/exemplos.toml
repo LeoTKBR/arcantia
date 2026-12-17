@@ -1,0 +1,29 @@
+# Pontos de spawn de exemplo. Coordenadas em cm, no sistema do mapa do jogo.
+# Dica: entre no jogo, vá até o lugar e veja sua posição no log do mod (mod.log).
+
+[[spawn]]
+id = "trolls_da_ponte"
+entity = "troll_da_montanha"
+position = [-12000.0, 34000.0, 1500.0]
+yaw = 90.0
+count = 1
+
+[[spawn]]
+id = "ninho_de_aranhas"
+entity = "aranha_sombria"
+position = [8000.0, -15000.0, 300.0]
+count = 5
+radius = 800.0
+respawn_secs = 240
+
+[[spawn]]
+id = "loja_de_pocoes"
+entity = "vendedor_de_pocoes"
+position = [500.0, 2000.0, 100.0]
+yaw = 180.0
+
+[[spawn]]
+id = "guarda_ponte"
+entity = "guarda_da_ponte"
+position = [-11500.0, 33500.0, 1500.0]
+enabled = false   # desativado: exemplo de como desligar um spawn sem apagar

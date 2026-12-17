@@ -1,0 +1,25 @@
+# NPCs de exemplo. Referência de todos os campos: config/content/README.md
+# archetype: NPC_Character é a classe nativa de NPCs confirmada no dump (Phoenix.NPC_Character).
+
+[[npc]]
+id = "vendedor_de_pocoes"
+name = "Mestra Alquimista Ilda"
+archetype = "NPC_Character"
+role = "merchant"
+dialogue = [
+  "Bem-vindo! Poções fresquinhas, recém-saídas do caldeirão.",
+  "Cuidado com as aranhas da floresta depois que escurece.",
+]
+shop = [
+  { item = "pocao_wiggenweld", price = 120 },
+  { item = "pocao_edurus", price = 200, stock = 10 },
+]
+
+[[npc]]
+id = "guarda_da_ponte"
+name = "Guardião da Ponte"
+archetype = "NPC_Character"
+role = "guard"
+attitude = "neutral"
+invulnerable = false
+dialogue = ["Ninguém atravessa sem um bom motivo."]

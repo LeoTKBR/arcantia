@@ -1,7 +1,10 @@
 # Configuração do servidor HLMP.
-# Copie para config/server.toml (ou config/server.local.toml, ignorado pelo git) e ajuste.
 #
-#   cargo run -p hlmp-server -- --config config/server.toml
+# O servidor cria este arquivo (server.toml, ao lado do hlmp-server.exe) na primeira execução.
+# Caminhos relativos são relativos à pasta deste arquivo.
+#
+#   Pacote:   iniciar-servidor.bat
+#   Código:   cargo run -p hlmp-server -- --config config/server.local.toml
 
 # Nome exibido na lista de servidores do launcher
 name = "Servidor HLMP"
@@ -9,19 +12,132 @@ name = "Servidor HLMP"
 # Mensagem exibida aos jogadores ao entrar
 motd = "Bem-vindo a Hogwarts!"
 
-# Endereço UDP de escuta. Libere esta porta (UDP) no firewall/roteador.
+# Jogo (QUIC sobre UDP): posição a cada tick, chat, entrar/sair.
 bind = "0.0.0.0:7777"
 
+# Portal de contas (TCP + TLS): cadastro e login. Padrão: porta do jogo + 1 (7778).
+# accounts_port = 7778
+
+# Jogadores simultâneos (1 a 65535). É um mundo público único — não há salas nem lobby:
+# todos jogam juntos e cada um recebe só quem está por perto ([gameplay] view_distance).
 max_players = 1000
 
 # Snapshots por segundo (1–60). 20 é um bom equilíbrio entre suavidade e banda.
 tick_rate = 20
 
-# Senha opcional. Remova/comente para servidor aberto.
-# password = "alohomora"
+# Cadastro de contas pelo launcher.
+registration_open = true
+# Exige um código de convite para criar conta. Remova/comente para cadastro livre.
+# invite_code = "alohomora"
+# Cadastro só por convite, mesmo sem código fixo: valem os convites de uso único gerados no
+# painel (aba Moderação) e, se houver, o invite_code acima.
+invite_only = false
 
-banned_nicknames = []
+# Contas banidas (também é possível marcar accounts.banned = 1 no banco).
+banned_usernames = []
 
-# Onde ficam o certificado TLS (data/tls/cert.der, key.der) e outros dados persistentes.
-# O fingerprint do certificado é exibido ao iniciar: divulgue-o junto com o endereço.
+# Assinatura do certificado TLS criado na primeira execução: "ecdsa-p256" (padrão) ou
+# "ml-dsa-65" (pós-quântica; certificado maior, ~5,5 KB). Um certificado existente nunca é trocado:
+# para mudar, apague data/tls — a impressão digital muda e os jogadores confirmam de novo.
+tls_signature = "ecdsa-p256"
+
+# Abre UDP 7777 e TCP 7778 no roteador automaticamente (UPnP). Se o roteador não suportar,
+# abra as portas manualmente (redirecionamento de portas) para o IP desta máquina.
+upnp = true
+
+# Certificado TLS (data/tls), MySQL (data/mysql), credenciais e logs.
+# O fingerprint do certificado é exibido ao iniciar; o launcher o grava no primeiro acesso.
 data_dir = "data"
+
+# Criaturas, NPCs e pontos de spawn definidos em arquivos TOML (um ou mais por arquivo).
+# Veja content/README.md para todos os campos. Erros de definição impedem o servidor de iniciar.
+content_dir = "content"   # no repositório: config/content (exemplos)
+
+[gameplay]
+# Combate entre jogadores:
+#   "no_pvp"       = ninguém fere ninguém
+#   "pvp"          = duelos livres, sem recompensa
+#   "pvp_enforced" = combate livre e derrotar outro jogador concede experiência
+pvp_mode = "no_pvp"
+# Experiência base por abate (só em pvp_enforced).
+pvp_kill_xp = 100
+# Abater alguém de nível maior rende mais (e de nível menor, menos).
+pvp_level_scaling = true
+# Nível máximo do personagem.
+max_level = 40
+# Distância (cm) até onde cada jogador vê os outros. 20000 = 200 m. Menor = menos banda.
+view_distance = 20000.0
+# Máximo de jogadores próximos enviados a cada um, por tick (os mais perto primeiro).
+max_visible_players = 64
+# Máximo de criaturas/NPCs (de content/) enviados a cada jogador (os mais perto primeiro).
+max_visible_entities = 64
+# Liga a IA das criaturas: hostis perseguem e atacam, neutras revidam. false = ficam paradas.
+simulate_creatures = true
+
+# Vida do personagem: base no nível 1 + um tanto por nível acima do 1.
+player_base_health = 500.0
+player_health_per_level = 25.0
+# Vida recuperada por segundo depois de alguns segundos fora de combate (0 = sem regeneração).
+player_regen_per_sec = 5.0
+
+# Segundos derrotado antes de poder reaparecer (0 a 3600).
+respawn_secs = 10
+# Segundos de proteção (sem receber dano) depois de reaparecer. Lançar um feitiço de dano encerra
+# a proteção antes da hora.
+respawn_protection_secs = 5
+# Onde o jogador reaparece, [x, y, z] em cm. Comentado = no mesmo lugar onde caiu.
+# respawn_point = [0.0, 0.0, 0.0]
+
+# Ouro de cada personagem novo (usado nas lojas dos NPCs).
+starting_gold = 100
+
+[world]
+# Duração de um dia do jogo em minutos reais (1 a 10080). 0 = relógio parado em start_hour.
+day_length_minutes = 48.0
+# Hora do dia ao ligar o servidor (0 a 24; 9.5 = 9h30).
+start_hour = 9.0
+# Sorteia o clima de tempos em tempos, usando os pesos abaixo. false = clima fixo (start_weather).
+dynamic_weather = true
+# Minutos entre os sorteios de clima.
+weather_change_minutes = 20
+# Clima ao ligar: "clear" (céu limpo), "cloudy" (nublado), "rain" (chuva), "storm" (tempestade),
+# "fog" (neblina) ou "snow" (neve).
+start_weather = "clear"
+
+[world.weather_weights]
+# Chance relativa de cada clima no sorteio (0 = nunca). Ex.: clear = 50 e rain = 25 => céu limpo
+# sai duas vezes mais que chuva.
+clear = 50
+cloudy = 25
+rain = 15
+storm = 5
+fog = 5
+snow = 0
+
+[persistence]
+# Save automático do estado de todos os jogadores online, em segundos (60 a 86400).
+# 3600 = de 1 em 1 hora.
+autosave_interval_secs = 3600
+# Salva a primeira posição válida assim que o jogador entra no mundo.
+save_on_login = true
+# Salva quando o jogador sai, cai ou é expulso.
+save_on_logout = true
+# Salva todos ao desligar o servidor (Ctrl+C, fechar a janela, desligar o PC).
+save_on_shutdown = true
+# Dias de histórico de saves guardados no banco (tabela save_log) para restauração.
+history_retention_days = 30
+
+[database]
+# "managed"  = o servidor inicia o próprio MySQL (pasta mysql/ ao lado do executável). Padrão.
+# "external" = usa um MySQL existente (informe url).
+# "memory"   = sem banco; contas somem ao reiniciar (somente testes).
+mode = "managed"
+
+# Modo external:
+# url = "mysql://hlmp:senha@127.0.0.1:3306/hlmp"
+
+# Modo managed: pasta do MySQL (com bin/mysqld). Vazio = procurar automaticamente.
+# mysql_dir = "mysql"
+
+# Modo managed: porta local (somente 127.0.0.1, nunca exposta). Se ocupada, usa a próxima livre.
+port = 3307

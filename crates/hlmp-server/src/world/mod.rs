@@ -1,0 +1,1859 @@
+//! Estado autoritativo do mundo, implementado como **ator**.
+//!
+//! Uma única task é dona de [`World`] e processa [`WorldCmd`] em sequência. As sessões
+//! (uma task por conexão) só se comunicam com o mundo por meio de [`WorldHandle`].
+//! Isso elimina locks e torna a lógica de jogo determinística e testável.
+//!
+//! O mundo **não faz IO de banco**: quem autentica e carrega o personagem é a sessão (antes
+//! do `Join`), e as gravações saem por um canal de persistência ([`PersistCmd`]) consumido
+//! por uma task separada (`lib.rs`). **Quando** salvar é decidido por [`persistence`].
+//!
+//! Regras puras, cada uma testada no próprio módulo:
+//! [`combat`] (vida, dano, recargas, morte, proteção), [`entities`] (spawns e IA das
+//! criaturas/NPCs), [`economy`] (inventário, lojas, saque), [`clock`] (hora e clima),
+//! [`progression`] (XP/nível/PvP), [`interest`] (quem vê o quê) e [`rng`].
+//!
+//! Escala: tudo que é por tick usa grades espaciais ([`interest::Grid`]) — a IA só procura
+//! jogadores perto de cada criatura e os eventos (dano, morte, feitiço) só vão para quem está a
+//! até `view_distance`. Mensagens de controle passam por uma caixa de saída ([`World::flush`])
+//! que conta o que foi enviado e desconecta quem não dá conta da própria fila.
+
+pub mod clock;
+pub mod combat;
+pub mod economy;
+pub mod entities;
+pub mod interest;
+pub mod persistence;
+pub mod progression;
+pub mod rng;
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::{Duration, Instant};
+
+use hlmp_protocol::{
+    Actor, Character, CharacterLook, DamageEvent, Dialogue, ENTITY_BATCH_MAX, EntityId,
+    EntitySnapshot, EntityState, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo, PlayerSnapshot,
+    PlayerState, RejectReason, SavedTransform, ServerDatagram, ServerMessage, ServerStatus,
+    ShopOffer, Snapshot, SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
+};
+use quinn::Connection;
+use tokio::sync::{mpsc, oneshot, watch};
+use tracing::{debug, info, warn};
+
+use crate::config::ServerConfig;
+use crate::content::ContentPack;
+use crate::db::{AccountId, SaveReason};
+
+use self::clock::Clock;
+use self::combat::{CastError, Cooldowns, Life};
+use self::economy::PurchaseError;
+use self::entities::{AiEvent, Attack, Entity, Seen, Sight};
+use self::interest::Grid;
+use self::persistence::SavePolicy;
+use self::progression::Progress;
+use self::rng::Rng;
+
+/// Quantos jogadores cabem em um datagrama de snapshot (ver teste em `hlmp-protocol::codec`).
+const PLAYERS_PER_DATAGRAM: usize = 16;
+/// Quantas entidades cabem em um `ServerDatagram::Entities` (ver teste em `hlmp-protocol::codec`).
+pub const ENTITIES_PER_DATAGRAM: usize = 32;
+
+/// Capacidade da fila de saída por jogador. Se encher, o cliente é lento demais e é removido.
+pub const OUTBOUND_CAPACITY: usize = 128;
+
+/// Jogadores enviados dentro do [`Welcome`]. O restante da lista segue logo depois, como
+/// `PlayerJoined`, escrito pela própria sessão: assim o `Welcome` cabe num quadro de controle
+/// (256 KiB) mesmo com 1000 jogadores, e a fila de saída (limitada) não enche na entrada.
+pub const WELCOME_ROSTER_MAX: usize = 100;
+
+/// Recálculos por segundo de quais criaturas/NPCs cada jogador vê.
+const VISIBILITY_HZ: u16 = 4;
+/// Lotes de `EntitiesSpawned` por jogador a cada recálculo (o resto vai no próximo): uma área
+/// lotada não enche a fila de saída de uma vez.
+const SPAWN_BATCHES_PER_PASS: usize = 4;
+/// Vagas livres mínimas na fila de saída para mandar lotes de entidades a um jogador.
+const OUTBOUND_HEADROOM: usize = 32;
+/// Intervalo do `WorldTime` periódico (o cliente avança o relógio sozinho entre um e outro).
+const TIME_BROADCAST_SECS: f64 = 60.0;
+
+/// Entrada aceita pelo mundo.
+#[derive(Debug)]
+pub struct Joined {
+    pub welcome: Welcome,
+    /// Restante da lista de jogadores (além de [`WELCOME_ROSTER_MAX`]), na ordem de envio.
+    pub roster_rest: Vec<PlayerInfo>,
+}
+
+/// Divide a lista de jogadores entre o `Welcome` e os `PlayerJoined` seguintes.
+pub fn split_roster(mut roster: Vec<PlayerInfo>, max: usize) -> (Vec<PlayerInfo>, Vec<PlayerInfo>) {
+    let rest = roster.split_off(roster.len().min(max));
+    (roster, rest)
+}
+
+/// Pedido de entrada de um jogador **já autenticado** pela sessão.
+#[derive(Debug)]
+pub struct JoinRequest {
+    pub account_id: AccountId,
+    pub username: String,
+    pub character: Character,
+    /// Experiência/nível carregados do banco.
+    pub progress: Progress,
+    /// Inventário carregado do banco.
+    pub inventory: Inventory,
+    pub client_version: String,
+    pub connection: Connection,
+    pub outbound: mpsc::Sender<ServerMessage>,
+}
+
+#[derive(Debug)]
+pub enum WorldCmd {
+    Join {
+        request: Box<JoinRequest>,
+        reply: oneshot::Sender<Result<Joined, RejectReason>>,
+    },
+    Leave {
+        player_id: PlayerId,
+    },
+    State {
+        player_id: PlayerId,
+        state: PlayerState,
+    },
+    Chat {
+        player_id: PlayerId,
+        text: String,
+    },
+    /// O visual do personagem foi gravado no banco (pela sessão): atualizar e avisar todos.
+    LookSaved {
+        player_id: PlayerId,
+        look: CharacterLook,
+    },
+    Status {
+        reply: oneshot::Sender<ServerStatus>,
+    },
+    /// Lista dos jogadores online (painel do servidor).
+    Players {
+        reply: oneshot::Sender<Vec<OnlinePlayer>>,
+    },
+    /// Salva todos agora (botão do painel / comando de admin).
+    SaveNow {
+        reply: oneshot::Sender<usize>,
+    },
+    /// Remove um jogador do servidor.
+    Kick {
+        player_id: PlayerId,
+        reason: String,
+    },
+    /// Um jogador derrotou outro. O combate do servidor chama isto quando a vida da vítima
+    /// chega a zero; o painel/admin também pode registrar um abate. Aplica as regras de
+    /// `[gameplay] pvp_mode`: ignorado em `no_pvp`; experiência em `pvp_enforced`.
+    PlayerKilled {
+        killer: PlayerId,
+        victim: PlayerId,
+    },
+    /// Aviso do administrador para todos os jogadores (`ServerMessage::Notice`).
+    Notice {
+        text: String,
+    },
+    /// Métricas locais do mundo (painel do servidor). Nada sai da máquina.
+    Metrics {
+        reply: oneshot::Sender<WorldMetrics>,
+    },
+    /// O jogador lançou um feitiço (já validado no formato pela sessão).
+    CastSpell {
+        player_id: PlayerId,
+        spell: String,
+        target: Target,
+    },
+    /// Pedido para reaparecer.
+    Respawn {
+        player_id: PlayerId,
+    },
+    /// Falar com um NPC.
+    Interact {
+        player_id: PlayerId,
+        entity: EntityId,
+    },
+    /// Comprar na loja de um NPC (já validado no formato pela sessão).
+    BuyItem {
+        player_id: PlayerId,
+        npc: EntityId,
+        item: String,
+        quantity: u32,
+    },
+}
+
+/// Métricas do mundo exibidas no painel (apenas locais; sem telemetria).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorldMetrics {
+    pub players: usize,
+    /// Criaturas/NPCs vivos no mundo.
+    pub entities_alive: usize,
+    pub entities_total: usize,
+    pub tick: u64,
+    /// Duração média e máxima do tick (ms) desde a última consulta.
+    pub tick_avg_ms: f32,
+    pub tick_max_ms: f32,
+    /// Datagramas e mensagens de controle enviados desde a última consulta.
+    pub datagrams_sent: u64,
+    pub messages_sent: u64,
+    /// Jogadores desconectados por fila de saída cheia (total).
+    pub slow_disconnects: u64,
+    pub uptime_secs: u64,
+}
+
+/// Acumuladores das métricas entre duas consultas.
+#[derive(Debug, Default)]
+struct MetricsAcc {
+    tick_sum_ms: f64,
+    tick_count: u64,
+    tick_max_ms: f32,
+    datagrams: u64,
+    messages: u64,
+    slow_disconnects: u64,
+}
+
+/// Jogador online, como o painel do servidor mostra.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnlinePlayer {
+    pub player_id: PlayerId,
+    pub account_id: AccountId,
+    pub nickname: String,
+    pub house: hlmp_protocol::House,
+    pub position: Option<hlmp_protocol::Vec3>,
+    pub online_secs: u64,
+}
+
+/// Gravações que o mundo pede à task de persistência.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PersistCmd {
+    SaveTransform {
+        account_id: AccountId,
+        transform: SavedTransform,
+        reason: SaveReason,
+    },
+    PvpKill {
+        killer: AccountId,
+        killer_progress: Progress,
+        victim: AccountId,
+        mode: hlmp_protocol::PvpMode,
+        xp: u32,
+    },
+    /// Progresso mudou fora de PvP (abate de criatura).
+    SaveProgress {
+        account_id: AccountId,
+        progress: Progress,
+    },
+    /// Inventário mudou (saque, compra).
+    SaveInventory {
+        account_id: AccountId,
+        inventory: Inventory,
+    },
+}
+
+/// Handle clonável para enviar comandos ao mundo.
+#[derive(Debug, Clone)]
+pub struct WorldHandle {
+    tx: mpsc::Sender<WorldCmd>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("o mundo foi encerrado")]
+pub struct WorldClosed;
+
+impl WorldHandle {
+    pub async fn join(
+        &self,
+        request: JoinRequest,
+    ) -> Result<Result<Joined, RejectReason>, WorldClosed> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WorldCmd::Join {
+            request: Box::new(request),
+            reply,
+        })
+        .await?;
+        rx.await.map_err(|_| WorldClosed)
+    }
+
+    pub async fn status(&self) -> Result<ServerStatus, WorldClosed> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WorldCmd::Status { reply }).await?;
+        rx.await.map_err(|_| WorldClosed)
+    }
+
+    pub async fn players(&self) -> Result<Vec<OnlinePlayer>, WorldClosed> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WorldCmd::Players { reply }).await?;
+        rx.await.map_err(|_| WorldClosed)
+    }
+
+    /// Salva todos os jogadores online; retorna quantos.
+    pub async fn save_now(&self) -> Result<usize, WorldClosed> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WorldCmd::SaveNow { reply }).await?;
+        rx.await.map_err(|_| WorldClosed)
+    }
+
+    pub async fn send(&self, cmd: WorldCmd) -> Result<(), WorldClosed> {
+        self.tx.send(cmd).await.map_err(|_| WorldClosed)
+    }
+}
+
+#[derive(Debug)]
+struct Player {
+    account_id: AccountId,
+    info: PlayerInfo,
+    connection: Connection,
+    outbound: mpsc::Sender<ServerMessage>,
+    state: Option<PlayerState>,
+    /// O save de login (primeira posição válida) já foi feito.
+    login_saved: bool,
+    joined_at: Instant,
+    progress: Progress,
+    life: Life,
+    /// Onde caiu (reaparece aqui se `respawn_point` não estiver definido).
+    death_position: Option<Vec3>,
+    cooldowns: Cooldowns,
+    inventory: Inventory,
+    /// Entidades que este jogador conhece (recebeu `EntitiesSpawned`).
+    known: BTreeSet<EntityId>,
+}
+
+impl Player {
+    fn transform(&self) -> Option<SavedTransform> {
+        self.state.map(|s| SavedTransform {
+            position: s.position,
+            yaw: s.rotation.yaw,
+        })
+    }
+
+    fn position(&self) -> Option<Vec3> {
+        self.state.map(|s| s.position)
+    }
+}
+
+/// Alvo de um feitiço já conferido.
+#[derive(Debug, Clone, Copy)]
+enum Resolved {
+    Caster,
+    Player(PlayerId),
+    /// Índice em `World::entities`.
+    Entity(usize),
+    Point,
+}
+
+#[derive(Debug)]
+pub struct World {
+    config: ServerConfig,
+    content: ContentPack,
+    spells: Vec<SpellInfo>,
+    items: Vec<hlmp_protocol::ItemInfo>,
+    game_port: u16,
+    players: BTreeMap<PlayerId, Player>,
+    next_id: PlayerId,
+    tick: u64,
+    persist: mpsc::Sender<PersistCmd>,
+    policy: SavePolicy,
+    /// Criaturas e NPCs; `entities[i].id == i + 1`.
+    entities: Vec<Entity>,
+    started: Instant,
+    clock: Clock,
+    last_time_broadcast: f64,
+    rng: Rng,
+    /// Posições dos jogadores no último tick (IA e eventos por perto).
+    player_grid: Grid<PlayerId>,
+    /// Mensagens de controle a enviar (ver [`World::flush`]).
+    outbox: Vec<(PlayerId, ServerMessage)>,
+    metrics: MetricsAcc,
+}
+
+/// Inicia o ator do mundo. Ele termina quando `shutdown` virar `true` (salvando as posições).
+pub fn spawn(
+    config: ServerConfig,
+    content: ContentPack,
+    game_port: u16,
+    persist: mpsc::Sender<PersistCmd>,
+    mut shutdown: watch::Receiver<bool>,
+) -> WorldHandle {
+    let (tx, mut rx) = mpsc::channel(1024);
+    let tick_period = Duration::from_secs_f64(1.0 / f64::from(config.tick_rate));
+    let mut world = World::new(config, content, game_port, persist, Rng::from_time());
+
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(tick_period);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut autosave = tokio::time::interval(world.policy.autosave_period());
+        autosave.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        autosave.tick().await;
+        loop {
+            tokio::select! {
+                Some(cmd) = rx.recv() => world.handle(cmd),
+                _ = ticker.tick() => world.tick(),
+                _ = autosave.tick() => world.save_all(SaveReason::Autosave),
+                _ = shutdown.changed() => {
+                    world.shutdown();
+                    break;
+                }
+            }
+        }
+    });
+
+    WorldHandle { tx }
+}
+
+impl World {
+    pub fn new(
+        config: ServerConfig,
+        content: ContentPack,
+        game_port: u16,
+        persist: mpsc::Sender<PersistCmd>,
+        mut rng: Rng,
+    ) -> Self {
+        let policy = SavePolicy::new(config.persistence.clone());
+        let entities = entities::spawn_all(&content, &mut rng);
+        if !entities.is_empty() {
+            info!(
+                entidades = entities.len(),
+                ia = config.gameplay.simulate_creatures,
+                "criaturas e NPCs do conteúdo no mundo"
+            );
+        }
+        let spells = content.spell_infos();
+        for s in content.spells.values() {
+            if s.level_required > config.gameplay.max_level {
+                warn!(
+                    feitico = %s.id,
+                    nivel = s.level_required,
+                    max_level = config.gameplay.max_level,
+                    "feitiço exige nível acima do máximo do servidor: ninguém poderá usá-lo"
+                );
+            }
+        }
+        let clock = Clock::new(config.world.clone());
+        let grid_cell = config.gameplay.view_distance;
+        let items = content.item_infos();
+        Self {
+            policy,
+            spells,
+            items,
+            clock,
+            content,
+            game_port,
+            players: BTreeMap::new(),
+            next_id: 1,
+            tick: 0,
+            persist,
+            entities,
+            started: Instant::now(),
+            last_time_broadcast: 0.0,
+            rng,
+            player_grid: Grid::new(grid_cell),
+            outbox: Vec::new(),
+            metrics: MetricsAcc::default(),
+            config,
+        }
+    }
+
+    /// Segundos desde que o mundo subiu.
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    fn handle(&mut self, cmd: WorldCmd) {
+        match cmd {
+            WorldCmd::Join { request, reply } => {
+                let result = self.join(*request);
+                let _ = reply.send(result);
+            }
+            WorldCmd::Leave { player_id } => self.leave(player_id),
+            WorldCmd::State { player_id, state } => self.update_state(player_id, state),
+            WorldCmd::Chat { player_id, text } => self.chat(player_id, &text),
+            WorldCmd::LookSaved { player_id, look } => {
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.info.look = Some(look);
+                    let info = player.info.clone();
+                    self.broadcast(ServerMessage::PlayerUpdated(info), Some(player_id));
+                }
+            }
+            WorldCmd::Status { reply } => {
+                let _ = reply.send(self.status());
+            }
+            WorldCmd::Players { reply } => {
+                let _ = reply.send(self.online_players());
+            }
+            WorldCmd::SaveNow { reply } => {
+                self.save_all(SaveReason::Manual);
+                let _ = reply.send(self.players.len());
+            }
+            WorldCmd::Kick { player_id, reason } => {
+                if let Some(player) = self.players.get(&player_id) {
+                    // Direto (não pela caixa de saída): o jogador sai do mapa logo abaixo.
+                    let _ = player.outbound.try_send(ServerMessage::Kicked {
+                        reason: reason.clone(),
+                    });
+                    info!(player_id, %reason, "jogador expulso");
+                }
+                self.leave(player_id);
+            }
+            WorldCmd::PlayerKilled { killer, victim } => self.player_killed(killer, victim),
+            WorldCmd::Notice { text } => {
+                info!(%text, "aviso do administrador");
+                self.broadcast(ServerMessage::Notice { text }, None);
+            }
+            WorldCmd::Metrics { reply } => {
+                let _ = reply.send(self.take_metrics());
+            }
+            WorldCmd::CastSpell {
+                player_id,
+                spell,
+                target,
+            } => self.cast_spell(player_id, spell, target),
+            WorldCmd::Respawn { player_id } => self.request_respawn(player_id),
+            WorldCmd::Interact { player_id, entity } => self.interact(player_id, entity),
+            WorldCmd::BuyItem {
+                player_id,
+                npc,
+                item,
+                quantity,
+            } => self.buy(player_id, npc, &item, quantity),
+        }
+        self.flush();
+    }
+
+    fn take_metrics(&mut self) -> WorldMetrics {
+        let m = std::mem::take(&mut self.metrics);
+        // O total de desconexões não zera entre consultas.
+        self.metrics.slow_disconnects = m.slow_disconnects;
+        WorldMetrics {
+            players: self.players.len(),
+            entities_alive: self.entities.iter().filter(|e| e.alive()).count(),
+            entities_total: self.entities.len(),
+            tick: self.tick,
+            tick_avg_ms: if m.tick_count == 0 {
+                0.0
+            } else {
+                (m.tick_sum_ms / m.tick_count as f64) as f32
+            },
+            tick_max_ms: m.tick_max_ms,
+            datagrams_sent: m.datagrams,
+            messages_sent: m.messages,
+            slow_disconnects: m.slow_disconnects,
+            uptime_secs: self.started.elapsed().as_secs(),
+        }
+    }
+
+    fn online_players(&self) -> Vec<OnlinePlayer> {
+        self.players
+            .iter()
+            .map(|(&player_id, p)| OnlinePlayer {
+                player_id,
+                account_id: p.account_id,
+                nickname: p.info.nickname.clone(),
+                house: p.info.appearance.house,
+                position: p.position(),
+                online_secs: p.joined_at.elapsed().as_secs(),
+            })
+            .collect()
+    }
+
+    fn status(&self) -> ServerStatus {
+        ServerStatus {
+            protocol_version: PROTOCOL_VERSION,
+            server_name: self.config.name.clone(),
+            motd: self.config.motd.clone(),
+            players_online: u16::try_from(self.players.len()).unwrap_or(u16::MAX),
+            max_players: self.config.max_players,
+            game_port: self.game_port,
+            registration_open: self.config.registration_open,
+            invite_required: self.config.invite_required(),
+            rules: self.config.gameplay.rules(),
+        }
+    }
+
+    fn join(&mut self, req: JoinRequest) -> Result<Joined, RejectReason> {
+        // Mesma conta conectada (ex.: o jogo travou e a conexão antiga ainda não caiu):
+        // a sessão nova vence.
+        if let Some((&old_id, _)) = self
+            .players
+            .iter()
+            .find(|(_, p)| p.account_id == req.account_id)
+        {
+            info!(
+                player_id = old_id,
+                account_id = req.account_id,
+                "conta reconectou; derrubando a sessão antiga"
+            );
+            if let Some(old) = self.players.get(&old_id) {
+                let _ = old.outbound.try_send(ServerMessage::Kicked {
+                    reason: "sua conta entrou em outro lugar".into(),
+                });
+            }
+            self.leave(old_id);
+        }
+        if self.players.len() >= usize::from(self.config.max_players) {
+            return Err(RejectReason::ServerFull {
+                max_players: self.config.max_players,
+            });
+        }
+
+        let player_id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let info = PlayerInfo {
+            player_id,
+            nickname: req.username.clone(),
+            appearance: req.character.appearance.clone(),
+            look: req.character.look.clone(),
+        };
+        let life = Life::new(combat::max_health(
+            &self.config.gameplay,
+            req.progress.level,
+        ));
+
+        let (players, roster_rest) = split_roster(
+            self.players.values().map(|p| p.info.clone()).collect(),
+            WELCOME_ROSTER_MAX,
+        );
+        let welcome = Welcome {
+            player_id,
+            nickname: req.username,
+            server_name: self.config.name.clone(),
+            motd: self.config.motd.clone(),
+            tick_rate: self.config.tick_rate,
+            players,
+            character: req.character,
+            rules: self.config.gameplay.rules(),
+            vitals: life.vitals,
+            level: req.progress.level,
+            experience: req.progress.experience,
+            inventory: req.inventory.clone(),
+            spells: self.spells.clone(),
+            world_time: self.clock.at(self.now()),
+            items: self.items.clone(),
+        };
+
+        info!(player_id, account_id = req.account_id, nickname = %info.nickname, client = %req.client_version, "jogador entrou");
+        self.broadcast(ServerMessage::PlayerJoined(info.clone()), None);
+        self.players.insert(
+            player_id,
+            Player {
+                account_id: req.account_id,
+                info,
+                connection: req.connection,
+                outbound: req.outbound,
+                state: None,
+                login_saved: false,
+                joined_at: Instant::now(),
+                progress: req.progress,
+                life,
+                death_position: None,
+                cooldowns: Cooldowns::default(),
+                inventory: req.inventory,
+                known: BTreeSet::new(),
+            },
+        );
+        Ok(Joined {
+            welcome,
+            roster_rest,
+        })
+    }
+
+    fn leave(&mut self, player_id: PlayerId) {
+        if let Some(player) = self.players.remove(&player_id) {
+            info!(player_id, nickname = %player.info.nickname, "jogador saiu");
+            self.persist_player(&player, SaveReason::Logout);
+            self.broadcast(ServerMessage::PlayerLeft { player_id }, None);
+        }
+    }
+
+    fn persist(&self, cmd: PersistCmd) {
+        if let Err(e) = self.persist.try_send(cmd) {
+            warn!(cmd = ?e.into_inner(), "fila de persistência cheia; gravação perdida");
+        }
+    }
+
+    fn persist_player(&self, player: &Player, reason: SaveReason) {
+        if !self.policy.enabled(reason) {
+            return;
+        }
+        let Some(transform) = player.transform() else {
+            return;
+        };
+        if !validate::saved_transform(&transform) {
+            return;
+        }
+        self.persist(PersistCmd::SaveTransform {
+            account_id: player.account_id,
+            transform,
+            reason,
+        });
+    }
+
+    fn save_all(&self, reason: SaveReason) {
+        for player in self.players.values() {
+            self.persist_player(player, reason);
+        }
+        if !self.players.is_empty() {
+            info!(
+                players = self.players.len(),
+                reason = reason.as_str(),
+                "save dos jogadores"
+            );
+        }
+    }
+
+    fn update_state(&mut self, player_id: PlayerId, state: PlayerState) {
+        let Some(player) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        // Datagramas podem chegar fora de ordem: só aceitamos sequências mais novas.
+        if player.state.is_some_and(|prev| prev.seq >= state.seq) {
+            return;
+        }
+        if let Err(why) = validate::player_state(&state) {
+            debug!(player_id, why, "estado descartado");
+            return;
+        }
+        player.state = Some(state);
+        if !player.login_saved {
+            player.login_saved = true;
+            if let Some(player) = self.players.get(&player_id) {
+                self.persist_player(player, SaveReason::Login);
+            }
+        }
+    }
+
+    fn chat(&mut self, player_id: PlayerId, text: &str) {
+        if !self.players.contains_key(&player_id) {
+            return;
+        }
+        match validate::chat(text) {
+            Ok(text) => self.broadcast(
+                ServerMessage::Chat {
+                    from: player_id,
+                    text,
+                },
+                None,
+            ),
+            Err(why) => debug!(player_id, why, "chat descartado"),
+        }
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Envio
+    // -----------------------------------------------------------------------------------
+
+    fn send(&mut self, to: PlayerId, msg: ServerMessage) {
+        self.outbox.push((to, msg));
+    }
+
+    /// Mensagem confiável para todos (exceto `except`).
+    fn broadcast(&mut self, msg: ServerMessage, except: Option<PlayerId>) {
+        let ids: Vec<PlayerId> = self
+            .players
+            .keys()
+            .copied()
+            .filter(|&id| Some(id) != except)
+            .collect();
+        self.send_to_all(&ids, &msg);
+    }
+
+    fn send_to_all(&mut self, ids: &[PlayerId], msg: &ServerMessage) {
+        self.outbox.reserve(ids.len());
+        for &id in ids {
+            self.outbox.push((id, msg.clone()));
+        }
+    }
+
+    /// Jogadores a até `view_distance` de `pos` (posições do último tick), mais `also`, sem
+    /// repetir e sem `except`.
+    fn near(&self, pos: Vec3, also: &[PlayerId], except: Option<PlayerId>) -> Vec<PlayerId> {
+        let mut seen: HashSet<PlayerId> = HashSet::new();
+        let mut out = Vec::new();
+        let mut add = |id: PlayerId| {
+            if Some(id) != except && seen.insert(id) {
+                out.push(id);
+            }
+        };
+        for &id in also {
+            add(id);
+        }
+        self.player_grid
+            .for_each_within(pos, self.config.gameplay.view_distance, |id, _, _| add(id));
+        out
+    }
+
+    /// Quem está perto de uma entidade **e a conhece**, mais `also`.
+    fn entity_watchers(&self, idx: usize, also: &[PlayerId]) -> Vec<PlayerId> {
+        let Some(e) = self.entities.get(idx) else {
+            return also.to_vec();
+        };
+        let id = e.id;
+        let mut out: Vec<PlayerId> = also.to_vec();
+        // Cada jogador aparece uma vez na grade: só `also` pode repetir (e é minúsculo).
+        self.player_grid.for_each_within(
+            e.position,
+            self.config.gameplay.view_distance,
+            |pid, _, _| {
+                if !also.contains(&pid)
+                    && self
+                        .players
+                        .get(&pid)
+                        .is_some_and(|p| p.known.contains(&id))
+                {
+                    out.push(pid);
+                }
+            },
+        );
+        out
+    }
+
+    /// Entrega a caixa de saída. Clientes cuja fila está cheia são desconectados (e os avisos
+    /// da saída deles entram na própria caixa, entregues na volta seguinte do laço).
+    fn flush(&mut self) {
+        while !self.outbox.is_empty() {
+            let batch = std::mem::take(&mut self.outbox);
+            let mut slow: Vec<PlayerId> = Vec::new();
+            for (id, msg) in batch {
+                let Some(player) = self.players.get(&id) else {
+                    continue;
+                };
+                match player.outbound.try_send(msg) {
+                    Ok(()) => self.metrics.messages += 1,
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        if !slow.contains(&id) {
+                            slow.push(id);
+                        }
+                    }
+                    // A sessão está encerrando; o `Leave` vem em seguida.
+                    Err(mpsc::error::TrySendError::Closed(_)) => {}
+                }
+            }
+            for id in slow {
+                warn!(
+                    player_id = id,
+                    "fila de saída cheia; desconectando cliente lento"
+                );
+                if let Some(player) = self.players.get(&id) {
+                    player.connection.close(1u32.into(), b"slow client");
+                }
+                self.metrics.slow_disconnects += 1;
+                self.leave(id);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Tick
+    // -----------------------------------------------------------------------------------
+
+    /// Um tick da simulação: vida dos jogadores, IA, visibilidade, snapshots e relógio.
+    fn tick(&mut self) {
+        let started = Instant::now();
+        self.tick += 1;
+        let now = self.now();
+        let tick_rate = u64::from(self.config.tick_rate.max(1));
+        let dt = 1.0 / tick_rate as f32;
+
+        self.player_grid = Grid::build(
+            self.players
+                .iter()
+                .filter_map(|(&id, p)| p.position().map(|pos| (id, pos))),
+            self.config.gameplay.view_distance,
+        );
+        self.update_players(now, self.tick.is_multiple_of(tick_rate));
+        self.update_entities(now, dt);
+        let visibility_every = (tick_rate / u64::from(VISIBILITY_HZ)).max(1);
+        if self.tick.is_multiple_of(visibility_every) {
+            self.update_visibility(now);
+        }
+        self.send_player_snapshots();
+        self.send_entity_states(self.tick.is_multiple_of(tick_rate));
+        self.update_clock(now);
+        self.flush();
+
+        let ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.metrics.tick_sum_ms += f64::from(ms);
+        self.metrics.tick_count += 1;
+        self.metrics.tick_max_ms = self.metrics.tick_max_ms.max(ms);
+    }
+
+    /// Regeneração (uma vez por segundo) e reaparecimentos pedidos antes da hora.
+    fn update_players(&mut self, now: f64, second: bool) {
+        let g = &self.config.gameplay;
+        let mut respawns = Vec::new();
+        let mut regen = Vec::new();
+        for (&id, p) in &mut self.players {
+            if p.life.is_dead() {
+                if p.life.respawn_requested && p.life.can_respawn(now, g.respawn_secs) {
+                    respawns.push(id);
+                }
+            } else if second && p.life.regen(now, g.player_regen_per_sec, 1.0) {
+                regen.push((id, p.life.vitals));
+            }
+        }
+        for (id, vitals) in regen {
+            self.send(
+                id,
+                ServerMessage::VitalsChanged {
+                    actor: Actor::Player(id),
+                    vitals,
+                },
+            );
+        }
+        for id in respawns {
+            self.respawn(id, now);
+        }
+    }
+
+    /// IA das criaturas. Só quem tem jogador por perto (ou está perseguindo/voltando) gasta
+    /// mais que uma consulta à grade.
+    fn update_entities(&mut self, now: f64, dt: f32) {
+        let simulate = self.config.gameplay.simulate_creatures;
+        let mut attacks: Vec<(usize, Attack)> = Vec::new();
+        let mut vitals_changed: Vec<usize> = Vec::new();
+        {
+            let players = &self.players;
+            let grid = &self.player_grid;
+            let rng = &mut self.rng;
+            let targetable = |pid: PlayerId| -> Option<Seen> {
+                let p = players.get(&pid)?;
+                if !p.life.damageable(now) {
+                    return None;
+                }
+                Some(Seen {
+                    player: pid,
+                    position: p.position()?,
+                })
+            };
+            for (idx, e) in self.entities.iter_mut().enumerate() {
+                let sight = if !e.alive() {
+                    Sight::default()
+                } else if !simulate || !e.profile.fights() {
+                    continue;
+                } else {
+                    match e.ai {
+                        entities::Ai::Chase(pid) => Sight {
+                            target: targetable(pid),
+                            nearest: None,
+                        },
+                        entities::Ai::Idle
+                            if e.profile.disposition == hlmp_protocol::Disposition::Hostile =>
+                        {
+                            let nearest = grid
+                                .nearest(e.position, e.profile.aggro_radius, |pid| {
+                                    targetable(pid).is_some()
+                                })
+                                .map(|(player, position)| Seen { player, position });
+                            if nearest.is_none() && e.action == hlmp_protocol::EntityAction::Idle {
+                                continue;
+                            }
+                            Sight {
+                                target: None,
+                                nearest,
+                            }
+                        }
+                        _ => Sight::default(),
+                    }
+                };
+                match entities::think(e, now, dt, sight, rng) {
+                    Some(AiEvent::Attack(a)) => attacks.push((idx, a)),
+                    Some(AiEvent::Healed | AiEvent::Respawned) => vitals_changed.push(idx),
+                    None => {}
+                }
+            }
+        }
+        for idx in vitals_changed {
+            let e = &self.entities[idx];
+            let msg = ServerMessage::VitalsChanged {
+                actor: Actor::Entity(e.id),
+                vitals: e.vitals(),
+            };
+            let to = self.entity_watchers(idx, &[]);
+            self.send_to_all(&to, &msg);
+        }
+        for (idx, attack) in attacks {
+            self.entity_attack(idx, attack, now);
+        }
+    }
+
+    /// Recalcula o que cada jogador vê: `EntitiesSpawned` para quem entrou no raio,
+    /// `EntitiesDespawned` para quem saiu (ou sumiu do mundo).
+    fn update_visibility(&mut self, now: f64) {
+        let g = &self.config.gameplay;
+        let radius = g.view_distance;
+        let cap = usize::from(g.max_visible_entities);
+        let entity_grid = Grid::build(
+            self.entities
+                .iter()
+                .filter(|e| e.visible(now))
+                .map(|e| (e.id, e.position)),
+            radius,
+        );
+        let ents = &self.entities;
+        let lookup = |id: EntityId| ents.get((id as usize).checked_sub(1)?);
+        for (&pid, p) in &mut self.players {
+            let Some(pos) = p.position() else {
+                continue;
+            };
+            // Fila apertada: tenta de novo no próximo recálculo.
+            if p.outbound.capacity() < OUTBOUND_HEADROOM {
+                continue;
+            }
+            let wanted: Vec<EntityId> = if entity_grid.is_empty() {
+                Vec::new()
+            } else {
+                entity_grid
+                    .nearest_within(pos, radius, cap)
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            let wanted_set: HashSet<EntityId> = wanted.iter().copied().collect();
+            let gone: Vec<EntityId> = p
+                .known
+                .iter()
+                .copied()
+                .filter(|id| !wanted_set.contains(id))
+                .collect();
+            let new: Vec<EntityId> = wanted
+                .iter()
+                .copied()
+                .filter(|id| !p.known.contains(id))
+                .take(SPAWN_BATCHES_PER_PASS * ENTITY_BATCH_MAX)
+                .collect();
+            for id in &gone {
+                p.known.remove(id);
+            }
+            for chunk in gone.chunks(ENTITY_BATCH_MAX) {
+                self.outbox
+                    .push((pid, ServerMessage::EntitiesDespawned(chunk.to_vec())));
+            }
+            for chunk in new.chunks(ENTITY_BATCH_MAX) {
+                let infos = chunk
+                    .iter()
+                    .filter_map(|&id| lookup(id).map(Entity::info))
+                    .collect();
+                p.known.extend(chunk.iter().copied());
+                self.outbox
+                    .push((pid, ServerMessage::EntitiesSpawned(infos)));
+            }
+        }
+    }
+
+    fn send_player_snapshots(&mut self) {
+        if self.players.len() < 2 {
+            return;
+        }
+        // Área de interesse: cada um recebe só os mais próximos (ver `interest`).
+        let ids: Vec<PlayerId> = self.players.keys().copied().collect();
+        let positions: Vec<Option<Vec3>> = self.players.values().map(Player::position).collect();
+        let g = &self.config.gameplay;
+        let visible = interest::visible(
+            &positions,
+            g.view_distance,
+            usize::from(g.max_visible_players),
+        );
+
+        for (observer, player) in self.players.values().enumerate() {
+            let others: Vec<PlayerSnapshot> = visible[observer]
+                .iter()
+                .filter_map(|&j| {
+                    let id = ids[j];
+                    self.players.get(&id)?.state.map(|state| PlayerSnapshot {
+                        player_id: id,
+                        state,
+                    })
+                })
+                .collect();
+            for chunk in others.chunks(PLAYERS_PER_DATAGRAM) {
+                let dg = ServerDatagram::Snapshot(Snapshot {
+                    tick: self.tick,
+                    players: chunk.to_vec(),
+                });
+                match hlmp_net::client::send_datagram(&player.connection, &dg) {
+                    Ok(()) => self.metrics.datagrams += 1,
+                    Err(e) => {
+                        debug!(player_id = ids[observer], error = %e, "falha ao enviar snapshot");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Estados das entidades conhecidas: só as que mudaram, e todas uma vez por segundo
+    /// (datagramas podem se perder).
+    fn send_entity_states(&mut self, full: bool) {
+        let ents = &self.entities;
+        for (&pid, p) in &self.players {
+            if p.known.is_empty() {
+                continue;
+            }
+            let states: Vec<EntityState> = p
+                .known
+                .iter()
+                .filter_map(|&id| ents.get((id as usize).checked_sub(1)?))
+                .filter(|e| full || e.dirty)
+                .map(Entity::state)
+                .collect();
+            for chunk in states.chunks(ENTITIES_PER_DATAGRAM) {
+                let dg = ServerDatagram::Entities(EntitySnapshot {
+                    tick: self.tick,
+                    entities: chunk.to_vec(),
+                });
+                match hlmp_net::client::send_datagram(&p.connection, &dg) {
+                    Ok(()) => self.metrics.datagrams += 1,
+                    Err(e) => debug!(player_id = pid, error = %e, "falha ao enviar entidades"),
+                }
+            }
+        }
+        for e in &mut self.entities {
+            e.dirty = false;
+        }
+    }
+
+    fn update_clock(&mut self, now: f64) {
+        let changed = self.clock.update(now, &mut self.rng);
+        if changed {
+            info!(clima = self.clock.weather().label(), "clima mudou");
+        }
+        if changed || now - self.last_time_broadcast >= TIME_BROADCAST_SECS {
+            self.last_time_broadcast = now;
+            let time = self.clock.at(now);
+            self.broadcast(ServerMessage::WorldTime(time), None);
+        }
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Combate
+    // -----------------------------------------------------------------------------------
+
+    fn cast_spell(&mut self, player_id: PlayerId, spell: String, target: Target) {
+        if !self.players.contains_key(&player_id) {
+            return;
+        }
+        let now = self.now();
+        if let Err(why) = self.try_cast(player_id, &spell, target, now) {
+            debug!(player_id, %spell, %why, "feitiço recusado");
+            self.send(
+                player_id,
+                ServerMessage::SpellRejected {
+                    spell,
+                    reason: why.to_string(),
+                },
+            );
+        }
+    }
+
+    fn try_cast(
+        &mut self,
+        player_id: PlayerId,
+        spell_id: &str,
+        target: Target,
+        now: f64,
+    ) -> Result<(), CastError> {
+        if validate::cast(spell_id, &target).is_err() {
+            return Err(CastError::InvalidTarget);
+        }
+        let spell = self
+            .content
+            .spells
+            .get(spell_id)
+            .cloned()
+            .ok_or(CastError::UnknownSpell)?;
+        let mode = self.config.gameplay.pvp_mode;
+        let caster = self.players.get(&player_id).ok_or(CastError::CasterDead)?;
+        if caster.life.is_dead() {
+            return Err(CastError::CasterDead);
+        }
+        // Origem: a última posição que o SERVIDOR conhece, nunca a que o cliente diz.
+        let origin = caster.position().ok_or(CastError::NoPosition)?;
+        if caster.progress.level < spell.level_required {
+            return Err(CastError::Level {
+                required: spell.level_required,
+            });
+        }
+        let remaining = caster.cooldowns.remaining(&spell.id, now);
+        if remaining > 0.0 {
+            return Err(CastError::Cooldown {
+                remaining_secs: remaining as f32,
+            });
+        }
+        let caster_level = caster.progress.level;
+        let heal = spell.kind == SpellKind::Heal;
+
+        let resolved = match target {
+            Target::Caster if heal => Resolved::Caster,
+            Target::Player(t) if t == player_id && heal => Resolved::Caster,
+            Target::Caster => return Err(CastError::InvalidTarget),
+            Target::Player(t) => {
+                let victim = self.players.get(&t).ok_or(CastError::TargetGone)?;
+                let pos = victim.position().ok_or(CastError::TargetGone)?;
+                if heal {
+                    if victim.life.is_dead() {
+                        return Err(CastError::TargetDead);
+                    }
+                } else {
+                    combat::check_player_damage(mode, player_id, t, &victim.life, now)?;
+                }
+                if !combat::in_range(origin, pos, spell.range) {
+                    return Err(CastError::OutOfRange);
+                }
+                Resolved::Player(t)
+            }
+            Target::Entity(_) if heal => return Err(CastError::InvalidTarget),
+            Target::Entity(id) => {
+                let idx = (id as usize)
+                    .checked_sub(1)
+                    .filter(|&i| i < self.entities.len())
+                    .ok_or(CastError::TargetGone)?;
+                let e = &self.entities[idx];
+                if !e.alive() {
+                    return Err(CastError::TargetDead);
+                }
+                if !e.profile.attackable {
+                    return Err(CastError::NotAttackable);
+                }
+                if !combat::in_range(origin, e.position, spell.range) {
+                    return Err(CastError::OutOfRange);
+                }
+                Resolved::Entity(idx)
+            }
+            Target::Point(p) => {
+                if !combat::in_range(origin, p, spell.range) {
+                    return Err(CastError::OutOfRange);
+                }
+                Resolved::Point
+            }
+        };
+
+        // Aceito.
+        if let Some(caster) = self.players.get_mut(&player_id) {
+            caster.cooldowns.start(&spell.id, now, spell.cooldown_secs);
+            if !heal {
+                // Atacar encerra a proteção de quem acabou de reaparecer.
+                caster.life.protected_until = caster.life.protected_until.min(now);
+                caster.life.last_combat_at = now;
+            }
+        }
+        let to = self.near(origin, &[], Some(player_id));
+        self.send_to_all(
+            &to,
+            &ServerMessage::SpellCast {
+                caster: Actor::Player(player_id),
+                spell: spell.id.clone(),
+                target,
+            },
+        );
+        match resolved {
+            Resolved::Caster => self.heal_player(player_id, player_id, spell.amount),
+            Resolved::Player(t) if heal => self.heal_player(player_id, t, spell.amount),
+            Resolved::Player(t) => self.damage_player(
+                Some(Actor::Player(player_id)),
+                t,
+                spell.amount,
+                caster_level,
+                Some(spell.id.clone()),
+                now,
+            ),
+            Resolved::Entity(idx) => {
+                self.damage_entity(idx, player_id, spell.amount, &spell.school, &spell.id, now);
+            }
+            // Só efeito visual: o mod relata quem foi atingido como `Player`/`Entity`.
+            Resolved::Point => {}
+        }
+        Ok(())
+    }
+
+    fn heal_player(&mut self, healer: PlayerId, target: PlayerId, amount: f32) {
+        let Some(p) = self.players.get_mut(&target) else {
+            return;
+        };
+        if p.life.heal(amount) <= 0.0 {
+            return;
+        }
+        let (vitals, pos) = (p.life.vitals, p.position().unwrap_or(Vec3::ZERO));
+        let to = self.near(pos, &[target, healer], None);
+        self.send_to_all(
+            &to,
+            &ServerMessage::VitalsChanged {
+                actor: Actor::Player(target),
+                vitals,
+            },
+        );
+    }
+
+    /// Aplica dano a um jogador (feitiço de outro jogador ou ataque de criatura).
+    fn damage_player(
+        &mut self,
+        source: Option<Actor>,
+        victim: PlayerId,
+        base: f32,
+        attacker_level: u32,
+        spell: Option<String>,
+        now: f64,
+    ) {
+        let Some(v) = self.players.get_mut(&victim) else {
+            return;
+        };
+        let amount = combat::damage(base, 0.0, attacker_level, v.progress.level);
+        let hit = v.life.take_damage(amount, now);
+        if hit.applied <= 0.0 && !hit.died {
+            return;
+        }
+        let vitals = v.life.vitals;
+        let pos = v.position().unwrap_or(Vec3::ZERO);
+        if hit.died {
+            v.death_position = v.position();
+        }
+        let source_player = match source {
+            Some(Actor::Player(k)) => Some(k),
+            _ => None,
+        };
+        let mut also = vec![victim];
+        also.extend(source_player);
+        let to = self.near(pos, &also, None);
+        self.send_to_all(
+            &to,
+            &ServerMessage::Damaged(DamageEvent {
+                source,
+                target: Actor::Player(victim),
+                spell,
+                amount: hit.applied,
+                vitals,
+            }),
+        );
+        if hit.died {
+            info!(victim, killer = ?source, "jogador derrotado");
+            self.send_to_all(
+                &to,
+                &ServerMessage::Died {
+                    actor: Actor::Player(victim),
+                    killer: source,
+                },
+            );
+            if let Some(killer) = source_player {
+                self.player_killed(killer, victim);
+            }
+        }
+    }
+
+    /// Aplica dano de um jogador a uma criatura/NPC. Golpe final ⇒ XP e saque.
+    fn damage_entity(
+        &mut self,
+        idx: usize,
+        attacker: PlayerId,
+        base: f32,
+        school: &str,
+        spell: &str,
+        now: f64,
+    ) {
+        let attacker_level = self
+            .players
+            .get(&attacker)
+            .map(|p| p.progress.level)
+            .unwrap_or(1);
+        let Some(e) = self.entities.get_mut(idx) else {
+            return;
+        };
+        let amount = combat::damage(
+            base,
+            e.profile.resistance(school),
+            attacker_level,
+            e.profile.level,
+        );
+        let hit = e.take_damage(amount, Some(attacker), now);
+        let (id, vitals, profile, killer) = (e.id, e.vitals(), e.profile.clone(), e.last_hit_by);
+        let to = self.entity_watchers(idx, &[attacker]);
+        self.send_to_all(
+            &to,
+            &ServerMessage::Damaged(DamageEvent {
+                source: Some(Actor::Player(attacker)),
+                target: Actor::Entity(id),
+                spell: Some(spell.to_owned()),
+                amount: hit.applied,
+                vitals,
+            }),
+        );
+        if hit.died {
+            let killer = killer.unwrap_or(attacker);
+            debug!(entity = id, nome = %profile.name, killer, "entidade derrotada");
+            self.send_to_all(
+                &to,
+                &ServerMessage::Died {
+                    actor: Actor::Entity(id),
+                    killer: Some(Actor::Player(killer)),
+                },
+            );
+            self.reward(killer, &profile);
+        }
+    }
+
+    /// Ataque decidido pela IA de uma criatura.
+    fn entity_attack(&mut self, idx: usize, attack: Attack, now: f64) {
+        let Some(e) = self.entities.get(idx) else {
+            return;
+        };
+        let (id, level) = (e.id, e.profile.level);
+        if let Some(ability) = &attack.ability {
+            let to = self.entity_watchers(idx, &[attack.player]);
+            self.send_to_all(
+                &to,
+                &ServerMessage::SpellCast {
+                    caster: Actor::Entity(id),
+                    spell: ability.clone(),
+                    target: Target::Player(attack.player),
+                },
+            );
+        }
+        self.damage_player(
+            Some(Actor::Entity(id)),
+            attack.player,
+            attack.damage,
+            level,
+            attack.ability,
+            now,
+        );
+    }
+
+    /// XP, ouro e itens para quem deu o golpe final numa criatura.
+    fn reward(&mut self, player_id: PlayerId, profile: &entities::Profile) {
+        let max_level = self.config.gameplay.max_level;
+        let (items, gold) = economy::roll_loot(&profile.loot, profile.gold, &mut self.rng);
+        let Some(p) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        let account_id = p.account_id;
+        let mut messages = Vec::new();
+        let mut level_before = None;
+        if profile.experience > 0 {
+            level_before = Some(p.progress.level);
+            p.progress.gain(profile.experience, max_level);
+            messages.push(ServerMessage::ExperienceGained {
+                amount: profile.experience,
+                total: p.progress.experience,
+                level: p.progress.level,
+                reason: format!("derrotou {}", profile.name),
+            });
+            self.persist
+                .try_send(PersistCmd::SaveProgress {
+                    account_id,
+                    progress: p.progress,
+                })
+                .unwrap_or_else(|_| warn!(account_id, "fila de persistência cheia; XP não salvo"));
+        }
+        let received = economy::grant(&mut p.inventory, &items, &self.content.items);
+        let gold_before = p.inventory.gold;
+        economy::add_gold(&mut p.inventory, gold);
+        let gold_received = p.inventory.gold - gold_before;
+        if !received.is_empty() || gold_received > 0 {
+            messages.push(ServerMessage::ItemsReceived {
+                items: received,
+                gold: gold_received,
+                reason: format!("saque de {}", profile.name),
+            });
+            messages.push(ServerMessage::Inventory(p.inventory.clone()));
+            self.persist
+                .try_send(PersistCmd::SaveInventory {
+                    account_id,
+                    inventory: p.inventory.clone(),
+                })
+                .unwrap_or_else(|_| {
+                    warn!(account_id, "fila de persistência cheia; saque não salvo");
+                });
+        }
+        for msg in messages {
+            self.send(player_id, msg);
+        }
+        if let Some(before) = level_before {
+            self.level_changed(player_id, before);
+        }
+    }
+
+    /// Subiu de nível: vida máxima nova.
+    fn level_changed(&mut self, player_id: PlayerId, level_before: u32) {
+        let g = &self.config.gameplay;
+        let Some(p) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        if p.progress.level == level_before {
+            return;
+        }
+        p.life
+            .set_max_health(combat::max_health(g, p.progress.level));
+        let vitals = p.life.vitals;
+        info!(player_id, level = p.progress.level, "subiu de nível");
+        self.send(
+            player_id,
+            ServerMessage::VitalsChanged {
+                actor: Actor::Player(player_id),
+                vitals,
+            },
+        );
+    }
+
+    fn request_respawn(&mut self, player_id: PlayerId) {
+        let now = self.now();
+        let respawn_secs = self.config.gameplay.respawn_secs;
+        let Some(p) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        if !p.life.is_dead() {
+            return;
+        }
+        if p.life.can_respawn(now, respawn_secs) {
+            self.respawn(player_id, now);
+        } else {
+            // Reaparece sozinho assim que o tempo passar (ver `update_players`).
+            p.life.respawn_requested = true;
+        }
+    }
+
+    fn respawn(&mut self, player_id: PlayerId, now: f64) {
+        let g = &self.config.gameplay;
+        let (point, protection) = (g.respawn_point, g.respawn_protection_secs);
+        let Some(p) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        p.life.respawn(now, protection);
+        let position = point
+            .map(|[x, y, z]| Vec3::new(x, y, z))
+            .or(p.death_position)
+            .or(p.position())
+            .unwrap_or(Vec3::ZERO);
+        let yaw = p.state.map(|s| s.rotation.yaw).unwrap_or(0.0);
+        if let Some(state) = &mut p.state {
+            state.position = position;
+            state.velocity = Vec3::ZERO;
+        }
+        p.death_position = None;
+        let vitals = p.life.vitals;
+        info!(player_id, "jogador reapareceu");
+        let to = self.near(position, &[player_id], None);
+        self.send_to_all(
+            &to,
+            &ServerMessage::Respawned {
+                player_id,
+                position,
+                yaw,
+                vitals,
+            },
+        );
+    }
+
+    fn player_killed(&mut self, killer: PlayerId, victim: PlayerId) {
+        let mode = self.config.gameplay.pvp_mode;
+        if killer == victim || !mode.allows_player_damage() {
+            warn!(
+                killer,
+                victim,
+                ?mode,
+                "abate entre jogadores ignorado pelas regras"
+            );
+            return;
+        }
+        let (Some(victim_p), true) = (
+            self.players.get(&victim),
+            self.players.contains_key(&killer),
+        ) else {
+            return;
+        };
+        let (victim_account, victim_level) = (victim_p.account_id, victim_p.progress.level);
+        let g = self.config.gameplay.clone();
+        let Some(k) = self.players.get_mut(&killer) else {
+            return;
+        };
+        let level_before = k.progress.level;
+        let xp = progression::pvp_kill_xp(&g, k.progress.level, victim_level);
+        k.progress.pvp_kills = k.progress.pvp_kills.saturating_add(1);
+        k.progress.gain(xp, g.max_level);
+        let progress = k.progress;
+        let killer_account = k.account_id;
+        if let Some(v) = self.players.get_mut(&victim) {
+            v.progress.pvp_deaths = v.progress.pvp_deaths.saturating_add(1);
+        }
+        if xp > 0 {
+            self.send(
+                killer,
+                ServerMessage::ExperienceGained {
+                    amount: xp,
+                    total: progress.experience,
+                    level: progress.level,
+                    reason: "abate em PvP".into(),
+                },
+            );
+        }
+        info!(
+            killer,
+            victim,
+            xp,
+            level = progress.level,
+            "abate entre jogadores"
+        );
+        self.persist(PersistCmd::PvpKill {
+            killer: killer_account,
+            killer_progress: progress,
+            victim: victim_account,
+            mode,
+            xp,
+        });
+        self.level_changed(killer, level_before);
+    }
+
+    // -----------------------------------------------------------------------------------
+    // NPCs e lojas
+    // -----------------------------------------------------------------------------------
+
+    fn npc_in_reach(&self, player_id: PlayerId, entity: EntityId) -> Result<usize, PurchaseError> {
+        let p = self.players.get(&player_id).ok_or(PurchaseError::Dead)?;
+        if p.life.is_dead() {
+            return Err(PurchaseError::Dead);
+        }
+        let idx = (entity as usize)
+            .checked_sub(1)
+            .filter(|&i| i < self.entities.len())
+            .ok_or(PurchaseError::NpcGone)?;
+        let e = &self.entities[idx];
+        if !e.alive() || e.profile.kind != hlmp_protocol::EntityKind::Npc {
+            return Err(PurchaseError::NpcGone);
+        }
+        let pos = p.position().ok_or(PurchaseError::TooFar)?;
+        if !combat::in_range(pos, e.position, entities::INTERACT_RANGE) {
+            return Err(PurchaseError::TooFar);
+        }
+        Ok(idx)
+    }
+
+    fn interact(&mut self, player_id: PlayerId, entity: EntityId) {
+        let idx = match self.npc_in_reach(player_id, entity) {
+            Ok(idx) => idx,
+            Err(why) => {
+                debug!(player_id, entity, %why, "interação recusada");
+                if why == PurchaseError::TooFar {
+                    self.send(
+                        player_id,
+                        ServerMessage::Notice {
+                            text: "Chegue mais perto para conversar.".into(),
+                        },
+                    );
+                }
+                return;
+            }
+        };
+        let e = &self.entities[idx];
+        let shop = e
+            .profile
+            .shop
+            .iter()
+            .map(|s| ShopOffer {
+                item: s.item.clone(),
+                name: self
+                    .content
+                    .items
+                    .get(&s.item)
+                    .map(|i| i.name.clone())
+                    .unwrap_or_else(|| s.item.clone()),
+                price: s.price,
+                stock: e.stock_of(&s.item),
+            })
+            .collect();
+        let dialogue = Dialogue {
+            entity,
+            name: e.profile.name.clone(),
+            lines: e.profile.dialogue.clone(),
+            shop,
+        };
+        self.send(player_id, ServerMessage::Dialogue(dialogue));
+    }
+
+    fn buy(&mut self, player_id: PlayerId, npc: EntityId, item: &str, quantity: u32) {
+        if !self.players.contains_key(&player_id) {
+            return;
+        }
+        match self.try_buy(player_id, npc, item, quantity) {
+            Ok(total_price) => {
+                let Some(p) = self.players.get(&player_id) else {
+                    return;
+                };
+                let inventory = p.inventory.clone();
+                info!(player_id, npc, item, quantity, total_price, "compra");
+                self.persist(PersistCmd::SaveInventory {
+                    account_id: p.account_id,
+                    inventory: inventory.clone(),
+                });
+                self.send(
+                    player_id,
+                    ServerMessage::PurchaseCompleted {
+                        item: item.to_owned(),
+                        quantity,
+                        total_price,
+                    },
+                );
+                self.send(player_id, ServerMessage::Inventory(inventory));
+            }
+            Err(why) => {
+                debug!(player_id, npc, item, %why, "compra recusada");
+                self.send(
+                    player_id,
+                    ServerMessage::PurchaseRejected {
+                        reason: why.to_string(),
+                    },
+                );
+            }
+        }
+    }
+
+    fn try_buy(
+        &mut self,
+        player_id: PlayerId,
+        npc: EntityId,
+        item: &str,
+        quantity: u32,
+    ) -> Result<u64, PurchaseError> {
+        if validate::purchase(item, quantity).is_err() {
+            return Err(PurchaseError::NotSold);
+        }
+        let idx = self.npc_in_reach(player_id, npc)?;
+        let e = &mut self.entities[idx];
+        if e.profile.shop.is_empty() {
+            return Err(PurchaseError::NotMerchant);
+        }
+        let price = e.offer(item).ok_or(PurchaseError::NotSold)?.price;
+        let def = self.content.items.get(item).ok_or(PurchaseError::NotSold)?;
+        let p = self
+            .players
+            .get_mut(&player_id)
+            .ok_or(PurchaseError::Dead)?;
+        let mut stock = e.stock_of(item);
+        let total = economy::buy(&mut p.inventory, def, price, &mut stock, quantity)?;
+        if let Some(left) = stock {
+            e.stock.insert(item.to_owned(), left);
+        }
+        Ok(total)
+    }
+
+    fn shutdown(&mut self) {
+        self.save_all(SaveReason::Shutdown);
+        for player in self.players.values() {
+            let _ = player.outbound.try_send(ServerMessage::Kicked {
+                reason: "servidor encerrando".into(),
+            });
+        }
+        self.players.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hlmp_protocol::codec::{MAX_FRAME_SIZE, encode_frame};
+    use hlmp_protocol::validate::{NICKNAME_MAX, PRESET_NAME_MAX};
+    use hlmp_protocol::{
+        Appearance, AvatarPreset, AvatarSlot, Gender, House, ItemStack, ServerMessage, ServerRules,
+    };
+
+    use super::*;
+
+    /// Jogador com o maior visual que a validação aceita.
+    fn heavy_player(player_id: PlayerId) -> PlayerInfo {
+        PlayerInfo {
+            player_id,
+            nickname: "N".repeat(NICKNAME_MAX),
+            appearance: Appearance {
+                house: House::Ravenclaw,
+                gender: Gender::Female,
+            },
+            look: Some(CharacterLook {
+                presets: AvatarSlot::ALL
+                    .iter()
+                    .map(|&slot| AvatarPreset {
+                        slot,
+                        name: "x".repeat(PRESET_NAME_MAX),
+                    })
+                    .collect(),
+            }),
+        }
+    }
+
+    #[test]
+    fn roster_split_keeps_order_and_limit() {
+        let roster: Vec<_> = (1..=250).map(heavy_player).collect();
+        let (welcome, rest) = split_roster(roster.clone(), WELCOME_ROSTER_MAX);
+        assert_eq!(welcome.len(), WELCOME_ROSTER_MAX);
+        assert_eq!(rest.len(), 250 - WELCOME_ROSTER_MAX);
+        assert_eq!([welcome, rest].concat(), roster);
+
+        let (welcome, rest) = split_roster(roster[..3].to_vec(), WELCOME_ROSTER_MAX);
+        assert_eq!((welcome.len(), rest.len()), (3, 0));
+    }
+
+    #[test]
+    fn welcome_fits_a_control_frame_in_the_worst_case() {
+        use crate::content::validate::{MAX_EFFECT, MAX_SPELLS};
+        let spell = SpellInfo {
+            id: "s".repeat(64),
+            name: "N".repeat(64),
+            kind: SpellKind::Damage,
+            school: "e".repeat(64),
+            effect: "E".repeat(MAX_EFFECT),
+            amount: 1.0,
+            range: 1.0,
+            cooldown_ms: 1,
+            level_required: 1,
+        };
+        let welcome = Welcome {
+            player_id: 1,
+            nickname: "N".repeat(NICKNAME_MAX),
+            server_name: "S".repeat(64),
+            motd: "M".repeat(512),
+            tick_rate: 30,
+            players: (2..2 + WELCOME_ROSTER_MAX as PlayerId)
+                .map(heavy_player)
+                .collect(),
+            character: Character {
+                name: "N".repeat(NICKNAME_MAX),
+                appearance: Appearance::default(),
+                look: heavy_player(1).look,
+                spawn: None,
+            },
+            rules: ServerRules::default(),
+            vitals: hlmp_protocol::Vitals::full(500.0),
+            level: 1,
+            experience: 0,
+            inventory: Inventory {
+                gold: u64::MAX,
+                items: (0..economy::MAX_INVENTORY_STACKS)
+                    .map(|i| ItemStack {
+                        item: format!("{i:0>64}"),
+                        quantity: u32::MAX,
+                    })
+                    .collect(),
+            },
+            spells: vec![spell; MAX_SPELLS],
+            world_time: hlmp_protocol::WorldTime::default(),
+            items: (0..crate::content::validate::MAX_ITEMS)
+                .map(|i| hlmp_protocol::ItemInfo {
+                    id: format!("{i:0>64}"),
+                    name: "N".repeat(64),
+                })
+                .collect(),
+        };
+        let size = encode_frame(&ServerMessage::Welcome(Box::new(welcome)))
+            .unwrap()
+            .len();
+        // Pior caso irreal (todos os textos no limite): ainda com 1/4 do quadro de folga.
+        assert!(size < MAX_FRAME_SIZE * 3 / 4, "Welcome com {size} bytes");
+    }
+
+    #[test]
+    fn inventory_message_fits_a_frame() {
+        let inv = Inventory {
+            gold: u64::MAX,
+            items: (0..economy::MAX_INVENTORY_STACKS)
+                .map(|i| ItemStack {
+                    item: format!("{i:0>64}"),
+                    quantity: u32::MAX,
+                })
+                .collect(),
+        };
+        let size = encode_frame(&ServerMessage::Inventory(inv)).unwrap().len();
+        assert!(size < 16 * 1024, "{size} bytes");
+    }
+}

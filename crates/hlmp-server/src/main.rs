@@ -1,53 +1,238 @@
-use std::path::PathBuf;
+//! Servidor dedicado (console). Para o painel gráfico do anfitrião, veja `hlmp-host`.
+
+use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use hlmp_net::ServerIdentity;
 use hlmp_server::ServerConfig;
-use tracing::info;
+use hlmp_server::host::{self, Host};
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::prelude::*;
 
 /// Servidor dedicado do HLMP (Hogwarts Legacy Multiplayer).
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Args {
-    /// Arquivo de configuração TOML. Sem ele, usa os valores padrão.
+    /// Arquivo de configuração. Padrão: `server.toml` ao lado do executável (criado se não
+    /// existir).
     #[arg(short, long)]
     config: Option<PathBuf>,
 
-    /// Imprime a configuração padrão em TOML e sai.
+    /// Imprime o modelo de configuração e sai.
     #[arg(long)]
     print_default_config: bool,
 }
 
+fn default_config_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join("server.toml")))
+        .unwrap_or_else(|| PathBuf::from("server.toml"))
+}
+
+fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    let filter = || {
+        EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| "info,quinn=warn,sqlx=warn,igd_next=warn".into())
+    };
+    let console = tracing_subscriber::fmt::layer().with_filter(filter());
+    let (file_layer, guard) = match std::fs::create_dir_all(log_dir) {
+        Ok(()) => {
+            let appender = tracing_appender::rolling::daily(log_dir, "server.log");
+            let (writer, guard) = tracing_appender::non_blocking(appender);
+            let layer = tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(false)
+                .with_filter(filter());
+            (Some(layer), Some(guard))
+        }
+        Err(_) => (None, None),
+    };
+    tracing_subscriber::registry()
+        .with(console)
+        .with(file_layer)
+        .init();
+    guard
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() {
+    if let Err(e) = run().await {
+        error!("{e:#}");
+        eprintln!("\nERRO: {e:#}\n");
+        // Aberto com duplo clique: segura a janela para o anfitrião ler o erro.
+        #[cfg(windows)]
+        {
+            eprintln!("Pressione Enter para fechar.");
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+        }
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
     if args.print_default_config {
-        println!("{}", toml::to_string_pretty(&ServerConfig::default())?);
+        print!("{}", hlmp_server::config::TEMPLATE);
         return Ok(());
     }
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,quinn=warn".into()),
-        )
-        .init();
+    let config_path = args.config.unwrap_or_else(default_config_path);
+    let (config, created) = ServerConfig::load_or_create(&config_path)?;
+    let _log_guard = init_logging(&config.data_dir.join("logs"));
+    if created {
+        info!(path = %config_path.display(), "configuração criada com os valores padrão");
+    }
+    info!(path = %config_path.display(), version = env!("CARGO_PKG_VERSION"), "iniciando");
 
-    let config = match &args.config {
-        Some(path) => ServerConfig::load(path)?,
-        None => ServerConfig::default(),
-    };
-
-    let identity = ServerIdentity::load_or_generate(&config.tls_dir())?;
-    let name = config.name.clone();
-    let max_players = config.max_players;
-    let server = hlmp_server::start(config, identity).await?;
-
-    info!(%name, addr = %server.local_addr, max_players, "servidor iniciado");
-    info!(fingerprint = %server.fingerprint, "divulgue este fingerprint aos jogadores");
-
-    tokio::signal::ctrl_c().await?;
-    info!("Ctrl+C recebido, encerrando...");
-    server.shutdown().await;
+    let host = Host::start(config).await?;
+    print_banner(&host);
+    host::wait_for_shutdown_signal().await;
+    host.shutdown().await;
     Ok(())
+}
+
+fn print_banner(host: &Host) {
+    let (game, accounts) = (host.game_port(), host.accounts_port());
+    let reach = &host.reach;
+    let c = &host.config;
+    let line = "═".repeat(74);
+    println!("\n╔{line}╗");
+    println!("  ✦  {}  —  até {} bruxos", c.name, c.max_players);
+    println!("╚{line}╝");
+    println!("  Jogo        : UDP {game} (QUIC, troca de chaves pós-quântica X25519MLKEM768)");
+    println!("  Contas      : TCP {accounts} (portal de cadastro e login, TLS 1.3 pós-quântico)");
+    if let Some(ip) = reach.lan {
+        println!("  Rede local  : {ip}:{game}");
+    }
+    match (reach.upnp_enabled, reach.public) {
+        (_, Some(ip)) => println!("  Internet    : {ip}:{game}   <- divulgue este endereço"),
+        (true, None) if reach.behind_cgnat => println!(
+            "  Internet    : o roteador está atrás de CGNAT/dupla NAT. Jogadores de fora\n                \
+             provavelmente não conseguirão entrar; use uma VPN de jogos (Tailscale,\n                \
+             ZeroTier, Radmin) ou peça IP público à operadora."
+        ),
+        _ => {}
+    }
+    if !reach.upnp_enabled {
+        println!("  UPnP        : desativado (abra UDP {game} e TCP {accounts} no roteador)");
+    } else {
+        if !reach.upnp_mapped.is_empty() {
+            println!(
+                "  UPnP        : portas abertas no roteador ({})",
+                reach.upnp_mapped.join(", ")
+            );
+        }
+        if let Some(err) = &reach.upnp_error {
+            println!("  UPnP        : FALHOU — {err}");
+            println!("                Abra manualmente no roteador: UDP {game} e TCP {accounts}");
+        }
+    }
+    let g = &c.gameplay;
+    println!(
+        "  Combate     : {} — {}",
+        g.pvp_mode.label(),
+        g.pvp_mode.description()
+    );
+    if g.pvp_mode.rewards_kills() {
+        println!(
+            "                {} XP por abate{} · nível máximo {}",
+            g.pvp_kill_xp,
+            if g.pvp_level_scaling {
+                " (ajustado pela diferença de nível)"
+            } else {
+                ""
+            },
+            g.max_level
+        );
+    }
+    println!(
+        "  Mundo       : visão de {:.0} m · até {} jogadores e {} criaturas/NPCs visíveis por pessoa",
+        g.view_distance / 100.0,
+        g.max_visible_players,
+        g.max_visible_entities
+    );
+    println!(
+        "  Vida        : {:.0} (+{:.0}/nível) · regenera {:.0}/s fora de combate · reaparece em {} s{} · proteção {} s",
+        g.player_base_health,
+        g.player_health_per_level,
+        g.player_regen_per_sec,
+        g.respawn_secs,
+        match g.respawn_point {
+            Some([x, y, z]) => format!(" em ({x:.0}, {y:.0}, {z:.0})"),
+            None => " onde caiu".into(),
+        },
+        g.respawn_protection_secs
+    );
+    let w = &c.world;
+    let clock = if w.day_length_minutes > 0.0 {
+        format!(
+            "dia de {} min, começa às {}",
+            w.day_length_minutes,
+            human_hour(w.start_hour)
+        )
+    } else {
+        format!("parado às {}", human_hour(w.start_hour))
+    };
+    let weather = if w.dynamic_weather {
+        format!(
+            "{} (sorteio a cada {} min)",
+            w.start_weather.label(),
+            w.weather_change_minutes
+        )
+    } else {
+        format!("{} (fixo)", w.start_weather.label())
+    };
+    println!("  Relógio     : {clock} · clima {weather}");
+    let p = &c.persistence;
+    println!(
+        "  Saves       : login {} · logout {} · a cada {} · histórico {} dias",
+        yes_no(p.save_on_login),
+        yes_no(p.save_on_logout),
+        human_interval(p.autosave_interval_secs),
+        p.history_retention_days
+    );
+    let content = &host.content;
+    println!(
+        "  Conteúdo    : {} criaturas · {} NPCs · {} spawns ({} no mundo) · {} itens · {} feitiços",
+        content.creatures.len(),
+        content.npcs.len(),
+        content.spawns.len(),
+        content.spawned_entities(),
+        content.items.len(),
+        content.spells.len(),
+    );
+    println!(
+        "                ({}){}",
+        c.content_dir.display(),
+        if g.simulate_creatures {
+            ""
+        } else {
+            " · IA das criaturas desligada"
+        }
+    );
+    println!("  Ouro inicial: {}", g.starting_gold);
+    println!("  Fingerprint : {}", host.server.fingerprint);
+    println!("                (o launcher grava no primeiro acesso; confira com seus jogadores)");
+    println!("{}", "─".repeat(76));
+    println!("  Ctrl+C para encerrar (salva todos os jogadores e desliga o MySQL).\n");
+}
+
+/// `9.5` → `09:30`.
+fn human_hour(hour: f32) -> String {
+    let minutes = (hour.rem_euclid(24.0) * 60.0).round() as u32 % (24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+fn yes_no(v: bool) -> &'static str {
+    if v { "sim" } else { "não" }
+}
+
+fn human_interval(secs: u64) -> String {
+    match secs {
+        s if s % 3600 == 0 => format!("{} h", s / 3600),
+        s if s % 60 == 0 => format!("{} min", s / 60),
+        s => format!("{s} s"),
+    }
 }

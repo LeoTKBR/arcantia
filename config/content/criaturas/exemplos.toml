@@ -1,0 +1,81 @@
+# Criaturas de exemplo. Copie, renomeie o id e ajuste os valores para criar monstros próprios.
+# Referência de todos os campos: config/content/README.md
+# Os itens do saque (loot) precisam existir em [[item]] (ver itens/exemplos.toml).
+#
+# archetype = classe do jogo que o cliente usa para representar a criatura. Os exemplos usam a
+# classe-base de inimigos confirmada no dump (BP_Enemy_Character_C). Blueprints específicos (troll,
+# aranha...) só aparecem no dump quando carregados no jogo: gere um dump com eles e confirme com
+#   cargo run -p sdk-gen -- find "Troll" --limit 200
+
+[[creature]]
+id = "troll_da_montanha"
+name = "Troll da Montanha"
+archetype = "BP_Enemy_Character_C" # classe-base confirmada no dump (troque pelo blueprint do troll)
+level = 20
+health = 2500.0
+attitude = "hostile"
+scale = 1.25
+speed = 280.0
+aggro_radius = 1800.0
+leash_radius = 5000.0
+respawn_secs = 900
+damage = { min = 40.0, max = 85.0 }
+resistances = { fisico = 0.3, fogo = 0.1 }
+experience = 450
+gold = { min = 20, max = 60 }
+tags = ["chefe"]
+
+[[creature.abilities]]
+id = "golpe_de_clava"
+name = "Golpe de Clava"
+damage = 80.0
+range = 350.0
+cooldown_secs = 4.0
+
+[[creature.abilities]]
+id = "pisada_sismica"
+name = "Pisada Sísmica"
+damage = 45.0
+range = 800.0
+cooldown_secs = 12.0
+
+[[creature.loot]]
+item = "osso_de_troll"
+chance = 0.8
+min = 1
+max = 3
+
+[[creature.loot]]
+item = "pocao_wiggenweld"
+chance = 0.25
+
+[[creature]]
+id = "aranha_sombria"
+name = "Aranha Sombria"
+archetype = "BP_Enemy_Character_C"
+level = 8
+health = 320.0
+attitude = "hostile"
+scale = 0.8
+speed = 520.0
+aggro_radius = 1200.0
+leash_radius = 2500.0
+respawn_secs = 180
+damage = { min = 8.0, max = 16.0 }
+resistances = { veneno = 1.0 }
+experience = 60
+gold = { min = 2, max = 8 }
+tags = ["noturna", "bando"]
+
+[[creature.abilities]]
+id = "teia"
+name = "Teia"
+damage = 0.0
+range = 900.0
+cooldown_secs = 10.0
+school = "controle"
+
+[[creature.loot]]
+item = "seda_de_aranha"
+chance = 0.6
+max = 2

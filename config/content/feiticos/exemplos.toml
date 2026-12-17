@@ -1,0 +1,67 @@
+# Feitiços do servidor. Referência de todos os campos: config/content/README.md
+#
+# O jogador lança o feitiço normalmente no jogo; o mod reconhece qual foi pelo `effect` e relata ao
+# servidor, que confere recarga, nível, alcance e regras de PvP e decide o dano ou a cura com os
+# números daqui. `effect` é a classe do feitiço no jogo (confirmada no dump: Phoenix.<Nome>SpellTool).
+# Para procurar outras: cargo run -p sdk-gen -- find "SpellTool"
+#
+# Máximo de 64 feitiços (todos vão para o jogador ao entrar).
+
+[[spell]]
+id = "rajada_explosiva"
+name = "Rajada Explosiva"
+kind = "damage"
+school = "fogo"
+effect = "ConfringoSpellTool"
+amount = 60.0
+range = 2500.0
+cooldown_secs = 1.5
+
+[[spell]]
+id = "labareda"
+name = "Labareda"
+school = "fogo"
+effect = "IncendioSpellTool"
+amount = 90.0
+range = 900.0
+cooldown_secs = 6.0
+level_required = 3
+
+[[spell]]
+id = "lamina_invisivel"
+name = "Lâmina Invisível"
+school = "fisico"
+effect = "DiffindoSpellTool"
+amount = 120.0
+range = 2000.0
+cooldown_secs = 10.0
+level_required = 5
+
+[[spell]]
+id = "atordoar"
+name = "Atordoar"
+school = "fisico"
+effect = "StupefySpellTool"
+amount = 35.0
+range = 2000.0
+cooldown_secs = 3.0
+
+[[spell]]
+id = "sopro_gelido"
+name = "Sopro Gélido"
+school = "gelo"
+effect = "GlaciusSpellTool"
+amount = 50.0
+range = 1800.0
+cooldown_secs = 8.0
+level_required = 4
+
+[[spell]]
+id = "remendo"
+name = "Remendo"
+kind = "heal"
+school = "cura"
+effect = "EpiskeySpellTool"
+amount = 120.0
+range = 1500.0
+cooldown_secs = 15.0

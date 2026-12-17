@@ -1,0 +1,31 @@
+# Itens de exemplo. Referência de todos os campos: config/content/README.md
+#
+# Todo item usado em [[creature.loot]] ou no shop de um [[npc]] precisa estar definido aqui
+# (ou em outro arquivo de content/). Ids e nomes são escolha do dono do servidor.
+
+[[item]]
+id = "pocao_wiggenweld"
+name = "Poção Revigorante"
+description = "Recupera as forças depois de um duelo difícil."
+max_stack = 25
+value = 60
+
+[[item]]
+id = "pocao_edurus"
+name = "Poção da Pele de Pedra"
+description = "Deixa a pele dura como rocha por alguns instantes."
+max_stack = 10
+value = 100
+
+[[item]]
+id = "osso_de_troll"
+name = "Osso de Troll"
+description = "Pesado, malcheiroso e muito procurado por alquimistas."
+max_stack = 50
+value = 15
+
+[[item]]
+id = "seda_de_aranha"
+name = "Seda de Aranha"
+description = "Fio resistente colhido de teias da floresta."
+value = 8

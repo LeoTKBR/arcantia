@@ -1,0 +1,177 @@
+# Conteúdo do servidor: criaturas, NPCs, spawns, itens e feitiços
+
+O dono do servidor define aqui os monstros (inclusive os **personalizados**), os NPCs, os pontos onde
+eles aparecem, os itens (saque e lojas) e os feitiços. Tudo fica em arquivos `.toml` dentro da pasta
+`content/`, ao lado do `server.toml` (chave `content_dir`).
+
+- O servidor lê **todos** os `.toml` da pasta e das subpastas. A organização é livre; o padrão é
+  `criaturas/`, `npcs/`, `spawns/`, `itens/` e `feiticos/`.
+- Um arquivo pode ter quantas entradas quiser de cada tipo (`[[creature]]`, `[[npc]]`, `[[spawn]]`,
+  `[[item]]`, `[[spell]]`).
+- Ao iniciar, o servidor valida tudo e **não sobe** se houver erro. A mensagem diz o arquivo, a
+  entrada e o campo (ex.: `criatura "troll": leash_radius deve ser >= aggro_radius`).
+- Campos desconhecidos são erro, para pegar erros de digitação (`helth = 10` não passa).
+- Unidades: distâncias e posições em **centímetros** (unidade da engine: 100 = 1 metro); tempos em
+  segundos.
+
+## Como o servidor usa este conteúdo
+
+- **Spawns** viram entidades no mundo ao ligar o servidor (cada uma com id, vida e casa). Com
+  `count > 1` e `radius > 0`, elas se espalham pelo círculo.
+- **IA** (`[gameplay] simulate_creatures = true`): criatura `hostile` persegue o jogador vivo mais perto
+  dentro do `aggro_radius` e ataca com a habilidade pronta de maior dano ao alcance, ou com o golpe
+  básico (`damage`, a cada 2 s, colada no alvo); `neutral` só revida; `friendly` e NPCs nunca atacam.
+  Passou do `leash_radius` (distância da casa), a criatura desiste, volta e recupera a vida.
+  O servidor não conhece o terreno: o movimento é em linha reta e o jogo ajusta ao chão.
+- **Derrota**: o corpo fica 5 s e a criatura reaparece em casa depois de `respawn_secs`. Quem deu o
+  golpe final recebe `experience`, o `gold` e o `loot` sorteados (gravados no banco).
+- **Dano**: `amount` do feitiço × (1 − resistência da escola) × diferença de nível (±5% por nível,
+  entre 50% e 150%).
+- **Lojas**: NPCs `merchant` vendem o `shop` para quem estiver a até 5 m; o estoque é por NPC e não
+  repõe até o servidor reiniciar.
+- **Réplica**: cada jogador recebe as entidades a até `[gameplay] view_distance` (no máximo
+  `max_visible_entities`, as mais perto primeiro).
+
+## Identificadores
+
+`id` aceita `a-z`, `0-9` e `_`, com até 64 caracteres, e deve ser único por tipo (criaturas e NPCs
+dividem o mesmo espaço de ids). Spawns referenciam criaturas e NPCs pelo `id`; `loot` e `shop`
+referenciam itens pelo `id`.
+
+## `[[creature]]`: criatura ou monstro
+
+| Campo | Tipo | Padrão | Regra / significado |
+|---|---|---|---|
+| `id` | texto | obrigatório | identificador único |
+| `name` | texto | obrigatório | nome exibido (1 a 64 caracteres) |
+| `archetype` | texto | obrigatório | classe do jogo que o cliente usa para representar a criatura (do dump; ex.: `BP_Enemy_Character_C`) |
+| `level` | inteiro | `1` | 1 a 100 |
+| `health` | número | obrigatório | vida, > 0 |
+| `attitude` | `hostile` / `neutral` / `friendly` | `hostile` | `hostile` ataca quem entra no `aggro_radius`; `neutral` só revida; `friendly` nunca ataca |
+| `scale` | número | `1.0` | tamanho visual, 0.1 a 10 |
+| `speed` | número | `300` | cm/s |
+| `aggro_radius` | número | `1500` | distância (cm) em que percebe jogadores |
+| `leash_radius` | número | `4000` | distância máxima do spawn antes de voltar; deve ser ≥ `aggro_radius` |
+| `respawn_secs` | inteiro | `300` | tempo para renascer depois de derrotada |
+| `damage` | `{ min, max }` | obrigatório | dano por golpe básico, `0 ≤ min ≤ max` |
+| `resistances` | tabela `escola = 0..1` | vazio | 0 = nenhuma, 1 = imune (ex.: `{ fogo = 0.5 }`) |
+| `experience` | inteiro | `0` | XP ao derrotar |
+| `gold` | `{ min, max }` | sem ouro | ouro sorteado para quem derrota, `min ≤ max` |
+| `tags` | lista de textos | vazio | marcadores livres (`"chefe"`, `"noturna"`) |
+
+### `[[creature.abilities]]`: habilidades
+
+| Campo | Tipo | Padrão | Regra |
+|---|---|---|---|
+| `id` | texto | obrigatório | único dentro da criatura |
+| `name` | texto | `""` | nome exibido |
+| `damage` | número | obrigatório | ≥ 0 |
+| `range` | número | obrigatório | alcance em cm, > 0 |
+| `cooldown_secs` | número | obrigatório | ≥ 0 |
+| `school` | texto | `"fisico"` | escola/elemento; casa com `resistances` |
+
+### `[[creature.loot]]`: itens que podem cair
+
+| Campo | Tipo | Padrão | Regra |
+|---|---|---|---|
+| `item` | id | obrigatório | `id` de um `[[item]]` definido |
+| `chance` | número | obrigatório | probabilidade de 0 a 1 |
+| `min` / `max` | inteiro | `1` / `1` | `1 ≤ min ≤ max` |
+
+## `[[npc]]`: personagens não jogáveis
+
+| Campo | Tipo | Padrão | Regra / significado |
+|---|---|---|---|
+| `id`, `name`, `archetype` | texto | obrigatórios | como em criaturas |
+| `role` | `ambient` / `merchant` / `quest_giver` / `trainer` / `guard` | `ambient` | papel do NPC |
+| `attitude` | `hostile` / `neutral` / `friendly` | `friendly` | |
+| `dialogue` | lista de textos | vazio | falas (1 a 500 caracteres cada) |
+| `shop` | lista `{ item, price, stock }` | vazio | só para `role = "merchant"`; `item` = `id` de um `[[item]]`; sem `stock` = estoque infinito |
+| `invulnerable` | sim/não | `true` | se pode ser atacado |
+| `tags` | lista de textos | vazio | marcadores livres |
+
+## `[[item]]`: itens
+
+Todo item citado em `loot` ou `shop` deveria ter um `[[item]]`. Se faltar (por exemplo, conteúdo de uma
+versão anterior do servidor), ele vira um **item implícito**: o nome exibido é o próprio `id`, `max_stack = 99`,
+e o servidor registra um aviso no log ao subir, com o arquivo de origem. Defina o `[[item]]` para tirar o aviso.
+O catálogo tem no máximo 256 itens (vai inteiro para o jogador ao entrar).
+
+| Campo | Tipo | Padrão | Regra / significado |
+|---|---|---|---|
+| `id` | texto | obrigatório | identificador único |
+| `name` | texto | obrigatório | nome exibido (1 a 64 caracteres) |
+| `description` | texto | `""` | até 500 caracteres |
+| `max_stack` | inteiro | `99` | máximo de unidades no inventário (1 a 9999) |
+| `value` | inteiro | `0` | valor de referência em ouro |
+
+Cada personagem tem até 64 itens diferentes. Saque que não cabe é perdido.
+
+## `[[spell]]`: feitiços
+
+O jogador lança o feitiço normalmente no jogo; o mod reconhece qual foi pelo `effect` e relata ao
+servidor, que confere tudo e decide o resultado. Máximo de 64 feitiços.
+
+| Campo | Tipo | Padrão | Regra / significado |
+|---|---|---|---|
+| `id` | texto | obrigatório | identificador único |
+| `name` | texto | obrigatório | nome exibido (1 a 64 caracteres) |
+| `kind` | `damage` / `heal` | `damage` | causa dano ou cura (o lançador ou outro jogador) |
+| `school` | texto | `"fisico"` | escola/elemento; casa com `resistances` das criaturas |
+| `effect` | texto | obrigatório | classe do feitiço **no jogo** (do dump, ex.: `ConfringoSpellTool`) |
+| `amount` | número | obrigatório | dano ou cura base (0 a 1.000.000) |
+| `range` | número | obrigatório | alcance em cm, > 0 (o servidor tolera +15% +1,5 m pelo atraso de rede) |
+| `cooldown_secs` | número | `0` | recarga (0 a 3600) |
+| `level_required` | inteiro | `1` | nível mínimo do personagem |
+
+Regras aplicadas pelo servidor a cada lançamento: o feitiço existe, o jogador está vivo, tem o nível,
+a recarga acabou, o alvo está ao alcance **da posição que o servidor conhece** (nunca a que o cliente
+diz) e, contra jogadores, `[gameplay] pvp_mode` permite e o alvo não está protegido. Lançar um feitiço
+de dano encerra a proteção de quem acabou de reaparecer.
+
+Classes de feitiço confirmadas no dump atual (`Phoenix.<Nome>SpellTool`): `ConfringoSpellTool`,
+`IncendioSpellTool`, `DiffindoSpellTool`, `StupefySpellTool`, `ExpelliarmusSpellTool`,
+`GlaciusSpellTool`, `DepulsoSpellTool`, `DescendoSpellTool`, `FlipendoSpellTool`,
+`EpiskeySpellTool` (cura). Para procurar outras: `cargo run -p sdk-gen -- find "SpellTool"`.
+
+## `[[spawn]]`: onde as coisas aparecem
+
+| Campo | Tipo | Padrão | Regra / significado |
+|---|---|---|---|
+| `id` | texto | obrigatório | identificador único |
+| `entity` | id | obrigatório | `id` de uma criatura ou NPC definido |
+| `position` | `[x, y, z]` | obrigatório | posição no mundo, em cm (até ±1.000.000) |
+| `yaw` | número | `0` | direção em graus |
+| `count` | inteiro | `1` | quantas entidades (1 a 50) |
+| `radius` | número | `0` | espalha as `count` entidades num círculo deste raio (cm) |
+| `respawn_secs` | inteiro | da criatura | sobrescreve o `respawn_secs` da criatura (NPCs atacáveis: padrão 60) |
+| `enabled` | sim/não | `true` | `false` desliga o spawn sem apagar |
+
+Para descobrir uma posição, ande até o lugar no jogo conectado ao servidor: o painel (aba Jogadores)
+mostra a posição de cada jogador em **metros** (multiplique por 100 para usar aqui).
+
+## Exemplo mínimo de monstro personalizado
+
+```toml
+[[creature]]
+id = "lobo_espectral"
+name = "Lobo Espectral"
+archetype = "BP_Enemy_Character_C"
+level = 8
+health = 600.0
+damage = { min = 12.0, max = 20.0 }
+resistances = { gelo = 0.8 }
+experience = 120
+
+[[spawn]]
+id = "matilha_da_floresta"
+entity = "lobo_espectral"
+position = [12000.0, -4500.0, 300.0]
+count = 4
+radius = 800.0
+```
+
+Os `archetype` precisam existir no jogo. Classes-base confirmadas no dump atual:
+`BP_Enemy_Character_C` e `BP_Creature_Character_C` (criaturas) e `NPC_Character` (NPCs). Blueprints
+específicos (lobo, troll...) só entram no dump quando estão carregados no jogo; para procurar:
+`cargo run -p sdk-gen -- find "Wolf" --limit 200`.
