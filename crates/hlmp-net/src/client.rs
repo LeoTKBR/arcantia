@@ -54,7 +54,7 @@ impl ClientSession {
             ServerMessage::Welcome(welcome) => Ok(Self {
                 connection,
                 control,
-                welcome,
+                welcome: *welcome,
                 endpoint,
             }),
             ServerMessage::Rejected(reason) => Err(NetError::Rejected(reason)),

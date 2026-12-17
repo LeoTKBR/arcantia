@@ -82,6 +82,12 @@ impl ControlRecv {
 
     /// Lê uma mensagem. **Não é cancel-safe** (ver [`ControlRecv::spawn_reader`]).
     pub async fn recv<T: DeserializeOwned>(&mut self) -> Result<T> {
+        let payload = self.recv_raw().await?;
+        Ok(codec::decode(&payload)?)
+    }
+
+    /// Lê o payload de um frame sem decodificar. **Não é cancel-safe.**
+    pub async fn recv_raw(&mut self) -> Result<Vec<u8>> {
         let mut header = [0u8; FRAME_HEADER_SIZE];
         match self.0.read_exact(&mut header).await {
             Ok(()) => {}
@@ -91,6 +97,6 @@ impl ControlRecv {
         let len = codec::frame_len(header)?;
         let mut payload = vec![0u8; len];
         self.0.read_exact(&mut payload).await?;
-        Ok(codec::decode(&payload)?)
+        Ok(payload)
     }
 }

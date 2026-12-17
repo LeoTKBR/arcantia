@@ -1,0 +1,212 @@
+//! Transporte do portal de contas: TCP + TLS 1.3 (tokio-rustls), uma requisição por conexão.
+//!
+//! As mensagens estão em [`hlmp_protocol::accounts`]. O enquadramento é o mesmo do stream de
+//! controle do jogo (`u32 LE` + payload postcard).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hlmp_protocol::accounts::{AccountAction, AccountRequest, AccountResponse, accounts_port};
+use hlmp_protocol::codec::{self, FRAME_HEADER_SIZE};
+use rustls::pki_types::ServerName;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::tls::{
+    CertVerification, FingerprintMismatch, ServerIdentity, client_tls_config, fingerprint,
+    server_tls_config,
+};
+use crate::{NetError, Result};
+
+/// Tempo máximo para conectar, fazer o handshake TLS e receber a resposta.
+pub const ACCOUNTS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Resposta do portal de contas com metadados da conexão.
+#[derive(Debug, Clone)]
+pub struct AccountReply {
+    pub response: AccountResponse,
+    /// Fingerprint do certificado apresentado (para o launcher gravar no primeiro uso).
+    pub fingerprint: String,
+    /// Tempo total da requisição (conexão + TLS + resposta).
+    pub elapsed: Duration,
+}
+
+/// Endereço do portal de contas a partir do endereço do jogo (`host[:porta_do_jogo]`).
+pub async fn resolve(game_address: &str) -> Result<SocketAddr> {
+    let game = crate::endpoint::resolve(game_address).await?;
+    Ok(SocketAddr::new(game.ip(), accounts_port(game.port())))
+}
+
+/// Envia `action` ao portal de contas do servidor em `game_address` e aguarda a resposta.
+pub async fn request(
+    game_address: &str,
+    verification: CertVerification,
+    action: AccountAction,
+) -> Result<AccountReply> {
+    let addr = resolve(game_address).await?;
+    request_addr(addr, verification, action).await
+}
+
+/// Como [`request`], mas com o endereço TCP do portal de contas já resolvido.
+pub async fn request_addr(
+    accounts: SocketAddr,
+    verification: CertVerification,
+    action: AccountAction,
+) -> Result<AccountReply> {
+    tokio::time::timeout(
+        ACCOUNTS_TIMEOUT,
+        request_inner(accounts, verification, action),
+    )
+    .await
+    .map_err(|_| NetError::Timeout)?
+}
+
+async fn request_inner(
+    addr: SocketAddr,
+    verification: CertVerification,
+    action: AccountAction,
+) -> Result<AccountReply> {
+    let started = Instant::now();
+    let tcp = TcpStream::connect(addr)
+        .await
+        .map_err(|e| NetError::Address(format!("portal de contas {addr}: {e}")))?;
+    tcp.set_nodelay(true)?;
+    let config = client_tls_config(verification, hlmp_protocol::ACCOUNTS_ALPN)?;
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+    let name = ServerName::try_from(hlmp_protocol::TLS_SERVER_NAME)
+        .map_err(|e| NetError::Certificate(e.to_string()))?;
+    let mut tls =
+        connector
+            .connect(name, tcp)
+            .await
+            .map_err(|e| match FingerprintMismatch::from_io(&e) {
+                Some(m) => NetError::FingerprintMismatch(m),
+                None => NetError::Io(e),
+            })?;
+    let fingerprint = tls
+        .get_ref()
+        .1
+        .peer_certificates()
+        .and_then(|c| c.first())
+        .map(fingerprint)
+        .ok_or_else(|| NetError::Certificate("servidor não apresentou certificado".into()))?;
+
+    let req = AccountRequest {
+        protocol_version: hlmp_protocol::PROTOCOL_VERSION,
+        action,
+    };
+    write_frame(&mut tls, &req).await?;
+    let response: AccountResponse = read_frame(&mut tls).await?;
+    let _ = tls.shutdown().await;
+    Ok(AccountReply {
+        response,
+        fingerprint,
+        elapsed: started.elapsed(),
+    })
+}
+
+/// Aceitador TLS do lado do servidor (mesmo certificado do jogo, ALPN do portal de contas).
+pub fn acceptor(identity: &ServerIdentity) -> Result<tokio_rustls::TlsAcceptor> {
+    let config = server_tls_config(identity, hlmp_protocol::ACCOUNTS_ALPN)?;
+    Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+}
+
+/// Escreve um frame (`u32 LE` + postcard) e dá flush.
+pub async fn write_frame<W, T>(writer: &mut W, msg: &T) -> Result<()>
+where
+    W: AsyncWrite + Unpin,
+    T: Serialize,
+{
+    let frame = codec::encode_frame(msg)?;
+    writer.write_all(&frame).await?;
+    writer.flush().await?;
+    Ok(())
+}
+
+/// Lê e decodifica um frame. Fim de stream antes do cabeçalho vira [`NetError::StreamClosed`].
+pub async fn read_frame<R, T>(reader: &mut R) -> Result<T>
+where
+    R: AsyncRead + Unpin,
+    T: DeserializeOwned,
+{
+    let mut header = [0u8; FRAME_HEADER_SIZE];
+    match reader.read_exact(&mut header).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(NetError::StreamClosed);
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let len = codec::frame_len(header)?;
+    let mut payload = vec![0u8; len];
+    reader.read_exact(&mut payload).await?;
+    Ok(codec::decode(&payload)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hlmp_protocol::accounts::AccountError;
+
+    /// Portal de contas mínimo: responde `Unavailable` a qualquer requisição.
+    async fn tiny_accounts(identity: &ServerIdentity) -> SocketAddr {
+        let acceptor = acceptor(identity).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    let _req: AccountRequest = read_frame(&mut tls).await.unwrap();
+                    write_frame(&mut tls, &AccountResponse::Error(AccountError::Unavailable))
+                        .await
+                        .unwrap();
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+        addr
+    }
+
+    /// Endereço "de jogo" cujo portal de contas (porta + 1) é `portal de contas`.
+    fn game_address(accounts: SocketAddr) -> String {
+        format!("{}:{}", accounts.ip(), accounts.port() - 1)
+    }
+
+    #[tokio::test]
+    async fn tofu_then_pinned_then_mismatch() {
+        let identity = ServerIdentity::generate().unwrap();
+        let accounts = tiny_accounts(&identity).await;
+        let addr = game_address(accounts);
+
+        let first = request(
+            &addr,
+            CertVerification::TrustOnFirstUse,
+            AccountAction::Status,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.fingerprint, identity.fingerprint());
+        assert_eq!(
+            first.response,
+            AccountResponse::Error(AccountError::Unavailable)
+        );
+
+        let pinned = CertVerification::Pinned(first.fingerprint.clone());
+        assert!(request(&addr, pinned, AccountAction::Status).await.is_ok());
+
+        let wrong = CertVerification::Pinned("00".repeat(32));
+        match request(&addr, wrong, AccountAction::Status).await {
+            Err(NetError::FingerprintMismatch(m)) => {
+                assert_eq!(m.actual, identity.fingerprint());
+            }
+            other => panic!("esperado FingerprintMismatch, veio {other:?}"),
+        }
+    }
+}

@@ -7,7 +7,7 @@ use std::time::Duration;
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{ClientConfig, Endpoint, ServerConfig, TransportConfig, VarInt};
 
-use crate::tls::{CertVerification, FingerprintVerifier, ServerIdentity, crypto_provider};
+use crate::tls::{CertVerification, ServerIdentity, client_tls_config, server_tls_config};
 use crate::{NetError, Result};
 
 /// Intervalo de keep-alive (mantém NAT aberto e detecta quedas).
@@ -32,12 +32,7 @@ fn transport_config() -> Arc<TransportConfig> {
 
 /// Cria o endpoint do servidor escutando em `bind`.
 pub fn server(bind: SocketAddr, identity: &ServerIdentity) -> Result<Endpoint> {
-    let mut tls = rustls::ServerConfig::builder_with_provider(crypto_provider())
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
-        .with_single_cert(vec![identity.cert.clone()], identity.key_der())?;
-    tls.alpn_protocols = vec![hlmp_protocol::ALPN.to_vec()];
-
+    let tls = server_tls_config(identity, hlmp_protocol::ALPN)?;
     let quic = QuicServerConfig::try_from(tls).map_err(|e| NetError::Certificate(e.to_string()))?;
     let mut config = ServerConfig::with_crypto(Arc::new(quic));
     config.transport_config(transport_config());
@@ -46,13 +41,7 @@ pub fn server(bind: SocketAddr, identity: &ServerIdentity) -> Result<Endpoint> {
 
 /// Configuração de cliente com a política de verificação de certificado indicada.
 pub fn client_config(verification: CertVerification) -> Result<ClientConfig> {
-    let mut tls = rustls::ClientConfig::builder_with_provider(crypto_provider())
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(FingerprintVerifier::new(verification)))
-        .with_no_client_auth();
-    tls.alpn_protocols = vec![hlmp_protocol::ALPN.to_vec()];
-
+    let tls = client_tls_config(verification, hlmp_protocol::ALPN)?;
     let quic = QuicClientConfig::try_from(tls).map_err(|e| NetError::Certificate(e.to_string()))?;
     let mut config = ClientConfig::new(Arc::new(quic));
     config.transport_config(transport_config());

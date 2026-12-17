@@ -3,11 +3,13 @@
 //! - [`tls`]: certificado autoassinado do servidor e verificação por fingerprint SHA-256;
 //! - [`endpoint`]: criação de endpoints QUIC de servidor e cliente;
 //! - [`control`]: stream de controle confiável com frames `postcard`;
-//! - [`client`]: API de alto nível usada pelo mod e pelo launcher.
+//! - [`client`]: API de alto nível usada pelo mod e pelo launcher;
+//! - [`portal de contas`]: cadastro/login/status sobre TCP+TLS (o que não precisa ser rápido).
 //!
 //! Por que QUIC: um único socket UDP oferece streams confiáveis (controle) **e** datagramas
 //! não confiáveis (estado de movimento), com criptografia TLS 1.3. Ver `docs/adr/0002`.
 
+pub mod accounts;
 pub mod client;
 pub mod control;
 pub mod endpoint;
@@ -15,7 +17,7 @@ pub mod tls;
 
 pub use client::{ClientSession, query_status};
 pub use control::{ControlRecv, ControlSend, ControlStream};
-pub use tls::{CertVerification, ServerIdentity};
+pub use tls::{CertVerification, FingerprintMismatch, ServerIdentity};
 
 use hlmp_protocol::CodecError;
 
@@ -37,6 +39,8 @@ pub enum NetError {
     Datagram(#[from] quinn::SendDatagramError),
     #[error("TLS: {0}")]
     Tls(#[from] rustls::Error),
+    #[error("{0}")]
+    FingerprintMismatch(FingerprintMismatch),
     #[error("certificado: {0}")]
     Certificate(String),
     #[error("endereço inválido ou não resolvido: {0}")]
