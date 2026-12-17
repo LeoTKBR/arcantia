@@ -120,14 +120,12 @@ impl LauncherApp {
             }
         });
         if let Some(i) = clicked {
-            let ctx = ui.ctx().clone();
-            self.select_server(i, &ctx);
+            self.select_server(i);
         }
     }
 
     /// Cartão do servidor selecionado.
     pub(super) fn server_card(&mut self, ui: &mut egui::Ui, index: usize) {
-        let ctx = ui.ctx().clone();
         widgets::card(ui, |ui| {
             widgets::section(
                 ui,
@@ -159,7 +157,7 @@ impl LauncherApp {
                     if ui.button("Confiar no novo certificado").clicked() {
                         self.config.servers[index].fingerprint = m.actual;
                         self.save();
-                        self.refresh(index, &ctx);
+                        self.refresh(index);
                     }
                 }
                 Probe::Pending => widgets::status_line(ui, Status::Pending, "consultando..."),
@@ -172,7 +170,7 @@ impl LauncherApp {
                     .add_enabled(!pending, egui::Button::new("🔄 Atualizar"))
                     .clicked()
                 {
-                    self.refresh(index, &ctx);
+                    self.refresh(index);
                 }
             });
             self.address_editor(ui, index);

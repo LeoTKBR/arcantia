@@ -1,48 +1,125 @@
 //! Iniciar o jogo e entregar a sessão ao mod.
 //!
 //! Sequência ([`play`]):
-//! 1. jogo já aberto? usa esse processo; senão inicia pela loja ([`GameInstall::launch_url`]);
-//! 2. espera o executável real (`Phoenix\Binaries\Win64\HogwartsLegacy.exe`) **com janela
-//!    visível** (a engine já está de pé);
-//! 3. grava o ticket (token de sessão, sem senha) e apaga o status antigo;
-//! 4. injeta `hlmp_mod.dll` e confirma que o módulo aparece no processo.
+//! 1. apaga o status antigo e grava o ticket (token de sessão, sem senha), **antes** de abrir;
+//! 2. jogo já aberto? usa esse processo; senão inicia pela loja ([`GameInstall::launch_url`]) ou
+//!    direto pelo executável;
+//! 3. encontra o processo real (`Phoenix\Binaries\Win64\HogwartsLegacy.exe`) e, assim que ele
+//!    assenta ([`process::ready_to_inject`]), injeta `hlmp_mod.dll`. **Não espera a janela**;
+//! 4. confirma que o módulo aparece no processo e acompanha os primeiros segundos: se a loja
+//!    reiniciar o jogo, recomeça no processo novo.
 //!
-//! Depois disso o launcher só acompanha `mod-status.json` ([`read_mod_status`]).
+//! Depois disso o launcher só acompanha `mod-status.json` ([`read_mod_status`]). Cada etapa vai
+//! para `logs/launcher.log` com o tempo decorrido.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use hlmp_protocol::handoff::{LaunchTicket, ModStatus, STATUS_FILE_NAME, TICKET_FILE_NAME};
+use hlmp_protocol::accounts::LoginGrant;
+use hlmp_protocol::handoff::{
+    LaunchTicket, ModStage, ModStatus, STATUS_FILE_NAME, TICKET_FILE_NAME,
+};
+use tracing::{error, info, warn};
 
 use super::game::GameInstall;
+use super::process::{self, ProcessInfo};
+
+pub(crate) mod sys;
 
 /// Nome da DLL do mod (gerada por `cargo build -p hlmp-mod`).
 pub const MOD_DLL: &str = "hlmp_mod.dll";
-/// Executável real do jogo (o da raiz é só um bootstrap).
-pub const GAME_PROCESS: &str = "HogwartsLegacy.exe";
-/// Trecho do caminho que identifica o executável real.
-pub const GAME_BINARY_DIR: &str = r"Phoenix\Binaries\Win64";
 /// Tempo máximo esperando o processo (a loja pode atualizar/verificar antes de abrir).
-pub const PROCESS_TIMEOUT: Duration = Duration::from_secs(600);
-/// Tempo máximo esperando a janela do jogo (primeira execução compila shaders).
-pub const WINDOW_TIMEOUT: Duration = Duration::from_secs(600);
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(600);
+/// O executável que abrimos saiu: quanto esperar o jogo aparecer.
+const EXITED_TIMEOUT: Duration = Duration::from_secs(30);
+/// O jogo fechou logo depois de abrir: quanto esperar a loja abri-lo de novo.
+const RESTART_TIMEOUT: Duration = Duration::from_secs(45);
+/// Reinícios seguidos tolerados.
+const MAX_RESTARTS: u32 = 4;
+/// Tempo máximo para o processo assentar.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Acesso negado por este tempo não é mais "processo ainda nascendo".
+const DENIED_TIMEOUT: Duration = Duration::from_secs(5);
+const INJECT_ATTEMPTS: u32 = 10;
+const INJECT_RETRY: Duration = Duration::from_millis(500);
+/// Depois de injetar: por quanto tempo vigiar se a loja reinicia o jogo.
+const WATCH_TIME: Duration = Duration::from_secs(15);
+const POLL: Duration = Duration::from_millis(150);
+/// Intervalo entre avisos de "ainda aguardando".
+const WAIT_NOTICE: Duration = Duration::from_secs(15);
 
-/// Diretório de dados local (`%LOCALAPPDATA%\hlmp`): ticket, status e logs do mod.
+/// Andamento do [`play`] para quem chamou (interface ou linha de comando).
+#[derive(Debug, Clone)]
+pub enum LaunchEvent {
+    Step(String),
+    /// O mod foi carregado neste processo. Pode se repetir se o jogo reiniciar.
+    Injected(u32),
+}
+
+/// Diretório de dados local (`%LOCALAPPDATA%\hlmp\data`): ticket, status e logs.
 pub fn data_dir() -> Result<PathBuf> {
     directories::ProjectDirs::from("", "", "hlmp")
         .map(|d| d.data_local_dir().to_path_buf())
         .context("diretório de dados indisponível")
 }
 
-/// Grava o ticket que o mod lerá ao iniciar.
-pub fn write_ticket(mut ticket: LaunchTicket) -> Result<()> {
-    let dir = data_dir()?;
+/// Pasta dos logs do launcher e do mod.
+pub fn log_dir() -> Result<PathBuf> {
+    Ok(data_dir()?.join("logs"))
+}
+
+/// Log do mod (gravado de dentro do jogo).
+pub fn mod_log_path() -> PathBuf {
+    log_dir().unwrap_or_default().join("mod.log")
+}
+
+/// Abre a pasta de logs no Explorer.
+pub fn open_log_dir() -> Result<()> {
+    let dir = log_dir()?;
     std::fs::create_dir_all(&dir)?;
+    sys::shell_open(&dir.to_string_lossy())
+}
+
+/// Monta o ticket. `address` é o endereço que funcionou para entrar na conta, e não a porta que
+/// o servidor informa: num roteador ou túnel, a porta de fora pode ser outra.
+pub fn ticket(
+    address: &str,
+    fingerprint: Option<String>,
+    grant: &LoginGrant,
+) -> Result<LaunchTicket, String> {
+    Ok(LaunchTicket {
+        server_address: hlmp_protocol::ServerAddress::parse(address)?.to_string(),
+        cert_fingerprint: fingerprint,
+        username: grant.username.clone(),
+        session_token: grant.session_token.clone(),
+        created_at: 0,
+    })
+}
+
+/// Grava o ticket que o mod lerá ao iniciar, com a validade contada a partir de agora.
+fn write_ticket(ticket: &LaunchTicket) -> Result<PathBuf> {
+    let dir = data_dir()?;
+    std::fs::create_dir_all(&dir)
+        .with_context(|| format!("não foi possível criar a pasta {}", dir.display()))?;
+    let mut ticket = ticket.clone();
     ticket.created_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let path = dir.join(TICKET_FILE_NAME);
-    std::fs::write(&path, serde_json::to_string_pretty(&ticket)?)
-        .with_context(|| format!("falha ao gravar {}", path.display()))
+    // Temporário + renomear: o mod nunca lê um arquivo pela metade.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&ticket)?)
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .with_context(|| format!("falha ao gravar {}", path.display()))?;
+    Ok(path)
+}
+
+/// Apaga o ticket: o token não fica em disco quando o jogo não vai usá-lo.
+pub fn discard_ticket() {
+    if let Ok(dir) = data_dir() {
+        let _ = std::fs::remove_file(dir.join(TICKET_FILE_NAME));
+    }
 }
 
 /// Status mais recente do mod do processo `pid` (ignora arquivos de execuções antigas).
@@ -58,6 +135,11 @@ fn clear_mod_status() {
     }
 }
 
+/// O mod já encerrou nesta etapa?
+pub fn is_final(stage: ModStage) -> bool {
+    matches!(stage, ModStage::Finished | ModStage::Error)
+}
+
 /// Caminho da DLL do mod: ao lado do executável do launcher.
 pub fn mod_dll_path() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
@@ -67,7 +149,8 @@ pub fn mod_dll_path() -> Result<PathBuf> {
         .join(MOD_DLL);
     if !dll.exists() {
         bail!(
-            "{} não encontrado. Mantenha a DLL ao lado do launcher (o build.bat já faz isso).",
+            "falta o mod: {} não existe. Extraia o pacote do launcher inteiro; se o arquivo \
+             sumiu, o antivírus pode tê-lo colocado em quarentena",
             dll.display()
         );
     }
@@ -76,372 +159,335 @@ pub fn mod_dll_path() -> Result<PathBuf> {
 
 /// PID do jogo, se estiver aberto.
 pub fn running_game() -> Option<u32> {
-    sys::find_process(GAME_PROCESS, GAME_BINARY_DIR)
+    process::pick_game(&sys::processes(), None, None)
+}
+
+/// Caminho do executável real do jogo que está aberto.
+pub fn running_game_exe() -> Option<PathBuf> {
+    let list = sys::processes();
+    let pid = process::pick_game(&list, None, None)?;
+    find_path(&list, pid).map(PathBuf::from)
+}
+
+fn find_path(list: &[ProcessInfo], pid: u32) -> Option<String> {
+    list.iter().find(|p| p.pid == pid)?.path.clone()
 }
 
 pub fn is_alive(pid: u32) -> bool {
     sys::is_alive(pid)
 }
 
-/// Abre o jogo (ou usa o que já está aberto), entrega o ticket e injeta o mod.
-/// Retorna o PID do jogo. `progress` recebe mensagens para a interface.
-pub fn play(install: &GameInstall, ticket: LaunchTicket, progress: &dyn Fn(String)) -> Result<u32> {
-    let dll = mod_dll_path()?;
-    let pid = match running_game() {
-        Some(pid) => {
-            if sys::has_module(pid, MOD_DLL) {
-                bail!(
-                    "o mod já foi carregado neste jogo (PID {pid}). Feche o Hogwarts Legacy e \
-                     clique em Jogar novamente."
-                );
-            }
-            progress(format!("Jogo já está aberto (PID {pid})."));
-            pid
-        }
-        None => {
-            if !install.exe.exists() {
-                bail!("jogo não encontrado em {}", install.exe.display());
-            }
-            match install.launch_url() {
-                Some(url) => {
-                    progress(format!("Iniciando pela {}...", install.store_label()));
-                    sys::shell_open(&url)?;
-                }
-                None => {
-                    progress(format!("Iniciando {}...", install.exe.display()));
-                    std::process::Command::new(&install.exe)
-                        .current_dir(install.exe.parent().unwrap_or(Path::new(".")))
-                        .spawn()
-                        .with_context(|| format!("falha ao iniciar {}", install.exe.display()))?;
-                }
-            }
-            progress("Aguardando o processo do jogo...".into());
-            sys::wait_for_process(GAME_PROCESS, GAME_BINARY_DIR, PROCESS_TIMEOUT)?
-        }
-    };
-
-    progress("Aguardando a janela do jogo...".into());
-    sys::wait_for_window(pid, WINDOW_TIMEOUT)?;
-
-    clear_mod_status();
-    write_ticket(ticket)?;
-    progress(format!("Injetando o mod no jogo (PID {pid})..."));
-    sys::inject(pid, &dll)?;
-    if !sys::has_module(pid, MOD_DLL) {
-        bail!("o mod não aparece entre os módulos do jogo após a injeção");
-    }
-    progress("Mod carregado: entrando no servidor...".into());
-    Ok(pid)
+/// O mod está carregado no processo `pid`?
+pub fn has_mod(pid: u32) -> bool {
+    sys::modules(pid).is_ok_and(|m| m.iter().any(|m| m.eq_ignore_ascii_case(MOD_DLL)))
 }
 
-#[cfg(windows)]
-mod sys {
-    //! Win32: processos, janelas, injeção (`VirtualAllocEx` + `WriteProcessMemory` +
-    //! `CreateRemoteThread(LoadLibraryW)`) e abertura de URLs da loja.
-
-    use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
-    use std::time::{Duration, Instant};
-
-    use anyhow::{Context, Result, bail};
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, STILL_ACTIVE,
+/// Entrega o ticket, abre o jogo (ou usa o que já está aberto) e injeta o mod. Bloqueia até o
+/// mod estar carregado e retorna o PID do jogo. `cancel` interrompe a espera.
+pub fn play(
+    install: &GameInstall,
+    ticket: LaunchTicket,
+    cancel: &AtomicBool,
+    notify: &dyn Fn(LaunchEvent),
+) -> Result<u32> {
+    let run = Run {
+        install,
+        ticket,
+        cancel,
+        notify,
+        started: Instant::now(),
     };
-    use windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W,
-        Process32FirstW, Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    use windows_sys::Win32::System::Memory::{
-        MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx,
-    };
-    use windows_sys::Win32::System::Threading::{
-        CreateRemoteThread, GetExitCodeProcess, GetExitCodeThread, OpenProcess,
-        PROCESS_CREATE_THREAD, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
-        QueryFullProcessImageNameW, WaitForSingleObject,
-    };
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SW_SHOWNORMAL,
-    };
-
-    /// Fecha o handle ao sair do escopo.
-    struct Handle(HANDLE);
-    impl Drop for Handle {
-        fn drop(&mut self) {
-            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-                // SAFETY: handle válido obtido de uma API Win32 e fechado uma única vez.
-                unsafe { CloseHandle(self.0) };
-            }
+    info!(
+        servidor = %run.ticket.server_address,
+        usuario = %run.ticket.username,
+        loja = install.store_label(),
+        jogo = %install.exe.display(),
+        "jogar: início"
+    );
+    let result = run.execute();
+    let elapsed_ms = run.elapsed_ms();
+    match &result {
+        Ok(pid) => info!(pid, elapsed_ms, "jogar: mod carregado"),
+        Err(e) => {
+            error!(elapsed_ms, "jogar: falhou: {e:#}");
+            discard_ticket();
         }
     }
+    result
+}
 
-    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-        s.encode_wide().chain(Some(0)).collect()
+/// Resultado de tentar carregar o mod em um processo.
+enum Load {
+    Done,
+    /// O processo fechou no meio do caminho.
+    Gone,
+}
+
+struct Run<'a> {
+    install: &'a GameInstall,
+    ticket: LaunchTicket,
+    cancel: &'a AtomicBool,
+    notify: &'a dyn Fn(LaunchEvent),
+    started: Instant,
+}
+
+impl Run<'_> {
+    fn elapsed_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    fn utf16_until_nul(buf: &[u16]) -> String {
-        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        String::from_utf16_lossy(&buf[..len])
+    fn step(&self, text: impl Into<String>) {
+        let text = text.into();
+        info!(elapsed_ms = self.elapsed_ms(), "jogar: {text}");
+        (self.notify)(LaunchEvent::Step(text));
     }
 
-    /// Abre uma URL (`steam://`, `com.epicgames.launcher://`) com o programa registrado.
-    pub fn shell_open(url: &str) -> Result<()> {
-        let verb = wide(std::ffi::OsStr::new("open"));
-        let target = wide(std::ffi::OsStr::new(url));
-        // SAFETY: strings terminadas em zero que vivem durante a chamada.
-        let result = unsafe {
-            ShellExecuteW(
-                core::ptr::null_mut(),
-                verb.as_ptr(),
-                target.as_ptr(),
-                core::ptr::null(),
-                core::ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        // ShellExecute retorna um valor > 32 em caso de sucesso.
-        if result as usize <= 32 {
-            bail!("não foi possível abrir {url} (a loja está instalada?)");
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Pausa entre consultas; falha se o jogador cancelou.
+    fn pause(&self, time: Duration) -> Result<()> {
+        std::thread::sleep(time);
+        if self.cancelled() {
+            bail!("entrada cancelada: se o jogo abrir, ele abre sem o mod");
         }
         Ok(())
     }
 
-    fn image_path(pid: u32) -> Option<String> {
-        // SAFETY: handle de consulta; buffer local com tamanho informado.
-        unsafe {
-            let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid));
-            if h.0.is_null() {
-                return None;
+    fn execute(&self) -> Result<u32> {
+        let dll = mod_dll_path()?;
+        let running = running_game();
+        if let Some(pid) = running
+            && has_mod(pid)
+        {
+            if read_mod_status(pid).is_some_and(|s| is_final(s.stage)) {
+                bail!(
+                    "o mod já foi encerrado neste jogo (PID {pid}). Feche o Hogwarts Legacy e \
+                     clique em JOGAR novamente"
+                );
             }
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            if QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) == 0
-            {
-                return None;
-            }
-            Some(String::from_utf16_lossy(&buf[..len as usize]))
+            self.step(format!("O mod já está ativo no jogo aberto (PID {pid})."));
+            (self.notify)(LaunchEvent::Injected(pid));
+            return Ok(pid);
         }
-    }
 
-    pub fn find_process(name: &str, path_hint: &str) -> Option<u32> {
-        let hint = path_hint.to_ascii_lowercase();
-        // SAFETY: snapshot de processos; `entry.dwSize` inicializado como exigido pela API.
-        unsafe {
-            let snap = Handle(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
-            if snap.0 == INVALID_HANDLE_VALUE {
-                return None;
+        clear_mod_status();
+        let path = write_ticket(&self.ticket)?;
+        self.step(format!("Sessão gravada em {}.", path.display()));
+
+        let mut launched = None;
+        let mut pid = match running {
+            Some(pid) => {
+                self.step(format!(
+                    "O jogo já está aberto (PID {pid}): o mod vai entrar nele."
+                ));
+                pid
             }
-            let mut entry: PROCESSENTRY32W = core::mem::zeroed();
-            entry.dwSize = core::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut ok = Process32FirstW(snap.0, &mut entry);
-            while ok != 0 {
-                if utf16_until_nul(&entry.szExeFile).eq_ignore_ascii_case(name)
-                    && image_path(entry.th32ProcessID)
-                        .is_some_and(|p| p.to_ascii_lowercase().contains(&hint))
-                {
-                    return Some(entry.th32ProcessID);
+            None => {
+                launched = self.open()?;
+                self.wait_game(launched.as_mut(), PROCESS_TIMEOUT)?
+            }
+        };
+        for _ in 0..=MAX_RESTARTS {
+            match self.load_mod(pid, &dll)? {
+                Load::Done => return Ok(pid),
+                Load::Gone => {
+                    self.step(format!(
+                        "O processo {pid} fechou; aguardando a loja abrir o jogo de novo..."
+                    ));
+                    pid = self
+                        .wait_game(launched.as_mut(), RESTART_TIMEOUT)
+                        .with_context(|| {
+                            format!(
+                                "o jogo fechou logo depois de abrir (veja {})",
+                                mod_log_path().display()
+                            )
+                        })?;
                 }
-                ok = Process32NextW(snap.0, &mut entry);
             }
-            None
         }
+        bail!(
+            "o jogo reiniciou várias vezes seguidas; abra-o uma vez sem o launcher e tente de novo"
+        )
     }
 
-    pub fn is_alive(pid: u32) -> bool {
-        // SAFETY: handle de consulta fechado pelo `Handle`.
-        unsafe {
-            let h = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid));
-            if h.0.is_null() {
-                return false;
-            }
-            let mut code = 0u32;
-            GetExitCodeProcess(h.0, &mut code) != 0 && code == STILL_ACTIVE as u32
+    /// Abre o jogo. Retorna o processo, se o executável foi aberto diretamente.
+    fn open(&self) -> Result<Option<Child>> {
+        if let Some(problem) = self.install.problem() {
+            bail!(problem);
         }
+        if let Some(url) = self.install.launch_url() {
+            let store = self.install.store_label();
+            self.step(format!("Abrindo o jogo pela {store}..."));
+            sys::shell_open(&url).with_context(|| format!("a {store} não abriu"))?;
+            return Ok(None);
+        }
+        let exe = self.install.launch_exe();
+        self.step(format!("Abrindo {}...", exe.display()));
+        let child = Command::new(&exe)
+            .arg("-nosplash")
+            .current_dir(exe.parent().unwrap_or(Path::new(".")))
+            .spawn()
+            .with_context(|| {
+                format!(
+                    "falha ao iniciar {} (se o jogo pede administrador, abra o launcher como \
+                     administrador)",
+                    exe.display()
+                )
+            })?;
+        self.step(format!("Executável aberto (PID {}).", child.id()));
+        Ok(Some(child))
     }
 
-    /// `true` se o processo `pid` já carregou um módulo chamado `module`.
-    pub fn has_module(pid: u32, module: &str) -> bool {
-        // SAFETY: snapshot de módulos; `dwSize` inicializado como exigido pela API.
-        unsafe {
-            let snap = Handle(CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid));
-            if snap.0 == INVALID_HANDLE_VALUE {
-                return false;
-            }
-            let mut entry: MODULEENTRY32W = core::mem::zeroed();
-            entry.dwSize = core::mem::size_of::<MODULEENTRY32W>() as u32;
-            let mut ok = Module32FirstW(snap.0, &mut entry);
-            while ok != 0 {
-                if utf16_until_nul(&entry.szModule).eq_ignore_ascii_case(module) {
-                    return true;
-                }
-                ok = Module32NextW(snap.0, &mut entry);
-            }
-            false
-        }
-    }
-
-    pub fn wait_for_process(name: &str, path_hint: &str, timeout: Duration) -> Result<u32> {
-        let deadline = Instant::now() + timeout;
+    /// Espera o processo real do jogo aparecer.
+    fn wait_game(&self, mut child: Option<&mut Child>, timeout: Duration) -> Result<u32> {
+        let began = Instant::now();
+        let mut next_notice = WAIT_NOTICE;
+        let mut exited: Option<(Instant, String)> = None;
+        let bootstrap = self.install.exe.to_string_lossy();
+        self.step("Aguardando o processo do jogo...");
         loop {
-            if let Some(pid) = find_process(name, path_hint) {
+            let list = sys::processes();
+            let launched = child.as_ref().map(|c| c.id());
+            if let Some(pid) = process::pick_game(&list, Some(&bootstrap), launched) {
+                let path = find_path(&list, pid).unwrap_or_else(|| "caminho oculto".into());
+                self.step(format!("Jogo encontrado: PID {pid} ({path})."));
                 return Ok(pid);
             }
-            if Instant::now() > deadline {
-                bail!("o processo {name} não apareceu em {}s", timeout.as_secs());
+            if exited.is_none()
+                && let Some(status) = child.as_mut().and_then(|c| c.try_wait().ok().flatten())
+            {
+                warn!(%status, "jogar: o executável aberto terminou e o jogo não apareceu");
+                exited = Some((Instant::now(), status.to_string()));
             }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-
-    struct WindowSearch {
-        pid: u32,
-        found: bool,
-    }
-
-    unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> i32 {
-        // SAFETY: `lparam` é o `&mut WindowSearch` passado por `has_visible_window`, vivo
-        // durante todo o `EnumWindows`.
-        unsafe {
-            let search = &mut *(lparam as *mut WindowSearch);
-            let mut owner = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut owner);
-            if owner == search.pid && IsWindowVisible(hwnd) != 0 {
-                search.found = true;
-                return 0; // para a enumeração
+            if let Some((when, status)) = &exited
+                && when.elapsed() > EXITED_TIMEOUT
+            {
+                bail!("o jogo fechou sem abrir ({status}); tente abri-lo uma vez sem o launcher");
             }
-        }
-        1
-    }
-
-    fn has_visible_window(pid: u32) -> bool {
-        let mut search = WindowSearch { pid, found: false };
-        // SAFETY: o callback só usa `search` durante a chamada síncrona.
-        unsafe {
-            EnumWindows(
-                Some(enum_window),
-                &mut search as *mut WindowSearch as LPARAM,
-            )
-        };
-        search.found
-    }
-
-    pub fn wait_for_window(pid: u32, timeout: Duration) -> Result<()> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if has_visible_window(pid) {
-                return Ok(());
+            let waited = began.elapsed();
+            if waited > timeout {
+                bail!(
+                    "o processo do jogo não apareceu em {} s; veja se a loja está atualizando ou \
+                     pedindo alguma confirmação",
+                    timeout.as_secs()
+                );
             }
-            if !is_alive(pid) {
-                bail!("o jogo foi fechado antes de abrir a janela");
-            }
-            if Instant::now() > deadline {
-                bail!("a janela do jogo não apareceu em {}s", timeout.as_secs());
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-
-    pub fn inject(pid: u32, dll: &Path) -> Result<()> {
-        let path = wide(dll.as_os_str());
-        let bytes = path.len() * 2;
-        // SAFETY: sequência padrão de injeção; todos os handles/ponteiros são verificados e
-        // liberados; o buffer remoto tem exatamente `bytes` bytes.
-        unsafe {
-            let process = Handle(OpenProcess(
-                PROCESS_CREATE_THREAD
-                    | PROCESS_QUERY_INFORMATION
-                    | PROCESS_VM_OPERATION
-                    | PROCESS_VM_WRITE
-                    | PROCESS_VM_READ,
-                0,
-                pid,
-            ));
-            if process.0.is_null() {
-                bail!("OpenProcess falhou (execute o launcher com as mesmas permissões do jogo)");
-            }
-            let remote = VirtualAllocEx(
-                process.0,
-                core::ptr::null(),
-                bytes,
-                MEM_COMMIT | MEM_RESERVE,
-                PAGE_READWRITE,
-            );
-            if remote.is_null() {
-                bail!("VirtualAllocEx falhou");
-            }
-            let result = (|| -> Result<()> {
-                if WriteProcessMemory(
-                    process.0,
-                    remote,
-                    path.as_ptr().cast(),
-                    bytes,
-                    core::ptr::null_mut(),
-                ) == 0
-                {
-                    bail!("WriteProcessMemory falhou");
-                }
-                let kernel32 = wide(std::ffi::OsStr::new("kernel32.dll"));
-                let module = GetModuleHandleW(kernel32.as_ptr());
-                let load_library = GetProcAddress(module, c"LoadLibraryW".as_ptr().cast())
-                    .context("LoadLibraryW não encontrado")?;
-                let thread = Handle(CreateRemoteThread(
-                    process.0,
-                    core::ptr::null(),
-                    0,
-                    Some(core::mem::transmute::<
-                        unsafe extern "system" fn() -> isize,
-                        unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
-                    >(load_library)),
-                    remote,
-                    0,
-                    core::ptr::null_mut(),
+            if waited > next_notice {
+                next_notice += WAIT_NOTICE;
+                self.step(format!(
+                    "Ainda aguardando o jogo abrir ({} s)...",
+                    waited.as_secs()
                 ));
-                if thread.0.is_null() {
-                    bail!("CreateRemoteThread falhou");
-                }
-                WaitForSingleObject(thread.0, 15_000);
-                let mut exit_code = 0u32;
-                GetExitCodeThread(thread.0, &mut exit_code);
-                if exit_code == 0 {
-                    bail!("LoadLibraryW retornou NULL no processo do jogo (DLL incompatível?)");
-                }
-                Ok(())
-            })();
-            VirtualFreeEx(process.0, remote, 0, MEM_RELEASE);
-            result
+            }
+            self.pause(POLL)?;
         }
+    }
+
+    fn load_mod(&self, pid: u32, dll: &Path) -> Result<Load> {
+        if !self.wait_settled(pid)? {
+            return Ok(Load::Gone);
+        }
+        // Renova a validade: a loja pode ter levado minutos para abrir o jogo.
+        write_ticket(&self.ticket)?;
+        if !self.inject_with_retries(pid, dll)? {
+            return Ok(Load::Gone);
+        }
+        self.step(format!(
+            "Mod carregado no jogo (PID {pid}): ele entra sozinho no servidor."
+        ));
+        (self.notify)(LaunchEvent::Injected(pid));
+
+        // A loja pode reiniciar o jogo nos primeiros segundos, levando o mod junto.
+        let began = Instant::now();
+        while began.elapsed() < WATCH_TIME && !self.cancelled() {
+            if !sys::is_alive(pid) {
+                return Ok(Load::Gone);
+            }
+            if read_mod_status(pid).is_some_and(|s| entered_server(s.stage) || is_final(s.stage)) {
+                break;
+            }
+            std::thread::sleep(POLL);
+        }
+        Ok(Load::Done)
+    }
+
+    /// `false` se o processo fechou antes de assentar.
+    fn wait_settled(&self, pid: u32) -> Result<bool> {
+        let began = Instant::now();
+        loop {
+            if !sys::is_alive(pid) {
+                return Ok(false);
+            }
+            let age = began.elapsed();
+            match sys::modules(pid) {
+                Ok(m) if process::ready_to_inject(&m, age) => {
+                    info!(pid, modulos = m.len(), "jogar: processo pronto para o mod");
+                    return Ok(true);
+                }
+                Err(code)
+                    if age > SETTLE_TIMEOUT
+                        || (process::is_access_denied(code) && age > DENIED_TIMEOUT) =>
+                {
+                    bail!(
+                        "o Windows não deixou consultar o jogo (PID {pid}, erro {code}): {}",
+                        process::error_advice(code)
+                    )
+                }
+                Ok(_) if age > SETTLE_TIMEOUT => {
+                    bail!("o jogo (PID {pid}) não terminou de carregar; feche-o e tente de novo")
+                }
+                _ => {}
+            }
+            self.pause(POLL)?;
+        }
+    }
+
+    /// `false` se o processo fechou.
+    fn inject_with_retries(&self, pid: u32, dll: &Path) -> Result<bool> {
+        let mut last = None;
+        for attempt in 1..=INJECT_ATTEMPTS {
+            if attempt > 1 {
+                self.pause(INJECT_RETRY)?;
+            }
+            // Uma tentativa anterior pode ter terminado depois do prazo.
+            if has_mod(pid) {
+                return Ok(true);
+            }
+            if !sys::is_alive(pid) {
+                return Ok(false);
+            }
+            self.step(format!(
+                "Carregando o mod no jogo (PID {pid}, tentativa {attempt} de {INJECT_ATTEMPTS})..."
+            ));
+            let result = sys::inject(pid, dll);
+            if has_mod(pid) {
+                return Ok(true);
+            }
+            let error = result.err().unwrap_or_else(|| {
+                anyhow::anyhow!("o mod não aparece entre os módulos do jogo após a injeção")
+            });
+            warn!(pid, attempt, "jogar: injeção falhou: {error:#}");
+            last = Some(error);
+        }
+        if !sys::is_alive(pid) {
+            return Ok(false);
+        }
+        mod_dll_path()?; // se a DLL sumiu no meio do caminho, esta é a explicação
+        Err(last
+            .unwrap_or_else(|| anyhow::anyhow!("motivo desconhecido"))
+            .context("não foi possível carregar o mod no jogo"))
     }
 }
 
-#[cfg(not(windows))]
-mod sys {
-    use std::path::Path;
-    use std::time::Duration;
-
-    use anyhow::{Result, bail};
-
-    pub fn shell_open(_: &str) -> Result<()> {
-        bail!("somente Windows")
-    }
-    pub fn find_process(_: &str, _: &str) -> Option<u32> {
-        None
-    }
-    pub fn is_alive(_: u32) -> bool {
-        false
-    }
-    pub fn has_module(_: u32, _: &str) -> bool {
-        false
-    }
-    pub fn wait_for_process(_: &str, _: &str, _: Duration) -> Result<u32> {
-        bail!("injeção só é suportada no Windows")
-    }
-    pub fn wait_for_window(_: u32, _: Duration) -> Result<()> {
-        bail!("somente Windows")
-    }
-    pub fn inject(_: u32, _: &Path) -> Result<()> {
-        bail!("injeção só é suportada no Windows")
-    }
+/// O servidor já aceitou a entrada nesta etapa?
+pub fn entered_server(stage: ModStage) -> bool {
+    matches!(
+        stage,
+        ModStage::Connected
+            | ModStage::EnteringWorld
+            | ModStage::CreatingCharacter
+            | ModStage::Running
+    )
 }

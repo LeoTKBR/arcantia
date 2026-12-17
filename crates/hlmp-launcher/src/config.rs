@@ -42,8 +42,10 @@ impl ServerEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
-    /// `HogwartsLegacy.exe` escolhido manualmente (senão, detecção automática Steam/Epic).
+    /// Executável da raiz da instalação escolhida pelo jogador (senão, detecção automática).
     pub game_exe: Option<PathBuf>,
+    /// Ao entrar na conta (ou criar o personagem), abre o jogo sozinho.
+    pub auto_play: bool,
     pub servers: Vec<ServerEntry>,
     pub selected: Option<usize>,
 }
@@ -52,6 +54,7 @@ impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             game_exe: None,
+            auto_play: true,
             servers: vec![ServerEntry::new(
                 "Servidor local",
                 &format!("127.0.0.1:{}", hlmp_protocol::DEFAULT_PORT),
@@ -67,10 +70,13 @@ impl LauncherConfig {
     }
 
     pub fn load() -> Self {
-        Self::path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| toml::from_str(&t).ok())
-            .unwrap_or_default()
+        let Some(text) = Self::path().and_then(|p| std::fs::read_to_string(p).ok()) else {
+            return Self::default();
+        };
+        toml::from_str(&text).unwrap_or_else(|e| {
+            tracing::warn!("launcher.toml inválido, usando o padrão: {e}");
+            Self::default()
+        })
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
@@ -151,5 +157,8 @@ mod tests {
         let c: LauncherConfig = toml::from_str(old).unwrap();
         assert_eq!(c.servers[0].pinned(), None);
         assert!(c.game_exe.is_some());
+        assert!(c.auto_play, "sem o campo, a entrada automática fica ligada");
+        let off: LauncherConfig = toml::from_str("auto_play = false").unwrap();
+        assert!(!off.auto_play);
     }
 }

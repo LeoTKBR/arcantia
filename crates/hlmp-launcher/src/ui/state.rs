@@ -8,6 +8,8 @@ use hlmp_net::{FingerprintMismatch, NetError};
 use hlmp_protocol::ServerStatus;
 use hlmp_protocol::accounts::LoginGrant;
 
+use crate::platform::launch::LaunchEvent;
+
 /// Falha de uma requisição ao portal de contas.
 #[derive(Debug, Clone)]
 pub(super) enum AccountFailure {
@@ -32,7 +34,7 @@ pub(super) enum Event {
         kind: Request,
         result: Result<AccountReply, AccountFailure>,
     },
-    Progress(String),
+    Launch(LaunchEvent),
     LaunchFinished(Result<u32, String>),
 }
 

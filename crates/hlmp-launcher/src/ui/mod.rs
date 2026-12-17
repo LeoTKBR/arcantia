@@ -6,7 +6,8 @@
 //! 2. **Entrar** ou **Cadastrar** (usuário + senha; código de convite se o servidor exigir);
 //! 3. conta nova: escolher casa e corpo → o servidor cria o personagem; o visual é feito no
 //!    criador do próprio jogo e enviado pelo mod para o banco do servidor;
-//! 4. **Jogar**: abre o jogo pela loja, injeta o mod e acompanha o status até "No servidor".
+//! 4. **Jogar**: com personagem, começa sozinho depois de uma contagem curta (opção ligada por
+//!    padrão): abre o jogo pela loja, injeta o mod e acompanha o status até o mundo.
 //!
 //! Organização:
 //! - [`state`]: tipos de estado (eventos, sondagens, sessão, formulário);
@@ -24,7 +25,8 @@ mod play;
 mod servers;
 mod state;
 
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use eframe::egui;
@@ -35,11 +37,14 @@ use hlmp_ui::art::{App, Art};
 use hlmp_ui::{Icon, theme, widgets};
 
 use crate::config::LauncherConfig;
+use crate::entry::AutoEntry;
 use crate::platform::game::{self, GameInstall};
 use crate::platform::launch;
 use state::{Event, Form, Probe, Request, Session};
 
 pub struct LauncherApp {
+    /// Para pedir um novo quadro quando uma tarefa em background termina.
+    ctx: egui::Context,
     config: LauncherConfig,
     runtime: tokio::runtime::Runtime,
     events_tx: mpsc::Sender<Event>,
@@ -56,9 +61,22 @@ pub struct LauncherApp {
     message: Option<(bool, String)>,
     session: Option<Session>,
 
-    launching: bool,
+    /// Entrada automática depois do login.
+    auto: AutoEntry,
+    /// O que impedia a entrada automática da última vez (para registrar só as mudanças).
+    auto_waiting: Vec<String>,
+    last_refresh: Instant,
+    /// Abertura do jogo em andamento: o sinal que a cancela.
+    launching: Option<Arc<AtomicBool>>,
+    launch_error: Option<String>,
+    /// Jogo aberto agora (por nós ou por fora).
     game_pid: Option<u32>,
+    /// Quando o mod foi carregado no jogo aberto.
+    injected_at: Option<Instant>,
     mod_status: Option<ModStatus>,
+    /// Passos concluídos de [`crate::entry::STEPS`].
+    steps: usize,
+    silence_warned: bool,
     last_poll: Option<Instant>,
     log: Vec<String>,
     show_log: bool,
@@ -70,28 +88,13 @@ impl LauncherApp {
         let config = LauncherConfig::load();
         let (events_tx, events_rx) = mpsc::channel();
         let probes = config.servers.iter().map(|_| Probe::Unknown).collect();
-        let game = config
-            .game_exe
-            .clone()
-            .map(GameInstall::from_manual)
-            .or_else(game::detect);
+        let game = game::saved_or_detected(config.game_exe.as_deref());
         let username = config
             .selected_server()
             .map(|s| s.username.clone())
             .unwrap_or_default();
-        let mut log = vec![format!(
-            "HLMP launcher v{} — protocolo {PROTOCOL_VERSION}",
-            env!("CARGO_PKG_VERSION")
-        )];
-        match &game {
-            Some(g) => log.push(format!(
-                "Jogo encontrado ({}): {}",
-                g.store_label(),
-                g.exe.display()
-            )),
-            None => log.push("Hogwarts Legacy não encontrado: use \"Procurar...\".".into()),
-        }
         let mut app = Self {
+            ctx: cc.egui_ctx.clone(),
             config,
             runtime,
             events_tx,
@@ -103,21 +106,28 @@ impl LauncherApp {
             busy: false,
             message: None,
             session: None,
-            launching: false,
-            game_pid: launch::running_game(),
+            auto: AutoEntry::default(),
+            auto_waiting: Vec::new(),
+            last_refresh: Instant::now(),
+            launching: None,
+            launch_error: None,
+            game_pid: None,
+            injected_at: None,
             mod_status: None,
+            steps: 0,
+            silence_warned: false,
             last_poll: None,
-            log,
+            log: Vec::new(),
             show_log: false,
         };
+        app.note(format!(
+            "HLMP launcher v{} — protocolo {PROTOCOL_VERSION}",
+            env!("CARGO_PKG_VERSION")
+        ));
+        app.note_game();
         // Consulta todos os servidores da lista ao abrir (status, vagas e regras).
         for i in 0..app.config.servers.len() {
-            app.send(
-                i,
-                Request::Status,
-                AccountAction::Status,
-                Some(&cc.egui_ctx),
-            );
+            app.send(i, Request::Status, AccountAction::Status);
         }
         app
     }
@@ -191,6 +201,11 @@ impl LauncherApp {
             if ui.small_button(label).clicked() {
                 self.show_log = !self.show_log;
             }
+            if ui.small_button("Abrir pasta de logs").clicked()
+                && let Err(e) = launch::open_log_dir()
+            {
+                self.note(format!("Não foi possível abrir a pasta de logs: {e:#}"));
+            }
             if let Some(last) = self.log.last() {
                 widgets::hint(ui, last.clone());
             }
@@ -211,8 +226,8 @@ impl LauncherApp {
 impl eframe::App for LauncherApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
-        let ctx = ui.ctx().clone();
-        self.poll_game(&ctx);
+        self.poll_game();
+        self.auto_enter();
 
         egui::Panel::top("banner").show(ui, |ui| {
             let subtitle = match self.session.as_ref() {
@@ -238,5 +253,19 @@ impl eframe::App for LauncherApp {
 
     fn save(&mut self, _storage: &mut dyn eframe::Storage) {
         LauncherApp::save(self);
+    }
+}
+
+impl Drop for LauncherApp {
+    /// Fechar o launcher no meio da abertura deixa o jogo sem o mod: registra e não deixa o
+    /// token em disco.
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.launching {
+            cancel.store(true, Ordering::Relaxed);
+            if self.injected_at.is_none() {
+                tracing::warn!("launcher fechado antes de o mod ser carregado no jogo");
+                launch::discard_ticket();
+            }
+        }
     }
 }

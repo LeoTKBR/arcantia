@@ -15,7 +15,6 @@ use crate::config::{GENDERS, HOUSES, gender_label, house_label};
 
 impl LauncherApp {
     pub(super) fn character_panel(&mut self, ui: &mut egui::Ui, index: usize) {
-        let ctx = ui.ctx().clone();
         let Some(session) = &self.session else {
             return;
         };
@@ -97,7 +96,7 @@ impl LauncherApp {
                             house: self.form.house,
                             gender: self.form.gender,
                         });
-                        self.send(index, Request::CreateCharacter, action, Some(&ctx));
+                        self.send(index, Request::CreateCharacter, action);
                     }
                     if self.busy {
                         ui.spinner();

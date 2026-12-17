@@ -36,7 +36,6 @@ fn form_problem(form: &Form, invite_required: bool) -> Option<String> {
 
 impl LauncherApp {
     pub(super) fn auth_panel(&mut self, ui: &mut egui::Ui, index: usize) {
-        let ctx = ui.ctx().clone();
         let (registration_open, invite_required) = self.probes[index]
             .status()
             .map_or((true, false), |s| (s.registration_open, s.invite_required));
@@ -99,7 +98,7 @@ impl LauncherApp {
             let enabled = problem.is_none() && !self.busy;
             if widgets::primary_button(ui, &self.art, Icon::Hat, label, enabled).clicked() {
                 match self.form.tab {
-                    AuthTab::Login => self.login(index, Some(&ctx)),
+                    AuthTab::Login => self.login(index),
                     AuthTab::Register => {
                         let action = AccountAction::Register(Registration {
                             credentials: Credentials {
@@ -109,7 +108,7 @@ impl LauncherApp {
                             invite_code: invite_required
                                 .then(|| self.form.invite_code.trim().to_owned()),
                         });
-                        self.send(index, Request::Register, action, Some(&ctx));
+                        self.send(index, Request::Register, action);
                     }
                 }
             }

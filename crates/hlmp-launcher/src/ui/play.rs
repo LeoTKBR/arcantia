@@ -1,126 +1,203 @@
-//! Seção "Jogar": onde está o jogo, checklist do que falta e o botão JOGAR, além do status
-//! que o mod publica de dentro do jogo.
+//! Seção "Jogar": onde está o jogo, o que falta para entrar, a contagem da entrada automática, o
+//! botão JOGAR e os passos do mod dentro do jogo.
+
+use std::path::Path;
+use std::time::Instant;
 
 use eframe::egui;
-use hlmp_protocol::PROTOCOL_VERSION;
 use hlmp_protocol::handoff::ModStage;
 use hlmp_ui::widgets::{self, Status};
 use hlmp_ui::{Icon, theme};
 
 use super::LauncherApp;
-use super::actions::in_game_with_mod;
-use super::format::now_unix;
-use super::state::Probe;
+use crate::entry::{COUNTDOWN, MOD_SILENCE, STEPS};
 use crate::platform::game::{self, GameInstall};
 use crate::platform::launch;
 
 impl LauncherApp {
     pub(super) fn game_panel(&mut self, ui: &mut egui::Ui) {
         match &self.game {
-            Some(g) => widgets::status_line(
-                ui,
-                if g.exe.exists() {
-                    Status::Ok
-                } else {
-                    Status::Error
-                },
-                format!(
-                    "Hogwarts Legacy ({}) — {}",
-                    g.store_label(),
-                    g.exe.display()
+            Some(g) => match g.problem() {
+                None => widgets::status_line(
+                    ui,
+                    Status::Ok,
+                    format!(
+                        "Hogwarts Legacy ({}) — {}",
+                        g.store_label(),
+                        g.root().display()
+                    ),
                 ),
-            ),
+                Some(problem) => widgets::status_line(ui, Status::Error, problem),
+            },
             None => widgets::status_line(ui, Status::Warn, "Hogwarts Legacy não encontrado"),
         }
         ui.horizontal(|ui| {
-            if ui.button("📂 Procurar...").clicked()
+            if ui.button("📂 Escolher pasta...").clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_title("Selecione a pasta do Hogwarts Legacy")
+                    .pick_folder()
+            {
+                self.choose_game(&path);
+            }
+            if ui.button("Escolher .exe...").clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .set_title("Selecione o HogwartsLegacy.exe")
                     .add_filter("Hogwarts Legacy", &["exe"])
                     .pick_file()
             {
-                let install = GameInstall::from_manual(path.clone());
-                self.log.push(format!("Jogo escolhido: {}", path.display()));
-                self.config.game_exe = Some(path);
-                self.game = Some(install);
-                self.save();
+                self.choose_game(&path);
             }
             if ui.button("🔎 Detectar automaticamente").clicked() {
                 self.config.game_exe = None;
                 self.game = game::detect();
-                if self.game.is_none() {
-                    self.log
-                        .push("Instalação Steam/Epic não encontrada.".into());
-                }
+                self.note_game();
                 self.save();
             }
         });
     }
 
+    /// Pasta ou executável apontado pelo jogador (qualquer um dos dois `HogwartsLegacy.exe`).
+    fn choose_game(&mut self, path: &Path) {
+        let install = GameInstall::from_path(path);
+        // Uma escolha errada não apaga uma instalação que já servia.
+        let keep = install.problem().is_some()
+            && self.game.as_ref().is_some_and(|g| g.problem().is_none());
+        if keep {
+            let problem = install.problem().unwrap_or_default();
+            self.note(format!("Escolha ignorada: {problem}"));
+            self.launch_error = Some(problem);
+            return;
+        }
+        self.launch_error = None;
+        self.config.game_exe = Some(install.exe.clone());
+        self.game = Some(install);
+        self.note_game();
+        self.save();
+    }
+
     pub(super) fn play_panel(&mut self, ui: &mut egui::Ui, index: usize) {
-        let ctx = ui.ctx().clone();
-        let status = self.probes[index].status();
-        let server_ok = status.is_some_and(|s| s.protocol_version == PROTOCOL_VERSION);
-        let has_room = status.is_some_and(|s| s.players_online < s.max_players);
-        let logged_in = self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.server == index && s.grant.expires_at > now_unix());
-        let has_character = self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.grant.character.is_some());
-        let game_ok = self.game.as_ref().is_some_and(|g| g.exe.exists());
-        let mod_ok = launch::mod_dll_path().is_ok();
-        let pending = matches!(self.probes[index], Probe::Pending);
-
-        let check = |ui: &mut egui::Ui, ok: bool, text: &str| {
-            widgets::status_line(ui, if ok { Status::Ok } else { Status::Off }, text);
-        };
-        ui.columns(2, |cols| {
-            check(&mut cols[0], server_ok, "Servidor online e compatível");
-            check(&mut cols[0], has_room || !server_ok, "Vaga no mundo");
-            check(&mut cols[0], logged_in, "Conta conectada");
-            check(&mut cols[1], has_character, "Personagem criado");
-            check(&mut cols[1], game_ok, "Jogo encontrado");
-            check(
-                &mut cols[1],
-                mod_ok,
-                "Mod (hlmp_mod.dll) ao lado do launcher",
-            );
-        });
-
-        ui.add_space(8.0);
-        let ready = server_ok && has_room && logged_in && has_character && game_ok && mod_ok;
-        let in_game = self.game_pid.is_some();
-        let enabled =
-            ready && !pending && !self.launching && !in_game_with_mod(self.mod_status.as_ref());
-        ui.horizontal(|ui| {
-            if widgets::primary_button(ui, &self.art, Icon::Wand, "JOGAR", enabled).clicked() {
-                self.play(&ctx);
+        if ui
+            .checkbox(
+                &mut self.config.auto_play,
+                "Entrar no jogo automaticamente ao entrar na conta",
+            )
+            .changed()
+        {
+            if !self.config.auto_play {
+                self.auto.cancel();
             }
-            if self.launching {
-                ui.spinner();
-                widgets::hint(ui, "abrindo o jogo pela loja...");
+            self.save();
+        }
+        ui.add_space(4.0);
+
+        let launching = self.launching.is_some();
+        if let Some(left) = self.auto.remaining(Instant::now()) {
+            self.countdown(ui, left.as_secs_f32());
+        } else if self.mod_active() && !launching {
+            widgets::status_line(ui, Status::Ok, "Você já está com o jogo aberto pelo HLMP.");
+        } else {
+            let missing = self.missing(index);
+            ui.horizontal(|ui| {
+                let enabled = missing.is_empty() && !launching;
+                if widgets::primary_button(ui, &self.art, Icon::Wand, "JOGAR", enabled).clicked() {
+                    self.play();
+                }
+                if launching {
+                    ui.spinner();
+                    if ui.button("Cancelar").clicked() {
+                        self.cancel_entry();
+                    }
+                }
+            });
+            if !launching && !missing.is_empty() {
+                widgets::hint(ui, "Para jogar, falta:");
+                for item in &missing {
+                    widgets::status_line(ui, Status::Warn, item);
+                }
+            } else if !launching && self.game_pid.is_some() && self.injected_at.is_none() {
+                widgets::hint(
+                    ui,
+                    "O jogo já está aberto sem o mod: clique em JOGAR e o mod entra nele.",
+                );
             }
-        });
-        if !ready && !self.launching {
-            widgets::hint(ui, "Complete os itens acima para liberar o JOGAR.");
         }
 
-        if let Some(status) = &self.mod_status {
-            let (st, color) = match status.stage {
-                ModStage::Error => (Status::Error, theme::CURSE),
-                ModStage::Running => (Status::Ok, theme::POTION),
-                _ => (Status::Pending, theme::ARCANE),
-            };
+        if let Some(e) = &self.launch_error {
+            ui.colored_label(theme::CURSE, e);
+        }
+        if launching || self.injected_at.is_some() {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                widgets::status_line(ui, st, "No jogo:");
-                ui.colored_label(color, &status.message);
-            });
-        } else if in_game && !self.launching {
-            widgets::status_line(ui, Status::Pending, "Jogo aberto.");
+            self.progress_steps(ui);
+        }
+    }
+
+    /// "Entrando em 3..." com a chance de desistir.
+    fn countdown(&mut self, ui: &mut egui::Ui, left: f32) {
+        ui.label(
+            egui::RichText::new(format!("Abrindo o jogo em {:.0}...", left.ceil()))
+                .size(19.0)
+                .strong()
+                .color(theme::GOLD),
+        );
+        ui.add(egui::ProgressBar::new(1.0 - left / COUNTDOWN.as_secs_f32()).desired_width(300.0));
+        ui.horizontal(|ui| {
+            if ui.button("Entrar agora").clicked() {
+                self.play();
+            }
+            if ui.button("Cancelar").clicked() {
+                self.cancel_entry();
+            }
+        });
+    }
+
+    /// Passos do jogo aberto até o mundo do servidor, com a última mensagem do mod.
+    fn progress_steps(&self, ui: &mut egui::Ui) {
+        let done = if self.injected_at.is_some() {
+            self.steps.max(2)
+        } else {
+            usize::from(self.game_pid.is_some())
+        };
+        let failed = self
+            .mod_status
+            .as_ref()
+            .is_some_and(|s| launch::is_final(s.stage));
+        for (i, step) in STEPS.iter().enumerate() {
+            let status = match i {
+                _ if i < done => Status::Ok,
+                _ if i > done => Status::Off,
+                _ if failed => Status::Error,
+                _ => Status::Pending,
+            };
+            widgets::status_line(ui, status, *step);
+        }
+        if let Some(status) = &self.mod_status {
+            let color = match status.stage {
+                ModStage::Error => theme::CURSE,
+                ModStage::Running => theme::POTION,
+                _ => theme::ARCANE,
+            };
+            ui.colored_label(color, &status.message);
+            if status.stage == ModStage::Error {
+                widgets::hint(
+                    ui,
+                    format!(
+                        "Detalhes em {}. Feche o jogo para tentar de novo.",
+                        launch::mod_log_path().display()
+                    ),
+                );
+            }
+        } else if self.mod_silent() {
+            ui.colored_label(
+                theme::EMBER,
+                format!(
+                    "O mod foi carregado, mas não deu sinal em {} s. Veja {} (botão \"Abrir pasta \
+                     de logs\" abaixo) e reinicie o jogo.",
+                    MOD_SILENCE.as_secs(),
+                    launch::mod_log_path().display()
+                ),
+            );
+        } else if let Some(last) = self.log.last() {
+            widgets::hint(ui, last);
         }
     }
 }
