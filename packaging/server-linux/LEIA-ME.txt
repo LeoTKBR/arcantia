@@ -1,0 +1,100 @@
+HLMP — SERVIDOR PARA LINUX (versão @VERSION@)
+==============================================
+
+Um mundo público único: todos os jogadores entram no mesmo mundo (até 1000 por
+padrão, ou o limite que você definir). Não há salas nem lobby.
+
+Este pacote é só o servidor em modo console (hlmp-server). O painel gráfico
+(hlmp-host) existe apenas para Windows; no Linux, configure pelo server.toml.
+
+REQUISITOS
+  - Linux x86_64 com glibc 2.35 ou mais nova (Ubuntu 22.04+, Debian 12+,
+    Fedora 36+, RHEL/Rocky/Alma 9+).
+  - Para o MySQL gerenciado (pasta mysql/): bibliotecas libaio e libnuma.
+      Debian/Ubuntu:  sudo apt install libaio1 libnuma1
+      Ubuntu 24.04+:  sudo apt install libaio1t64 libnuma1
+                      e, se o MySQL reclamar de "libaio.so.1":
+                      sudo ln -s /usr/lib/x86_64-linux-gnu/libaio.so.1t64 \
+                                 /usr/lib/x86_64-linux-gnu/libaio.so.1
+      Fedora/RHEL:    sudo dnf install libaio numactl-libs
+  - libstdc++ (já vem em praticamente toda distro).
+  - NÃO rode como root: o MySQL gerenciado se recusa a iniciar como root.
+    Crie um usuário próprio (veja "COMO SERVIÇO" abaixo).
+
+COMO INICIAR
+  tar -xzf hlmp-server-@VERSION@-linux-x86_64.tar.gz
+  cd hlmp-server-@VERSION@-linux-x86_64
+  ./iniciar-servidor.sh
+
+  Encerrar: Ctrl+C (ou SIGTERM). O servidor salva todos os jogadores e desliga
+  o MySQL antes de sair.
+
+  Na primeira execução o servidor cria sozinho:
+    data/mysql/           banco MySQL (o servidor sobe e desliga o MySQL sozinho)
+    data/mysql/credentials.toml  senhas do banco gerenciado
+    data/keys/master.key  chave que cifra os dados sensíveis do banco
+    data/tls/             certificado (o "código" que os jogadores confirmam)
+    data/logs/            registros
+
+  A criação do banco leva de 5 s a 1 min, conforme o disco. Avisos do MySQL
+  sobre "NUMA memory policy" em contêineres/VPS são normais.
+
+  Se o servidor for morto à força (kill -9, queda de energia) e o MySQL ficar
+  rodando sozinho, a próxima partida falha com "Unable to lock ./ibdata1".
+  Encerre o que sobrou e inicie de novo:  pkill -u "$(id -un)" -x mysqld
+
+  FAÇA BACKUP da pasta data/ inteira. Sem data/keys/master.key e sem as
+  credenciais do banco, as contas não podem ser recuperadas.
+
+COMO SERVIÇO (systemd)
+  O arquivo hlmp-server.service é um modelo comentado. Resumo:
+    sudo useradd -r -m -d /opt/hlmp-server -s /usr/sbin/nologin hlmp
+    sudo tar -xzf hlmp-server-@VERSION@-linux-x86_64.tar.gz -C /opt/hlmp-server --strip-components=1
+    sudo chown -R hlmp: /opt/hlmp-server
+    sudo cp /opt/hlmp-server/hlmp-server.service /etc/systemd/system/
+    sudo systemctl daemon-reload && sudo systemctl enable --now hlmp-server
+    journalctl -u hlmp-server -f
+
+SEM O MYSQL DO PACOTE (MySQL/MariaDB já instalado)
+  No server.toml, seção [database]:
+    mode = "external"
+    url  = "mysql://hlmp:SENHA@127.0.0.1:3306/hlmp"
+  Crie antes o banco e o usuário:
+    CREATE DATABASE hlmp CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    CREATE USER 'hlmp'@'127.0.0.1' IDENTIFIED BY 'SENHA';
+    GRANT ALL PRIVILEGES ON hlmp.* TO 'hlmp'@'127.0.0.1';
+  As tabelas são criadas pelo servidor ao iniciar. A pasta mysql/ pode ser apagada.
+  Recomendado: MySQL 8.4 LTS (é a versão testada).
+
+CONFIGURAÇÃO (server.toml)
+  Nome, mensagem do dia, número de vagas, cadastro aberto/por convite,
+  modo de combate, saves e mundo. O arquivo é comentado linha a linha.
+
+  Modo de combate ([gameplay] pvp_mode):
+    no_pvp        Sem PvP: jogadores não se atacam.
+    pvp           PvP: duelos livres, sem recompensa.
+    pvp_enforced  PvP Enforced: derrotar outro jogador dá experiência.
+
+CONTEÚDO (pasta content/)
+  Criaturas (inclusive personalizadas), NPCs e pontos de surgimento em
+  arquivos .toml. Veja content/README.md e os exemplos. O servidor valida
+  tudo ao iniciar e mostra o erro com o arquivo e o campo.
+
+REDE
+  Portas: UDP 7777 (jogo) e TCP 7778 (contas: cadastro e login).
+  - Firewall:
+      ufw:       sudo ufw allow 7777/udp && sudo ufw allow 7778/tcp
+      firewalld: sudo firewall-cmd --permanent --add-port=7777/udp \
+                   --add-port=7778/tcp && sudo firewall-cmd --reload
+  - VPS/nuvem: libere as mesmas portas no painel do provedor (grupo de
+    segurança).
+  - Em casa, atrás de roteador: o servidor tenta abrir as portas por UPnP;
+    se falhar, redirecione as duas portas para esta máquina.
+
+ATUALIZAR
+  Substitua hlmp-server e a pasta mysql/ pelos da nova versão.
+  Mantenha data/, server.toml e content/.
+  A pasta modelos/ traz o server.toml e o conteúdo de exemplo da versão nova.
+
+LICENÇAS
+  MySQL Community Server: GPLv2 (mysql/LICENSE). HLMP: veja LICENSE do projeto.

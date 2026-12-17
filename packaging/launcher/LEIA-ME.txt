@@ -1,0 +1,30 @@
+HLMP — LAUNCHER (versão @VERSION@)
+==================================
+
+Requisitos: Windows 10/11 64 bits e Hogwarts Legacy instalado (Steam ou Epic).
+
+COMO JOGAR
+  1. Mantenha hlmp-launcher.exe e hlmp_mod.dll na MESMA pasta.
+  2. Abra hlmp-launcher.exe.
+  3. Adicione o servidor com o endereço que o dono compartilhou
+     (ex.: 203.0.113.7 ou meuservidor.com).
+  4. Na primeira conexão o launcher guarda o certificado do servidor. Se um
+     dia aparecer "o certificado mudou", confirme com o dono antes de confiar.
+  5. Crie sua conta (ou entre), escolha a casa e o corpo do personagem.
+  6. Clique em JOGAR. O launcher abre o jogo pela sua loja (Steam/Epic) e
+     leva você direto ao mundo do servidor. Na primeira vez, o criador de
+     personagem do jogo abre para você definir o visual; ele fica salvo no
+     servidor.
+
+Tudo sobre a sua conta e o seu personagem fica no servidor. A senha nunca é
+gravada neste PC.
+
+PROBLEMAS
+  Registro do mod:  %LOCALAPPDATA%\hlmp\logs\mod.log
+  Configuração:     %APPDATA%\hlmp\config\launcher.toml
+  Antivírus: o launcher injeta hlmp_mod.dll no jogo; alguns antivírus
+  alertam sobre isso. Adicione uma exceção para esta pasta se necessário.
+
+AVISO
+  Projeto de fãs, sem vínculo com os donos do jogo. O jogo é sempre aberto
+  pela sua loja; o HLMP não contorna DRM nem mexe em serviços online oficiais.

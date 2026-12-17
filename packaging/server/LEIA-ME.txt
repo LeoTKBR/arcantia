@@ -1,0 +1,55 @@
+HLMP — SERVIDOR (versão @VERSION@)
+==================================
+
+Um mundo público único: todos os jogadores entram no mesmo mundo (até 1000 por
+padrão, ou o limite que você definir). Não há salas nem lobby.
+
+COMO INICIAR
+  Opção 1 (recomendada): abra hlmp-host.exe -> botão "Iniciar servidor".
+    O painel mostra o endereço para compartilhar, jogadores online, saves,
+    regras de PvP e permite editar as configurações.
+  Opção 2 (sem interface): iniciar-servidor-console.bat
+
+  Na primeira execução o servidor cria sozinho:
+    data\mysql\           banco MySQL (o servidor sobe e desliga o MySQL sozinho)
+    data\mysql\credentials.toml  senhas do banco gerenciado
+    data\keys\master.key  chave que cifra os dados sensíveis do banco
+    data\tls\             certificado (o "código" que os jogadores confirmam)
+    data\logs\            registros
+
+  FAÇA BACKUP da pasta data\ inteira. Sem data\keys\master.key e sem as
+  credenciais do banco, as contas não podem ser recuperadas.
+
+CONFIGURAÇÃO (server.toml)
+  Nome, mensagem do dia, número de vagas, cadastro aberto/por convite,
+  modo de combate, saves e mundo. O arquivo é comentado linha a linha.
+  Também dá para editar pela aba "Configurações" do hlmp-host.exe.
+
+  Modo de combate ([gameplay] pvp_mode):
+    no_pvp        Sem PvP: jogadores não se atacam.
+    pvp           PvP: duelos livres, sem recompensa.
+    pvp_enforced  PvP Enforced: derrotar outro jogador dá experiência.
+
+  Saves ([persistence]): ao entrar, ao sair, ao desligar e a cada
+  autosave_interval_secs (padrão 3600 = 1 hora).
+
+CONTEÚDO (pasta content\)
+  Criaturas (inclusive personalizadas), NPCs e pontos de surgimento em
+  arquivos .toml. Veja content\README.md e os exemplos. O servidor valida
+  tudo ao iniciar e mostra o erro com o arquivo e o campo.
+
+REDE
+  Portas: UDP 7777 (jogo) e TCP 7778 (contas: cadastro e login).
+  - Firewall do Windows: rode liberar-firewall.bat uma vez.
+  - Roteador: o servidor tenta abrir as portas por UPnP. Se o painel disser
+    que o UPnP falhou, redirecione as duas portas para este PC no roteador.
+  - CGNAT (IP compartilhado pela operadora): não é possível receber conexões
+    de fora; use uma VPN de rede virtual ou peça IP público à operadora.
+
+ATUALIZAR
+  Substitua os executáveis e a pasta mysql\ pelos da nova versão.
+  Mantenha data\, server.toml e content\.
+  A pasta modelos\ traz o server.toml e o conteúdo de exemplo da versão nova.
+
+LICENÇAS
+  MySQL Community Server: GPLv2 (mysql\LICENSE). HLMP: veja LICENSE do projeto.
