@@ -13,9 +13,9 @@ use crate::content::{GoldRange, LootDef, SpawnDef};
 pub struct MapFile {
     /// Objetos colocados no mundo: cenário, portas, baús e textos.
     pub object: Vec<ObjectDef>,
-    /// Áreas que levam o jogador a outro lugar.
+    /// Áreas que levam o jogador a outro lugar (origem → alcance → destino).
     pub teleport: Vec<TeleportDef>,
-    /// Pontos de viagem rápida do servidor.
+    /// Pontos de viagem rápida do servidor (marcador → descoberta → chegada).
     pub waypoint: Vec<WaypointDef>,
     /// Áreas com nome e regras próprias (PvP, área segura, renascimento).
     pub zone: Vec<ZoneDef>,
@@ -189,7 +189,7 @@ pub struct ChestDef {
     pub gold: GoldRange,
     /// Tempo para o baú encher de novo.
     pub respawn_secs: u32,
-    /// `true` = um só saque para todos (o primeiro leva); `false` = cada jogador saqueia uma vez
+    /// `true` = um só saque para todos (o primeiro leva); `false` = cada conta saqueia uma vez
     /// por renascimento.
     pub shared: bool,
     /// Nível mínimo para abrir (0 = qualquer).
@@ -226,19 +226,29 @@ impl Default for LabelDef {
     }
 }
 
-/// Área que leva o jogador para `destination`.
+/// Teleporte por área. Todo sistema de navegação segue o mesmo modelo **origem → alcance →
+/// destino** (tabela em `docs/map.md`):
+///
+/// - **origem**: `position`, o centro da área de entrada;
+/// - **alcance**: `radius`, quem entra na esfera com esse raio é levado;
+/// - **destino**: `destination` + `destination_yaw`, onde o jogador aparece e para onde olha.
+///
+/// O destino não pode ficar dentro do próprio raio (o jogador chegaria em cima do teleporte):
+/// `validate_map` recusa.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TeleportDef {
     pub id: String,
     #[serde(default)]
     pub name: String,
-    /// Centro da área de entrada.
+    /// **Origem**: centro da área de entrada.
     pub position: [f32; 3],
-    /// Raio da área de entrada (cm).
+    /// **Alcance**: raio da área de entrada (cm, esfera em volta da origem).
     #[serde(default = "default_teleport_radius")]
     pub radius: f32,
+    /// **Destino**: onde o jogador aparece.
     pub destination: [f32; 3],
+    /// Giro (graus) do jogador ao chegar no destino.
     #[serde(default)]
     pub destination_yaw: f32,
     /// Nível mínimo (0 = qualquer).
@@ -254,19 +264,34 @@ pub struct TeleportDef {
     pub enabled: bool,
 }
 
-/// Ponto de viagem rápida.
+/// Ponto de viagem rápida, no mesmo modelo **origem → alcance → destino** do teleporte:
+///
+/// - **origem**: `position`, o marcador do ponto (o que o jogador vê e descobre);
+/// - **alcance**: `discover_radius`, chegar a essa distância (no plano) descobre o ponto. A viagem
+///   em si sai de qualquer lugar, pelo menu de viagem, para um ponto já descoberto;
+/// - **destino**: `arrival` + `arrival_yaw`, onde o jogador chega ao viajar. Sem `arrival`, chega
+///   no próprio marcador (`position`, com o `yaw`), como antes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WaypointDef {
     pub id: String,
     pub name: String,
-    /// Onde o jogador chega.
+    /// **Origem**: o marcador do ponto e o centro da área de descoberta. Sem `arrival`, é também
+    /// onde o jogador chega.
     pub position: [f32; 3],
+    /// Giro (graus) do marcador; sem `arrival_yaw`, também o giro na chegada.
     #[serde(default)]
     pub yaw: f32,
-    /// Chegar a esta distância descobre o ponto (cm).
+    /// **Alcance**: chegar a esta distância (cm, no plano) descobre o ponto.
     #[serde(default = "default_discover_radius")]
     pub discover_radius: f32,
+    /// **Destino**: onde o jogador chega pela viagem rápida (ex.: na frente do marcador, fora de
+    /// uma parede). Ausente = em `position`.
+    #[serde(default)]
+    pub arrival: Option<[f32; 3]>,
+    /// Giro (graus) na chegada. Ausente = `yaw`.
+    #[serde(default)]
+    pub arrival_yaw: Option<f32>,
     /// Já vem descoberto para todos.
     #[serde(default)]
     pub unlocked: bool,
@@ -275,6 +300,32 @@ pub struct WaypointDef {
     pub archetype: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,
+}
+
+impl WaypointDef {
+    /// Ponto de viagem novo, com chegada no próprio marcador.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, position: [f32; 3]) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            position,
+            yaw: 0.0,
+            discover_radius: default_discover_radius(),
+            arrival: None,
+            arrival_yaw: None,
+            unlocked: false,
+            archetype: None,
+            enabled: true,
+        }
+    }
+
+    /// **Destino** da viagem rápida: `arrival`/`arrival_yaw`, ou o marcador (`position`/`yaw`).
+    pub fn arrival_point(&self) -> ([f32; 3], f32) {
+        (
+            self.arrival.unwrap_or(self.position),
+            self.arrival_yaw.unwrap_or(self.yaw),
+        )
+    }
 }
 
 /// Forma de uma zona (no plano; a altura não conta).
@@ -314,7 +365,8 @@ pub struct ZoneDef {
     /// Mostra o nome ao entrar.
     #[serde(default = "yes")]
     pub announce: bool,
-    /// Quem é derrotado dentro da zona reaparece aqui.
+    /// **Destino** do renascer: quem é derrotado dentro da zona (a origem e o alcance são a própria
+    /// área: `center` + `radius`/`size`) reaparece aqui. Ausente = o nascimento padrão do mapa.
     #[serde(default)]
     pub respawn: Option<[f32; 3]>,
     /// Zonas sobrepostas: vale a de maior prioridade.
@@ -352,7 +404,8 @@ pub struct PlayerSpawnDef {
     pub position: [f32; 3],
     #[serde(default)]
     pub yaw: f32,
-    /// Usado para personagens novos (o primeiro marcado vale).
+    /// Usado para personagens novos (o primeiro marcado vale; sem nenhum marcado, o primeiro da
+    /// lista).
     #[serde(default)]
     pub default: bool,
 }

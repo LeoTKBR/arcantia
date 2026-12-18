@@ -17,6 +17,7 @@ Aplicadas automaticamente pelo `hlmp-server` ao iniciar (`sqlx::migrate!`, embut
 | `0011_chat.sql` | `chat_messages`: todas as mensagens do chat global (conta, apelido no momento do envio, texto já limpo, data). Retenção em `[chat] retention_days` (0 = para sempre) |
 | `0012_xp_de_abate_64_bits.sql` | `pvp_kills.xp_awarded` em `BIGINT UNSIGNED`: com a diferença entre jogadores e o rate, o valor passa de 32 bits |
 | `0013_mods.sql` | `mod_storage`: o que cada mod guarda com `hlmp.storage` (chave → JSON) |
+| `0014_pontos_de_viagem.sql` | `character_waypoints`: pontos de viagem rápida do mapa do servidor que cada personagem já descobriu (id do ponto no mapa e data) |
 
 > As migrações 0002 e 0005 chamam o portal de contas de "lobby" nos comentários (nome antigo). Elas não
 > foram corrigidas de propósito: mudar um arquivo já aplicado muda o checksum e impede o servidor de
@@ -25,7 +26,7 @@ Aplicadas automaticamente pelo `hlmp-server` ao iniciar (`sqlx::migrate!`, embut
 Regras:
 
 - **Nunca edite uma migração já distribuída**, nem os comentários. O sqlx guarda o checksum de cada
-  uma em `_sqlx_migrations` e recusa iniciar se um arquivo aplicado mudar. Crie o próximo número livre (`0014_...sql`).
+  uma em `_sqlx_migrations` e recusa iniciar se um arquivo aplicado mudar. Crie o próximo número livre (`0015_...sql`).
 - O sqlx 0.9 só aceita SQL estático em `query()`: nada de `format!` para montar consultas.
 - Datas em `BIGINT` (segundos desde UNIX_EPOCH).
 - Dados sensíveis: senha só como hash Argon2id, token de sessão só como SHA-256 e IPs cifrados com

@@ -30,8 +30,9 @@ eles aparecem, os itens (saque e lojas) e os feitiços. Tudo fica em arquivos `.
   abaixo de 6 s, a não ser que o próprio conteúdo peça menos). `count` e NPCs não mudam.
 - **Dano**: `amount` do feitiço × (1 − resistência da escola) × diferença de nível (±5% por nível,
   entre 50% e 150%).
-- **Lojas**: NPCs `merchant` vendem o `shop` para quem estiver a até 5 m; o estoque é por NPC e não
-  repõe até o servidor reiniciar.
+- **Lojas**: NPCs `merchant` vendem o `shop` para quem estiver perto: 5 m de alcance, mais a folga de rede
+  do servidor (+15% +1,5 m), ou seja, a compra é aceita a até ~7,25 m. O estoque é por NPC e não repõe até o
+  servidor reiniciar.
 - **Réplica**: cada jogador recebe as entidades a até `[gameplay] view_distance` (no máximo
   `max_visible_entities`, as mais perto primeiro).
 
@@ -79,7 +80,7 @@ referenciam itens pelo `id`.
 |---|---|---|---|
 | `item` | id | obrigatório | `id` de um `[[item]]` definido |
 | `chance` | número | obrigatório | probabilidade de 0 a 1 |
-| `min` / `max` | inteiro | `1` / `1` | `1 ≤ min ≤ max` |
+| `min` / `max` | inteiro | `1` / `1` | `0 ≤ min ≤ max` e `max ≥ 1`. `min = 0`: mesmo quando a `chance` acerta, às vezes não cai nada |
 
 ## `[[npc]]`: personagens não jogáveis
 

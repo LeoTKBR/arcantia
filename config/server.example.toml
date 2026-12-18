@@ -3,8 +3,9 @@
 # O servidor cria este arquivo (server.toml, ao lado do hlmp-server.exe) na primeira execução.
 # Caminhos relativos são relativos à pasta deste arquivo.
 #
-#   Pacote:   iniciar-servidor.bat
-#   Código:   cargo run -p hlmp-server -- --config config/server.local.toml
+#   Pacote Windows: hlmp-host.exe (painel) ou iniciar-servidor-console.bat (sem interface)
+#   Pacote Linux:   ./iniciar-servidor.sh
+#   Código:         cargo run -p hlmp-server -- --config config/server.local.toml
 
 # Nome exibido na lista de servidores do launcher
 name = "Servidor HLMP"
@@ -141,6 +142,9 @@ respawn_secs = 10
 # a proteção antes da hora.
 respawn_protection_secs = 5
 # Onde o jogador reaparece, [x, y, z] em cm. Comentado = no mesmo lugar onde caiu.
+# O mapa (map_dir) vem antes: quem cai numa [[zone]] com `respawn` reaparece lá; senão, no
+# [[player_spawn]] com default = true. Este ponto só vale quando o mapa não define nenhum dos dois.
+# Ordem: respawn da zona → player_spawn padrão → respawn_point → onde caiu.
 # respawn_point = [0.0, 0.0, 0.0]
 
 # Ouro de cada personagem novo (usado nas lojas dos NPCs).
@@ -202,8 +206,8 @@ admins = []
 
 [mods.permissions]
 # Teto de permissões de um mod: "chat", "chat.filter", "commands", "world", "items", "npcs",
-# "players.kick", "storage". Sem uma linha aqui, um mod da HLMP tem as que declara no mod.toml dele e
-# um recurso compatível não tem nenhuma.
+# "players.kick", "storage", "map". Sem uma linha aqui, um mod da HLMP tem as que declara no
+# mod.toml dele e um recurso compatível não tem nenhuma.
 # boas-vindas = ["chat", "commands"]
 
 [world]

@@ -403,7 +403,7 @@ async fn mods_change_the_world_and_clean_up_after_themselves() {
     let dir = Dir::new("mundo");
     dir.add(
         "mestre",
-        "permissions = ['chat', 'commands', 'items', 'npcs', 'world']\n[config]\nitem = 'pocao'",
+        "permissions = ['chat', 'commands', 'items', 'npcs', 'world', 'map']\n[config]\nitem = 'pocao'",
         r#"
         hlmp.command("kit", (p) => {
           const deu = p.giveItem(hlmp.config.item, 12, "kit");
@@ -422,7 +422,12 @@ async fn mods_change_the_world_and_clean_up_after_themselves() {
           const { hour, minute, weather } = hlmp.world.time;
           p.sendMessage(`${hour}:${minute} ${weather}`);
         });
-        hlmp.command("voar", (p) => p.teleport({ x: 0, y: 0, z: 0 }));
+        hlmp.command("voar", (p) => {
+          const ok = p.teleport(100, 200, 300, 90);
+          let erro = "";
+          try { p.teleport(NaN, 0, 0); } catch (e) { erro = e.message; }
+          p.sendMessage(`${ok} ${erro !== ""}`);
+        });
         hlmp.command("depois", (p) => {
           let n = 0;
           const t = setInterval(() => { if (++n === 3) { clearInterval(t); hlmp.emit("fim", p, n); } }, 50);
@@ -444,13 +449,15 @@ async fn mods_change_the_world_and_clean_up_after_themselves() {
     assert_eq!(ask(&mut luna, "/ratos").await, "Rato true true true false");
     assert_eq!(s.handle.metrics().await.entities_total, 1);
     assert_eq!(ask(&mut luna, "/noite").await, "23:30 storm");
-    assert!(ask(&mut luna, "/voar").await.contains("falhou"));
-    assert!(
-        info(&s, "mestre")
-            .last_error
-            .unwrap()
-            .contains("teleport ainda não existe")
-    );
+    // Teleporte de mod (permissão `map`): o mesmo caminho do mapa; posição inválida é recusada.
+    say(&mut luna, "/voar").await;
+    let (position, yaw) = wait_for(&mut luna, "Teleported", |m| match m {
+        ServerMessage::Teleported { position, yaw, .. } => Some((*position, *yaw)),
+        _ => None,
+    })
+    .await;
+    assert_eq!((position, yaw), (Vec3::new(100.0, 200.0, 300.0), 90.0));
+    assert_eq!(notice(&mut luna).await, "true true");
     assert_eq!(ask(&mut luna, "/depois").await, "Luna 3 true");
 
     s.handle.mods().unwrap().set_enabled("mestre", false).await;
@@ -464,6 +471,53 @@ async fn mods_change_the_world_and_clean_up_after_themselves() {
     assert!(ask(&mut luna, "/kit").await.contains("desconhecido"));
     s.handle.mods().unwrap().set_enabled("mestre", true).await;
     assert_eq!(ask(&mut luna, "/noite").await, "23:30 storm");
+    s.shutdown().await;
+}
+
+/// Um mod não remove a criatura ou o NPC criado por outro; quem criou, sim.
+#[tokio::test]
+async fn only_the_mod_that_spawned_an_entity_removes_it() {
+    let dir = Dir::new("dono");
+    dir.add(
+        "dono",
+        "permissions = ['npcs', 'commands', 'chat']",
+        r#"
+        let id = null;
+        hlmp.exports("id", () => id);
+        hlmp.command("cria", (p) => {
+          id = hlmp.world.spawnEntity("rato", { x: 0, y: 0, z: 0 }).id;
+          p.sendMessage("criou");
+        });
+        hlmp.command("tira", (p) => p.sendMessage(`${hlmp.world.removeEntity(id)}`));
+        "#,
+    );
+    dir.add(
+        "intruso",
+        "permissions = ['npcs', 'commands', 'chat']\ndependencies = ['dono']",
+        r#"
+        const tenta = (fn) => { try { return String(fn()); } catch (e) { return e.message; } };
+        hlmp.command("rouba", (p) => {
+          const id = hlmp.mod("dono").id();
+          p.sendMessage(tenta(() => hlmp.world.removeEntity(id)));
+          p.sendMessage(tenta(() => hlmp.world.entity(id).remove()));
+        });
+        "#,
+    );
+    let s = dir.start(ModsConfig::default()).await;
+    let mut luna = join(&s, "Luna").await;
+    assert_eq!(ask(&mut luna, "/cria").await, "criou");
+    say(&mut luna, "/rouba").await;
+    for _ in 0..2 {
+        let text = notice(&mut luna).await;
+        assert!(text.contains("foi criada por outro mod"), "{text}");
+    }
+    assert_eq!(
+        s.handle.metrics().await.entities_total,
+        1,
+        "continua no mundo"
+    );
+    assert_eq!(ask(&mut luna, "/tira").await, "true");
+    assert_eq!(s.handle.metrics().await.entities_total, 0);
     s.shutdown().await;
 }
 

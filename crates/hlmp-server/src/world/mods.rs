@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use hlmp_protocol::{
-    Actor, EntityId, EntityKind, Gender, House, Inventory, ItemStack, PlayerId, ServerMessage,
-    Vec3, Weather, validate,
+    Actor, DoorState, EntityId, EntityKind, Gender, House, Inventory, ItemStack, MapObjectId,
+    PlayerId, PvpMode, ServerMessage, Vec3, Weather, validate,
 };
 use serde::Serialize;
 use tokio::sync::mpsc;
@@ -74,6 +74,51 @@ pub struct EntityView {
     pub position: Vec3,
 }
 
+/// Objeto do mapa como os mods veem (`hlmp.map.objects()` e eventos de porta e baú).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapObjectView {
+    pub id: MapObjectId,
+    /// `id` no TOML do mapa.
+    pub key: String,
+    /// `"prop"`, `"door"`, `"chest"`, `"teleport"`, `"waypoint"` ou `"label"`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub name: String,
+    pub position: Vec3,
+    /// Só portas: `"open"`, `"closed"` ou `"locked"`.
+    pub door: Option<DoorState>,
+}
+
+/// Zona do mapa como os mods veem.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoneView {
+    pub id: String,
+    pub name: String,
+    /// `null` = o modo do servidor.
+    pub pvp: Option<PvpMode>,
+    pub safe: bool,
+}
+
+impl ZoneView {
+    pub fn of(z: &crate::map::ZoneDef) -> Self {
+        Self {
+            id: z.id.clone(),
+            name: z.name.clone(),
+            pvp: z.pvp,
+            safe: z.safe,
+        }
+    }
+}
+
+/// Ponto de viagem rápida como os mods veem.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WaypointView {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Killer {
     Player(PlayerView),
@@ -108,6 +153,39 @@ pub enum ModEvent {
         player: PlayerView,
         level: u32,
         previous: u32,
+    },
+    // --- Mapa do servidor ---
+    /// Porta abriu, fechou ou foi trancada (`player` = quem usou; `None` = sozinha ou um mod).
+    DoorChanged {
+        object: MapObjectView,
+        state: DoorState,
+        player: Option<PlayerView>,
+    },
+    /// Baú saqueado (o que de fato entrou no inventário).
+    ChestOpened {
+        player: PlayerView,
+        object: MapObjectView,
+        items: Vec<ItemStack>,
+        gold: u64,
+    },
+    /// O servidor mudou o jogador de lugar (teleporte, viagem rápida, painel, mod).
+    Teleported {
+        player: PlayerView,
+        position: Vec3,
+        yaw: f32,
+        reason: String,
+    },
+    ZoneEntered {
+        player: PlayerView,
+        zone: ZoneView,
+    },
+    ZoneLeft {
+        player: PlayerView,
+        zone: ZoneView,
+    },
+    WaypointDiscovered {
+        player: PlayerView,
+        waypoint: WaypointView,
     },
 }
 
@@ -214,10 +292,31 @@ pub enum ModAction {
         yaw: f32,
         /// Renasce depois de derrotada, com o tempo do conteúdo. Senão, some com o corpo.
         respawn: bool,
+        /// Id do mod que cria: só ele pode removê-la depois ([`ModAction::RemoveEntity`]).
+        owner: String,
     },
     Entity(EntityId),
-    /// Só entidades criadas por mods.
-    RemoveEntity(EntityId),
+    /// Só entidades criadas pelo próprio mod (`owner`).
+    RemoveEntity {
+        entity: EntityId,
+        owner: String,
+    },
+    // --- Mapa do servidor ---
+    /// Leva um jogador a um lugar (mesmo caminho do teleporte do mapa).
+    Teleport {
+        player: PlayerId,
+        position: Vec3,
+        yaw: f32,
+    },
+    /// Abre, fecha (tirando a tranca) ou tranca uma porta do mapa.
+    SetDoor {
+        object: MapObjectId,
+        state: DoorState,
+    },
+    /// Lista básica dos objetos do mapa.
+    MapObjects,
+    /// Zona em que o jogador está.
+    ZoneOf(PlayerId),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -235,6 +334,8 @@ pub enum ModReply {
     Entity(Option<EntityView>),
     Done(bool),
     Count(u32),
+    MapObjects(Vec<MapObjectView>),
+    Zone(Option<ZoneView>),
 }
 
 /// Mensagem do chat à espera da decisão dos mods.
@@ -591,21 +692,51 @@ impl World {
                 position,
                 yaw,
                 respawn,
-            } => ModReply::Entity(Some(self.spawn_mod_entity(&def, position, yaw, respawn)?)),
+                owner,
+            } => ModReply::Entity(Some(
+                self.spawn_mod_entity(&def, position, yaw, respawn, &owner)?,
+            )),
             ModAction::Entity(id) => {
                 let found = self.entity_index(id);
                 ModReply::Entity(found.map(|i| entity_view(&self.entities[i])))
             }
-            ModAction::RemoveEntity(id) => {
-                if id < MOD_ENTITY_BASE {
+            ModAction::RemoveEntity { entity: id, owner } => {
+                if !(MOD_ENTITY_BASE..super::map::MAP_ENTITY_BASE).contains(&id) {
                     return Err("só dá para remover criaturas e NPCs criados por mods".into());
                 }
-                let found = self.entity_index(id);
-                if let Some(idx) = found {
-                    self.remove_mod_entity(idx);
+                let Some(idx) = self.entity_index(id) else {
+                    return Ok(ModReply::Done(false));
+                };
+                if self.entities[idx].spawn_id != owner {
+                    return Err(format!(
+                        "a entidade {id} foi criada por outro mod: só quem a criou pode removê-la"
+                    ));
                 }
-                ModReply::Done(found.is_some())
+                self.remove_mod_entity(idx);
+                ModReply::Done(true)
             }
+            ModAction::Teleport {
+                player,
+                position,
+                yaw,
+            } => {
+                if !(position.is_finite() && yaw.is_finite()) {
+                    return Err("posição ou yaw inválido".into());
+                }
+                let in_world = [position.x, position.y, position.z]
+                    .iter()
+                    .all(|v| v.abs() <= validate::WORLD_BOUND);
+                if !in_world {
+                    return Err("posição fora dos limites do mundo".into());
+                }
+                ModReply::Done(self.teleport(player, position, yaw, "Teleporte do servidor", now))
+            }
+            ModAction::SetDoor { object, state } => {
+                self.set_door(object, state)?;
+                ModReply::Done(true)
+            }
+            ModAction::MapObjects => ModReply::MapObjects(self.map.object_views()),
+            ModAction::ZoneOf(player) => ModReply::Zone(self.zone_of(player)),
         })
     }
 
@@ -635,7 +766,7 @@ impl World {
     }
 
     /// Grava e mostra o inventário novo; `items`/`gold` = o que acabou de receber.
-    fn inventory_changed(
+    pub(super) fn inventory_changed(
         &mut self,
         player_id: PlayerId,
         items: Vec<ItemStack>,
@@ -676,6 +807,7 @@ impl World {
         position: Vec3,
         yaw: f32,
         respawn: bool,
+        owner: &str,
     ) -> Result<EntityView, String> {
         let in_world = |v: f32| v.is_finite() && v.abs() <= validate::WORLD_BOUND;
         if !(in_world(position.x) && in_world(position.y) && in_world(position.z)) {
@@ -684,7 +816,8 @@ impl World {
         if !yaw.is_finite() {
             return Err("yaw inválido".into());
         }
-        if self.mod_entities.len() >= MAX_MOD_ENTITIES {
+        // `mod_entities` também indexa as criaturas do mapa, que não contam aqui.
+        if self.mod_entities.len() - self.map.spawned_entities() >= MAX_MOD_ENTITIES {
             return Err(format!(
                 "já há {MAX_MOD_ENTITIES} criaturas/NPCs criados por mods no mundo"
             ));
@@ -706,16 +839,17 @@ impl World {
         // Nunca reaproveitado: um mod com um id antigo não alcança a entidade de outro.
         let id = self.next_mod_entity;
         self.next_mod_entity = id.checked_add(1).ok_or("acabaram os ids de entidade")?;
-        let entity = Entity::new(id, Arc::new(profile), "mod", position, yaw, respawn_secs);
+        // Nas entidades de mods, `spawn_id` guarda o dono (id do mod), conferido no `RemoveEntity`.
+        let entity = Entity::new(id, Arc::new(profile), owner, position, yaw, respawn_secs);
         let view = entity_view(&entity);
         self.mod_entities.insert(id, self.entities.len());
         self.entities.push(entity);
         Ok(view)
     }
 
-    /// As entidades de mods ficam no fim da lista: a troca com a última nunca mexe nas de
-    /// `content/`. Quem a via recebe `EntitiesDespawned` no próximo recálculo de visibilidade.
-    fn remove_mod_entity(&mut self, idx: usize) {
+    /// As entidades de mods (e as do mapa) ficam no fim da lista: a troca com a última nunca mexe nas
+    /// de `content/`. Quem a via recebe `EntitiesDespawned` no próximo recálculo de visibilidade.
+    pub(super) fn remove_mod_entity(&mut self, idx: usize) {
         let removed = self.entities.swap_remove(idx);
         self.mod_entities.remove(&removed.id);
         if let Some(moved) = self.entities.get(idx) {
@@ -784,12 +918,20 @@ mod tests {
         let mut w = world();
         let spawn = |w: &mut World, respawn| {
             let at = Vec3::new(1.0, 2.0, 3.0);
-            w.spawn_mod_entity("rato", at, 0.0, respawn).unwrap().id
+            w.spawn_mod_entity("rato", at, 0.0, respawn, "a")
+                .unwrap()
+                .id
         };
         let ids: Vec<_> = (0..3).map(|_| spawn(&mut w, false)).collect();
         let stays = spawn(&mut w, true);
         assert_eq!(w.entities.len(), 6);
-        let remove = |w: &mut World, id| w.mod_action(ModAction::RemoveEntity(id));
+        let remove_as = |w: &mut World, id, owner: &str| {
+            let owner = owner.to_owned();
+            w.mod_action(ModAction::RemoveEntity { entity: id, owner })
+        };
+        let remove = |w: &mut World, id| remove_as(w, id, "a");
+        let foreign = remove_as(&mut w, ids[0], "b").unwrap_err();
+        assert!(foreign.contains("outro mod"), "{foreign}");
         assert_eq!(remove(&mut w, ids[0]), Ok(ModReply::Done(true)));
         assert_eq!(remove(&mut w, ids[0]), Ok(ModReply::Done(false)));
         assert!(remove(&mut w, 1).is_err(), "a do conteúdo fica");
@@ -810,13 +952,13 @@ mod tests {
         assert_eq!(w.entity_index(ids[1]), None);
         assert!(w.entity_index(stays).is_some() && w.entity_index(ids[2]).is_some());
 
-        let mut refused = |def: &str, at| w.spawn_mod_entity(def, at, 0.0, false).is_err();
+        let mut refused = |def: &str, at| w.spawn_mod_entity(def, at, 0.0, false, "a").is_err();
         assert!(refused("rato", Vec3::new(f32::NAN, 0.0, 0.0)));
         assert!(refused("dragao", Vec3::ZERO));
-        while w.mod_entities.len() < MAX_MOD_ENTITIES {
+        while w.mod_entities.len() - w.map.spawned_entities() < MAX_MOD_ENTITIES {
             spawn(&mut w, false);
         }
-        let full = w.spawn_mod_entity("rato", Vec3::ZERO, 0.0, false);
+        let full = w.spawn_mod_entity("rato", Vec3::ZERO, 0.0, false, "a");
         assert!(full.unwrap_err().contains("500"));
     }
 

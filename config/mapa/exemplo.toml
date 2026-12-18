@@ -1,0 +1,207 @@
+# Mapa de exemplo do servidor. Formato completo em docs/map.md.
+#
+# Todos os .toml desta pasta são somados (camadas). O editor do painel (aba Mapa) grava só
+# mundo.toml; este arquivo é uma camada escrita à mão e o editor não mexe nele.
+#
+# Coordenadas em cm, no sistema do jogo: [x, y, z]. As deste exemplo ficam em volta do ponto onde
+# o jogador aparece por padrão (357102, -455967, -78069) e de Hogsmeade (as lojas de
+# config/content/spawns). Dica: no painel, aba Jogadores, a posição aparece em metros
+# (multiplique por 100).
+#
+# Os itens (saque dos baús, chaves) e as criaturas/NPCs dos spawns precisam existir em content/.
+# Um erro aqui impede o servidor de iniciar e aparece no console. Erro de sintaxe TOML cita o
+# arquivo; erro de validação cita a entrada e o campo (o mapa é validado já somado).
+#
+# NAVEGAÇÃO. Tudo o que leva o jogador a outro lugar tem as mesmas três partes, marcadas nos
+# comentários de cada entrada abaixo (e com os mesmos nomes no editor do painel):
+#   ORIGEM  = de onde o teleporte é (onde o jogador precisa estar, ou onde fica o marcador);
+#   ALCANCE = a que distância da origem ele vale;
+#   DESTINO = a posição para onde o jogador é levado (e o giro, para onde fica virado).
+#
+#   teleporte      [[teleport]]      position        -> radius          -> destination + destination_yaw
+#   viagem rápida  [[waypoint]]      position        -> discover_radius -> arrival + arrival_yaw (sem: o marcador)
+#   renascer       [[zone]]          center (a zona) -> radius / size   -> respawn
+#   nascimento     [[player_spawn]]  (nenhuma)       -> (nenhum)        -> position + yaw
+#
+# Um destino não pode ficar em [0, 0, 0] (campo esquecido) nem, no teleporte, dentro do próprio
+# raio. Teleportes que não são do mapa (painel e mods) estão em docs/map.md, "Todos os teleportes".
+
+# ---------------------------------------------------------------------------------------------
+# Nascimento dos personagens
+# ---------------------------------------------------------------------------------------------
+# O ponto marcado com default = true é onde personagens NOVOS começam e onde reaparece quem é
+# derrotado fora de uma zona com `respawn`. Sem nenhum marcado, vale o PRIMEIRO [[player_spawn]].
+# Não tem origem nem alcance: vale para o mundo todo. Só tem DESTINO.
+# Comentado = o servidor não muda nada (o jogo decide).
+#
+# [[player_spawn]]
+# id = "patio_inicial"
+# name = "Pátio inicial"
+# position = [357102.0, -455967.0, -78069.0]   # destino: onde o personagem aparece
+# yaw = 90.0                                   # e para onde fica virado
+# default = true                               # o ponto padrão (novos e renascer sem zona)
+
+# ---------------------------------------------------------------------------------------------
+# Zonas: áreas com nome e regras próprias (no plano; a altura não conta)
+# ---------------------------------------------------------------------------------------------
+# Renascer da zona: ORIGEM e ALCANCE são a própria zona (center + radius/size); DESTINO = respawn.
+# Quem é derrotado dentro dela reaparece no respawn (com o giro que tinha). Sem respawn: o
+# nascimento padrão ([[player_spawn]]), depois o [gameplay] respawn_point, depois onde caiu.
+[[zone]]
+id = "praca_segura"
+name = "Praça do Encontro"
+shape = "circle"
+center = [357102.0, -455967.0, -78069.0]    # origem: o centro da zona
+radius = 2500.0                             # alcance: 25 m em volta do centro
+safe = true            # ninguém sofre dano aqui dentro, nem de criaturas
+announce = true        # mostra "Você entrou em Praça do Encontro. Área segura."
+respawn = [357102.0, -455967.0, -78069.0]   # destino: quem cai aqui dentro reaparece no centro
+
+[[zone]]
+id = "arena_de_duelos"
+name = "Arena de Duelos"
+shape = "box"
+center = [361000.0, -455967.0, -78069.0]    # origem: o centro do retângulo
+size = [3000.0, 2000.0]   # alcance: [largura, profundidade] em cm
+yaw = 30.0                # giro do retângulo, em graus
+pvp = "pvp"               # "no_pvp", "pvp" ou "pvp_enforced"; ausente = o do servidor
+priority = 1              # sobreposta a outra zona, vale a de maior prioridade
+# sem respawn: quem cai na arena segue a ordem acima (nascimento padrão, respawn_point, onde caiu)
+
+# ---------------------------------------------------------------------------------------------
+# Objetos: cenário (prop), portas (door), baús (chest) e textos (label)
+# ---------------------------------------------------------------------------------------------
+# `archetype` é a classe do jogo que o mod cria. Precisa existir no jogo (o servidor só confere o
+# formato); o editor do painel lista as conhecidas.
+
+[[object]]
+id = "caixotes_da_praca"
+type = "prop"
+name = "Caixotes"
+archetype = "BP_Crates_B_C"
+position = [357600.0, -455600.0, -78069.0]
+rotation = [0.0, 45.0, 0.0]   # [pitch, yaw, roll] em graus
+
+[[object]]
+id = "porta_do_deposito"
+type = "door"
+name = "Porta do depósito"
+archetype = "BP_Door_Template_C"
+position = [356500.0, -456400.0, -78069.0]
+rotation = [0.0, 90.0, 0.0]
+[object.door]
+locked = true                  # trancada: só abre com a chave, o nível ou um mod/admin
+key_item = "osso_de_troll"     # item de content/ que serve de chave (continua no inventário)
+auto_close_secs = 30           # fecha (e tranca de novo) sozinha depois de 30 s aberta
+
+[[object]]
+id = "bau_do_viajante"
+type = "chest"
+name = "Baú do viajante"
+archetype = "BP_M_TreasureChest_C"
+position = [357900.0, -456300.0, -78069.0]
+[object.chest]
+loot = [
+  { item = "pocao_wiggenweld", chance = 1.0, min = 1, max = 2 },
+  { item = "seda_de_aranha", chance = 0.3, min = 1, max = 1 },
+]
+gold = { min = 10, max = 25 }
+respawn_secs = 900     # cada conta saqueia de novo depois de 15 min (0 = uma vez só)
+shared = false         # cada conta tem o seu saque
+
+[[object]]
+id = "bau_do_campeao"
+type = "chest"
+name = "Baú do campeão"
+archetype = "BP_M_TreasureChest_C"
+position = [361000.0, -455967.0, -78069.0]
+[object.chest]
+loot = [{ item = "pocao_edurus", chance = 1.0, min = 1, max = 1 }]
+gold = { min = 50, max = 50 }
+respawn_secs = 600
+shared = true          # um saque para todos: o primeiro que abrir leva
+level_required = 5
+
+[[object]]
+id = "placa_da_praca"
+type = "label"
+name = "Placa"
+position = [357102.0, -455700.0, -77900.0]
+collision = false
+[object.label]
+text = "Bem-vindo! Arena de duelos a leste."
+color = [255, 220, 150, 255]   # RGBA
+
+# ---------------------------------------------------------------------------------------------
+# Teleportes: pisar na área leva o jogador ao destino
+# ---------------------------------------------------------------------------------------------
+# Todo sistema de navegação tem ORIGEM (de onde é) -> ALCANCE (a que distância vale) -> DESTINO
+# (para onde o jogador é levado). No teleporte: position -> radius -> destination (+ destination_yaw).
+# O destino precisa ficar FORA do raio da origem e não pode ficar em [0, 0, 0]. Ponha-o também
+# fora do raio de outros teleportes (o de volta, por exemplo), para o jogador não chegar em cima.
+[[teleport]]
+id = "praca_para_hogsmeade"
+name = "Para Hogsmeade"                          # aparece para o jogador ao ser levado
+position = [357102.0, -456700.0, -78069.0]       # origem: centro da área de entrada
+radius = 150.0                                   # alcance: 1,5 m em volta da origem (esfera)
+destination = [385297.0, -521400.0, -81896.0]    # destino: onde o jogador aparece (4 m do de volta)
+destination_yaw = 180.0                          # e para onde fica virado
+cooldown_secs = 5
+
+[[teleport]]
+id = "hogsmeade_para_praca"
+name = "Para a Praça do Encontro"
+position = [385700.0, -521400.0, -81896.0]       # origem: centro da área de entrada, em Hogsmeade
+radius = 150.0                                   # alcance: 1,5 m em volta da origem (esfera)
+destination = [357102.0, -456200.0, -78069.0]    # destino: na praça, 5 m do teleporte de ida
+destination_yaw = 90.0                           # e virado para o centro da praça (+Y)
+cooldown_secs = 5
+
+# ---------------------------------------------------------------------------------------------
+# Pontos de viagem rápida: descobertos chegando perto (ou com unlocked = true)
+# ---------------------------------------------------------------------------------------------
+# ORIGEM = position (o marcador), ALCANCE = discover_radius (chegar perto descobre o ponto) e
+# DESTINO = arrival + arrival_yaw (onde o jogador chega ao viajar). Sem arrival, chega no marcador.
+# A viagem sai de qualquer lugar, pelo menu de viagem (F8), para um ponto já descoberto.
+
+# Ponto SEM arrival: o jogador chega no próprio marcador.
+[[waypoint]]
+id = "praca_do_encontro"
+name = "Praça do Encontro"
+position = [357102.0, -455967.0, -78069.0]   # origem: o marcador, no centro da praça
+                                             # alcance: discover_radius ausente = 8 m (padrão)
+unlocked = true                              # ...mas já vem descoberto para todos
+                                             # destino: sem arrival = o marcador, com o yaw (0)
+
+# Ponto COM arrival: o jogador chega 3 m ao lado do marcador, não dentro dele.
+[[waypoint]]
+id = "hogsmeade"
+name = "Hogsmeade"
+position = [385297.0, -521900.0, -81896.0]   # origem: o braseiro que marca o ponto
+yaw = 180.0                                  # giro do braseiro
+discover_radius = 1500.0                     # alcance: descobre a 15 m do braseiro (no plano)
+arrival = [385297.0, -521600.0, -81896.0]    # destino: 3 m do braseiro (em +Y), fora dele
+arrival_yaw = 90.0                           # virado para +Y: de costas para o braseiro
+archetype = "BP_FastTravel_Brazier_C"
+
+# ---------------------------------------------------------------------------------------------
+# Spawns do mapa: criaturas e NPCs de content/ colocados por este mapa (mesmo formato)
+# ---------------------------------------------------------------------------------------------
+[[spawn]]
+id = "guarda_da_praca"
+entity = "guarda_da_ponte"
+position = [357400.0, -456000.0, -78069.0]
+yaw = 180.0
+
+# ---------------------------------------------------------------------------------------------
+# Regras do que é nativo do jogo (o mod as aplica antes da regra padrão)
+# ---------------------------------------------------------------------------------------------
+# action: "keep" (fica), "hide" (sai de cena) ou "passable" (visível, sem colisão).
+# radius = 0 vale para o mapa todo; com raio, só perto de `center`.
+#
+# [[native]]
+# class = "BP_HW_RavenclawArmor_C"
+# center = [357102.0, -455967.0, -78069.0]
+# radius = 3000.0
+# action = "keep"
+# note = "armaduras da praça ficam"

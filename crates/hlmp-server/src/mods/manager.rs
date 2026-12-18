@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use hlmp_protocol::{EntityId, PlayerId, Vec3, Weather};
+use hlmp_protocol::{DoorState, EntityId, PlayerId, Vec3, Weather};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -609,7 +609,9 @@ impl Hub {
 
     fn remove(&self, m: &Rc<Running>) {
         for id in m.entities.take() {
-            let _ = self.setup.world.ask_blocking(ModAction::RemoveEntity(id));
+            let owner = m.id().to_owned();
+            let action = ModAction::RemoveEntity { entity: id, owner };
+            let _ = self.setup.world.ask_blocking(action);
         }
         let mut state = self.state.borrow_mut();
         state.running.remove(m.id());
@@ -802,6 +804,55 @@ impl Hub {
             } => self.broadcast_values(
                 "levelUp",
                 &[player_arg(&player), level.into(), previous.into()],
+            ),
+            ModEvent::DoorChanged {
+                object,
+                state,
+                player,
+            } => self.broadcast_values(
+                "doorChanged",
+                &[
+                    json!(object),
+                    json!(state),
+                    player.as_ref().map_or(Value::Null, player_arg),
+                ],
+            ),
+            ModEvent::ChestOpened {
+                player,
+                object,
+                items,
+                gold,
+            } => self.broadcast_values(
+                "chestOpened",
+                &[
+                    player_arg(&player),
+                    json!(object),
+                    json!({ "items": items, "gold": gold }),
+                ],
+            ),
+            ModEvent::Teleported {
+                player,
+                position,
+                yaw,
+                reason,
+            } => self.broadcast_values(
+                "teleported",
+                &[
+                    player_arg(&player),
+                    json!(position),
+                    json!(yaw),
+                    reason.into(),
+                ],
+            ),
+            ModEvent::ZoneEntered { player, zone } => {
+                self.broadcast_values("zoneEntered", &[player_arg(&player), json!(zone)]);
+            }
+            ModEvent::ZoneLeft { player, zone } => {
+                self.broadcast_values("zoneLeft", &[player_arg(&player), json!(zone)]);
+            }
+            ModEvent::WaypointDiscovered { player, waypoint } => self.broadcast_values(
+                "waypointDiscovered",
+                &[player_arg(&player), json!(waypoint)],
             ),
         }
     }
@@ -1343,12 +1394,38 @@ impl Hub {
                     position: a.get::<Vec3>("position")?,
                     yaw: a.get("yaw")?,
                     respawn: a.get("respawn")?,
+                    owner: m.id().to_owned(),
                 },
             ),
             "removeEntity" => (
                 Some(Permission::Npcs),
-                ModAction::RemoveEntity(a.get("entity")?),
+                ModAction::RemoveEntity {
+                    entity: a.get("entity")?,
+                    owner: m.id().to_owned(),
+                },
             ),
+            "map.teleport" => (
+                Some(Permission::Map),
+                ModAction::Teleport {
+                    player: a.get("player")?,
+                    position: a.get::<Vec3>("position")?,
+                    yaw: a.get("yaw")?,
+                },
+            ),
+            "map.setDoor" => {
+                let state = a
+                    .get::<DoorState>("state")
+                    .map_err(|e| format!("{e} (existem: open, closed e locked)"))?;
+                (
+                    Some(Permission::Map),
+                    ModAction::SetDoor {
+                        object: a.get("object")?,
+                        state,
+                    },
+                )
+            }
+            "map.objects" => (None, ModAction::MapObjects),
+            "map.zoneOf" => (None, ModAction::ZoneOf(a.get("player")?)),
             _ => return Err(format!("operação desconhecida: {op}")),
         };
         if let Some(permission) = permission {

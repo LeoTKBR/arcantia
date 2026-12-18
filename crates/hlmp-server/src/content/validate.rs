@@ -92,7 +92,10 @@ pub(crate) fn creature(c: &CreatureDef, errors: &mut Vec<String>) {
             ));
         }
         if l.min > l.max || l.max == 0 {
-            err(format!("loot \"{}\": precisa de 1 <= min <= max", l.item));
+            err(format!(
+                "loot \"{}\": precisa de 0 <= min <= max e max >= 1",
+                l.item
+            ));
         }
     }
     if c.gold.min > c.gold.max {

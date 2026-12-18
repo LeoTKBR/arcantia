@@ -1,6 +1,6 @@
 //! **Mapa do servidor**: a fonte de verdade do que existe no mundo além do terreno do jogo.
 //!
-//! Arquivos TOML na pasta `[map] dir` do `server.toml` (padrão `mapa/`, ao lado de `content/`),
+//! Arquivos TOML na pasta `map_dir` (na raiz do `server.toml`; padrão `mapa/`, ao lado de `content/`),
 //! lidos em ordem alfabética e somados ([`MapPack`]). O editor do painel (`hlmp-host`) grava só o
 //! arquivo [`EDITOR_FILE`]; os outros arquivos são camadas que o dono escreve à mão (o editor os
 //! mostra, mas não altera).
@@ -23,12 +23,14 @@ pub use model::{
     TeleportDef, WaypointDef, ZoneDef, ZoneShape, to_array, to_vec,
 };
 
-/// Arquivo do mapa que o editor do painel grava (dentro de `[map] dir`).
+/// Arquivo do mapa que o editor do painel grava (dentro de `map_dir`).
 pub const EDITOR_FILE: &str = "mundo.toml";
 /// Limite de entradas somando todos os arquivos (o mundo precisa caber na memória e no editor).
 pub const MAP_ENTRIES_MAX: usize = 100_000;
 /// Coordenada máxima aceita (cm): bem além do maior mapa do jogo.
 pub const COORD_MAX: f32 = 10_000_000.0;
+/// Criaturas/NPCs que os `[[spawn]]` do mapa colocam no mundo, somados (`count`).
+pub const MAP_SPAWNED_MAX: u32 = 5_000;
 
 /// Um arquivo lido.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,8 +234,19 @@ pub fn validate_map(map: &MapFile, content: Option<&ContentPack>) -> Vec<String>
         ids.check("teleporte", &t.id, &mut errors);
         text(&at, "name", &t.name, &mut errors);
         position(&at, "position", t.position, &mut errors);
-        position(&at, "destination", t.destination, &mut errors);
         radius(&at, "radius", t.radius, &mut errors);
+        destination(&at, "destination", t.destination, &mut errors);
+        finite(&at, "destination_yaw", &[t.destination_yaw], &mut errors);
+        let gap = to_vec(t.position).distance(to_vec(t.destination));
+        if gap.is_finite() && t.radius.is_finite() && gap <= t.radius {
+            errors.push(format!(
+                "{at}: destination fica dentro do próprio raio de entrada ({:.1} m da origem, \
+                 raio {:.1} m): o jogador chegaria em cima do teleporte. Afaste o destino ou \
+                 diminua o radius",
+                gap / 100.0,
+                t.radius / 100.0
+            ));
+        }
         if let Some(a) = &t.archetype {
             archetype(&at, a, &mut errors);
         }
@@ -247,7 +260,15 @@ pub fn validate_map(map: &MapFile, content: Option<&ContentPack>) -> Vec<String>
             errors.push(format!("{at}: name vazio"));
         }
         position(&at, "position", w.position, &mut errors);
+        reachable(&at, "position", w.position, &mut errors);
         radius(&at, "discover_radius", w.discover_radius, &mut errors);
+        finite(&at, "yaw", &[w.yaw], &mut errors);
+        if let Some(a) = w.arrival {
+            destination(&at, "arrival", a, &mut errors);
+        }
+        if let Some(yaw) = w.arrival_yaw {
+            finite(&at, "arrival_yaw", &[yaw], &mut errors);
+        }
         if let Some(a) = &w.archetype {
             archetype(&at, a, &mut errors);
         }
@@ -273,7 +294,7 @@ pub fn validate_map(map: &MapFile, content: Option<&ContentPack>) -> Vec<String>
             }
         }
         if let Some(r) = z.respawn {
-            position(&at, "respawn", r, &mut errors);
+            destination(&at, "respawn", r, &mut errors);
         }
     }
 
@@ -303,6 +324,17 @@ pub fn validate_map(map: &MapFile, content: Option<&ContentPack>) -> Vec<String>
             errors.push(format!("{at}: count precisa ficar entre 1 e 100"));
         }
     }
+    let spawned: u64 = map
+        .spawn
+        .iter()
+        .filter(|s| s.enabled)
+        .map(|s| u64::from(s.count))
+        .sum();
+    if spawned > u64::from(MAP_SPAWNED_MAX) {
+        errors.push(format!(
+            "os spawns do mapa somam {spawned} criaturas/NPCs (máximo {MAP_SPAWNED_MAX})"
+        ));
+    }
 
     for (i, n) in map.native.iter().enumerate() {
         let at = format!("regra nativa #{} (\"{}\")", i + 1, n.class);
@@ -329,6 +361,8 @@ pub fn validate_map(map: &MapFile, content: Option<&ContentPack>) -> Vec<String>
         ids.check("nascimento", &p.id, &mut errors);
         text(&at, "name", &p.name, &mut errors);
         position(&at, "position", p.position, &mut errors);
+        reachable(&at, "position", p.position, &mut errors);
+        finite(&at, "yaw", &[p.yaw], &mut errors);
     }
     errors
 }
@@ -367,6 +401,35 @@ fn finite(at: &str, field: &str, values: &[f32], errors: &mut Vec<String>) {
 fn position(at: &str, field: &str, p: [f32; 3], errors: &mut Vec<String>) {
     if !p.iter().all(|v| v.is_finite() && v.abs() <= COORD_MAX) {
         errors.push(format!("{at}: {field} fora do mundo"));
+    }
+}
+
+/// Lugar onde o **jogador** vai parar (destino de teleporte, ponto de viagem, renascimento,
+/// nascimento): precisa caber nos limites que o servidor aceita para a posição de um jogador
+/// ([`validate::WORLD_BOUND`]), senão o teleporte seria recusado na hora de acontecer.
+fn reachable(at: &str, field: &str, p: [f32; 3], errors: &mut Vec<String>) {
+    let inside = p
+        .iter()
+        .all(|v| !v.is_finite() || v.abs() <= validate::WORLD_BOUND);
+    if !inside {
+        errors.push(format!(
+            "{at}: {field} fora da área onde um jogador pode estar (até {} cm em cada eixo)",
+            validate::WORLD_BOUND
+        ));
+    }
+}
+
+/// **Destino** de um sistema de navegação (teleporte, chegada da viagem rápida, renascer da zona):
+/// dentro do mundo, onde um jogador pode estar, e não esquecido em `[0, 0, 0]` (o valor que um
+/// campo em branco teria; nada do mapa do jogo fica exatamente na origem).
+fn destination(at: &str, field: &str, p: [f32; 3], errors: &mut Vec<String>) {
+    position(at, field, p, errors);
+    reachable(at, field, p, errors);
+    if p == [0.0; 3] {
+        errors.push(format!(
+            "{at}: {field} ficou em [0, 0, 0], provavelmente esquecido. Use a posição real do \
+             destino (no editor: \"destino = posição do jogador\")"
+        ));
     }
 }
 
@@ -422,12 +485,18 @@ mod tests {
                 name: "Para a vila".into(),
                 position: [0.0; 3],
                 radius: 150.0,
-                destination: [100.0, 0.0, 0.0],
+                destination: [1_000.0, 0.0, 0.0],
                 destination_yaw: 90.0,
                 level_required: 0,
                 archetype: None,
                 cooldown_secs: 3,
                 enabled: true,
+            }],
+            waypoint: vec![{
+                let mut w = WaypointDef::new("vila", "Vila", [5_000.0, 0.0, 0.0]);
+                w.arrival = Some([5_300.0, 0.0, 10.0]);
+                w.arrival_yaw = Some(45.0);
+                w
             }],
             native: vec![NativeRuleDef {
                 class: "BP_HW_RavenclawArmor_C".into(),
@@ -456,11 +525,140 @@ mod tests {
         map.object[1].archetype = "classe errada".into();
         map.teleport[0].radius = 0.0;
         map.native[0].class = "**".into();
+        // Dentro de COORD_MAX, mas além de onde um jogador pode estar.
+        map.teleport[0].destination = [5_000_000.0, 0.0, 0.0];
         let errors = validate_map(&map, Some(&ContentPack::default())).join("\n");
+        assert!(
+            errors.contains("destination fora da área onde um jogador pode estar"),
+            "{errors}"
+        );
         assert!(errors.contains("id repetido"), "{errors}");
         assert!(errors.contains("archetype"), "{errors}");
         assert!(errors.contains("radius"), "{errors}");
         assert!(errors.contains("regra nativa"), "{errors}");
+    }
+
+    /// Mapas antigos (sem `arrival`) continuam válidos: a chegada é o próprio marcador.
+    #[test]
+    fn waypoint_without_arrival_lands_on_the_marker() {
+        let text = r#"
+[[waypoint]]
+id = "praca"
+name = "Praça"
+position = [100.0, 200.0, 300.0]
+yaw = 90.0
+"#;
+        let map = parse(Path::new("antigo.toml"), text).unwrap();
+        let w = &map.waypoint[0];
+        assert_eq!((w.arrival, w.arrival_yaw), (None, None));
+        assert_eq!(w.arrival_point(), ([100.0, 200.0, 300.0], 90.0));
+        assert!(validate_map(&map, None).is_empty());
+        // Gravado de novo, continua sem os campos novos.
+        let again = toml::to_string_pretty(&map).unwrap();
+        assert!(!again.contains("arrival"), "{again}");
+
+        let mut only_yaw = w.clone();
+        only_yaw.arrival_yaw = Some(-30.0);
+        assert_eq!(only_yaw.arrival_point(), ([100.0, 200.0, 300.0], -30.0));
+        let sample = sample();
+        assert_eq!(
+            sample.waypoint[0].arrival_point(),
+            ([5_300.0, 0.0, 10.0], 45.0)
+        );
+    }
+
+    fn errors_of(map: &MapFile) -> String {
+        validate_map(map, None).join("\n")
+    }
+
+    #[test]
+    fn teleport_landing_inside_its_own_radius_is_refused() {
+        let mut map = sample();
+        map.teleport[0].destination = [120.0, 0.0, 0.0];
+        let errors = errors_of(&map);
+        assert!(
+            errors
+                .contains("teleporte \"torre_para_vila\": destination fica dentro do próprio raio"),
+            "{errors}"
+        );
+        // Na borda conta como dentro (a área inclui o raio); um pouco além, vale.
+        map.teleport[0].destination = [150.0, 0.0, 0.0];
+        assert!(errors_of(&map).contains("dentro do próprio raio"));
+        map.teleport[0].destination = [151.0, 0.0, 0.0];
+        assert!(errors_of(&map).is_empty(), "{}", errors_of(&map));
+        // A área é uma esfera: logo acima da origem também é dentro.
+        map.teleport[0].destination = [0.0, 0.0, 100.0];
+        assert!(errors_of(&map).contains("dentro do próprio raio"));
+    }
+
+    #[test]
+    fn destinations_forgotten_at_the_origin_are_refused() {
+        let mut map = sample();
+        map.teleport[0].position = [10_000.0, 0.0, 0.0];
+        map.teleport[0].destination = [0.0; 3];
+        map.waypoint[0].arrival = Some([0.0; 3]);
+        map.zone.push(ZoneDef {
+            id: "arena".into(),
+            name: "Arena".into(),
+            shape: ZoneShape::Circle,
+            center: [1.0, 2.0, 3.0],
+            radius: 500.0,
+            size: [0.0; 2],
+            yaw: 0.0,
+            pvp: None,
+            safe: false,
+            announce: true,
+            respawn: Some([0.0; 3]),
+            priority: 0,
+            enabled: true,
+        });
+        let errors = errors_of(&map);
+        for expected in [
+            "teleporte \"torre_para_vila\": destination ficou em [0, 0, 0]",
+            "ponto de viagem \"vila\": arrival ficou em [0, 0, 0]",
+            "zona \"arena\": respawn ficou em [0, 0, 0]",
+        ] {
+            assert!(
+                errors.contains(expected),
+                "falta {expected:?} em:\n{errors}"
+            );
+        }
+        // A origem de um teleporte pode ficar em [0, 0, 0]: só o destino é conferido.
+        let mut ok = sample();
+        ok.teleport[0].position = [0.0; 3];
+        assert!(errors_of(&ok).is_empty(), "{}", errors_of(&ok));
+    }
+
+    #[test]
+    fn waypoint_arrival_must_be_where_a_player_can_be() {
+        let mut map = sample();
+        map.waypoint[0].arrival = Some([0.0, 3_000_000.0, 0.0]);
+        map.waypoint[0].arrival_yaw = Some(f32::NAN);
+        let errors = errors_of(&map);
+        assert!(
+            errors.contains(
+                "ponto de viagem \"vila\": arrival fora da área onde um jogador pode estar"
+            ),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("arrival_yaw com número inválido"),
+            "{errors}"
+        );
+    }
+
+    #[test]
+    fn player_spawn_yaw_must_be_a_number() {
+        let mut map = sample();
+        map.player_spawn.push(PlayerSpawnDef {
+            id: "entrada".into(),
+            name: "Entrada".into(),
+            position: [100.0, 200.0, 300.0],
+            yaw: f32::INFINITY,
+            default: true,
+        });
+        let errors = errors_of(&map);
+        assert!(errors.contains("yaw com número inválido"), "{errors}");
     }
 
     #[test]
@@ -481,5 +679,18 @@ mod tests {
         assert_eq!(replaced.native.len(), 1);
         assert!(replaced.object.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shipped_example_is_valid_against_the_example_content() {
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+        let content = ContentPack::load(&config.join("content")).unwrap();
+        let map = MapPack::load(&config.join("mapa"), &content)
+            .unwrap()
+            .merged();
+        assert!(map.object.len() >= 4 && !map.zone.is_empty() && !map.waypoint.is_empty());
+        assert!(map.teleport.len() >= 2 && !map.spawn.is_empty());
+        // O exemplo não muda onde os personagens nascem.
+        assert!(map.player_spawn.is_empty());
     }
 }

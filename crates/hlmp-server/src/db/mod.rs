@@ -2,7 +2,7 @@
 //!
 //! Organização (um arquivo por domínio, todos `impl Store`):
 //! `accounts`, `sessions`, `moderation`, `audit`, `characters`, `saves`, `progress`, `inventory`,
-//! `play`, `chat`, `mods`.
+//! `play`, `chat`, `mods`, `waypoints`.
 //!
 //! - [`Store::MySql`]: o padrão. O banco é o MySQL gerenciado pelo próprio servidor
 //!   (`crate::db::managed`) ou um MySQL externo (`database.mode = "external"`).
@@ -221,6 +221,8 @@ pub struct MemoryDb {
     chat_next_id: u64,
     /// (mod, chave) → JSON.
     mod_storage: BTreeMap<(String, String), String>,
+    /// Pontos de viagem rápida descobertos.
+    waypoints: HashMap<AccountId, std::collections::BTreeSet<String>>,
     audit: Vec<(u64, AuditEvent)>,
     play_sessions: BTreeMap<u64, (AccountId, u64, Option<u64>)>,
     stats: HashMap<AccountId, (u64, u32)>,
@@ -363,6 +365,7 @@ mod saves;
 mod sessions;
 #[cfg(test)]
 mod tests;
+mod waypoints;
 
 fn account_from_row(r: &MySqlRow) -> StoreResult<Account> {
     let role: String = r.try_get("role")?;

@@ -242,23 +242,28 @@ impl ServerHandle {
         rx.await.unwrap_or_default()
     }
 
-    /// Leva um jogador a um lugar.
+    /// Leva um jogador a um lugar. `Err` diz em pt-BR por que não deu (fora do mundo, jogador
+    /// que saiu ou está derrotado, servidor parando).
     pub async fn teleport_player(
         &self,
         player_id: hlmp_protocol::PlayerId,
         position: hlmp_protocol::Vec3,
         yaw: f32,
         reason: &str,
-    ) {
-        let _ = self
-            .world
+    ) -> Result<(), String> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.world
             .send(world::WorldCmd::TeleportPlayer {
                 player_id,
                 position,
                 yaw,
                 reason: reason.to_owned(),
+                reply,
             })
-            .await;
+            .await
+            .map_err(|_| "o servidor está parando".to_owned())?;
+        rx.await
+            .unwrap_or_else(|_| Err("o servidor está parando".to_owned()))
     }
 
     /// Mods em execução. `None` = desligados (`[mods] enabled`).
@@ -636,6 +641,21 @@ async fn persist_loop(store: Store, mut rx: mpsc::Receiver<PersistCmd>) {
                 );
                 if let Err(e) = saved.await {
                     warn!(account_id, "falha ao salvar inventário: {e}");
+                }
+            }
+            PersistCmd::DiscoverWaypoint {
+                account_id,
+                waypoint,
+            } => {
+                let now = now_unix();
+                let saved = retry(
+                    "um ponto de viagem",
+                    PERSIST_RETRY_SECS,
+                    || rx.is_closed(),
+                    || store.discover_waypoint(account_id, &waypoint, now),
+                );
+                if let Err(e) = saved.await {
+                    warn!(account_id, waypoint, "falha ao salvar ponto de viagem: {e}");
                 }
             }
         }

@@ -303,6 +303,14 @@ async fn exercise(store: Store) {
     );
     assert!(store.load_mod_storage("outro").await.unwrap().is_empty());
 
+    // Pontos de viagem descobertos: repetir não duplica
+    assert!(store.discovered_waypoints(id).await.unwrap().is_empty());
+    for w in ["vila", "torre", "vila"] {
+        store.discover_waypoint(id, w, 10).await.unwrap();
+    }
+    let found = store.discovered_waypoints(id).await.unwrap();
+    assert_eq!(found.into_iter().collect::<Vec<_>>(), ["torre", "vila"]);
+
     // Sessões de jogo e estatísticas
     let play = store
         .start_play_session(id, 1000, "0.1", None)

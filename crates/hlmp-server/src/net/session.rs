@@ -2,7 +2,7 @@
 //! escrita da fila de saída.
 //!
 //! A sessão faz o IO de banco do jogador (autenticar o token, carregar o personagem, gravar o
-//! visual, abrir/fechar a sessão de jogo, carregar progresso e inventário). O mundo
+//! visual, abrir/fechar a sessão de jogo, carregar progresso, inventário e pontos de viagem). O mundo
 //! (`world/`) só recebe dados já validados no formato; as regras de jogo (recarga, alcance,
 //! PvP, estoque) são dele.
 
@@ -185,6 +185,17 @@ async fn enter(
             return reject(&connection, &mut control, reason).await;
         }
     };
+    let waypoints = match shared.store.discovered_waypoints(account.id).await {
+        Ok(w) => w,
+        Err(e) => {
+            error!(
+                account_id = account.id,
+                "banco indisponível ao carregar pontos de viagem: {e}"
+            );
+            let reason = RejectReason::ProtocolViolation("servidor indisponível".into());
+            return reject(&connection, &mut control, reason).await;
+        }
+    };
     let request = JoinRequest {
         account_id: account.id,
         username: account.username.clone(),
@@ -192,6 +203,7 @@ async fn enter(
         character,
         progress,
         inventory,
+        waypoints,
         client_version: hello.client_version.chars().take(32).collect(),
         connection: connection.clone(),
         outbound: out_tx.clone(),

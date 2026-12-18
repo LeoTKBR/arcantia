@@ -3,8 +3,8 @@
 ## Princípio: o servidor é a fonte de verdade
 
 O HLMP é um **mundo público único** hospedado por um dono de servidor. Contas, personagens (casa, corpo,
-visual), posição salva, progresso (XP/nível), regras de combate e conteúdo (criaturas, NPCs) vivem **no
-servidor**, no MySQL. O cliente (launcher + mod) apenas:
+visual), posição salva, progresso (XP/nível), regras de combate, conteúdo (criaturas, NPCs) e o **mapa do
+servidor** (portas, baús, teleportes, viagem rápida, zonas) vivem **no servidor**, no MySQL e nos TOML do dono. O cliente (launcher + mod) apenas:
 
 1. autentica o jogador e entrega a sessão ao jogo;
 2. executa na engine o que o servidor manda (entrar no mundo, aplicar o personagem, mover os outros);
@@ -30,6 +30,8 @@ flowchart LR
         H[hlmp-host<br/>painel egui] --> S
         S[hlmp-server<br/>lib: Host] --> DB[(MySQL gerenciado<br/>data/mysql)]
         S --> C[(content/*.toml)]
+        S --> MP[(mapa/*.toml)]
+        H -- editor do mapa<br/>mundo.toml --> MP
     end
     L -- TCP 7777 ou 7778 + TLS<br/>portal de contas --> S
     M <-- QUIC/UDP 7777<br/>controle + datagramas --> S
@@ -100,12 +102,16 @@ world/         mod.rs (ator) · combat.rs (vida, dano, recargas, morte, proteç�
                · persistence.rs (política de saves) · progression.rs (curva de
                níveis, XP por abate, rates) · chat.rs (histórico em memória e limite de envio)
                · mods.rs (eventos para os mods, pedidos deles, chat retido)
+               · map/ (mapa no mundo: objects.rs ids estáveis, diferença e visibilidade · doors.rs
+               · chests.rs · travel.rs teleportes, viagem rápida e janela de graça · zones.rs · area.rs)
 mods/          manifest.rs (mod.toml, package.json, ordem) · permissions.rs · engine.rs (QuickJS por
                mod, limites) · manager.rs (thread dos mods) · storage.rs · js/ (api.js, compat.js)
 db/            Store (MySQL | memória) · um arquivo por domínio · managed.rs (MySQL gerenciado)
 security/      auth.rs (Argon2id, tokens, limite por IP) · crypto.rs (AES-256-GCM, chave mestra)
 content/       model.rs (TOML: criaturas, NPCs, spawns, itens, feitiços) · validate.rs · carga
                recursiva de content/
+map/           model.rs (TOML do mapa) · mod.rs (MapPack: camadas de mapa/, mundo.toml do editor,
+               validate_map contra o conteúdo)
 ```
 
 ```mermaid
@@ -146,9 +152,13 @@ flowchart LR
 - **Combate autoritativo:** o mod só **relata** (`CastSpell { spell, target }`). O mundo confere
   feitiço existente, vida, nível, recarga, alcance (a partir da última posição que o **servidor**
   conhece, com folga de rede) e `pvp_mode`, e decide dano/cura (`world/combat.rs`). Recusa vai como
-  `SpellRejected` com o motivo em pt-BR. Eventos (`SpellCast`, `Damaged`, `VitalsChanged`, `Died`,
-  `Respawned`) só para quem está a até `view_distance`.
-- **PvP:** `pvp_mode` = `no_pvp` | `pvp` | `pvp_enforced`. Vida chegando a zero por feitiço de outro
+  `SpellRejected` com o motivo em pt-BR. Eventos: `SpellCast`, `Damaged` e `VitalsChanged` vão para os
+  envolvidos (conjurador, alvo, atacante, vítima) e para quem **vê o ator** pela área de interesse (o mesmo
+  conjunto que recebe os estados dele: no máximo `max_visible_players` por jogador; de uma criatura, quem a
+  conhece); `Died` e `Respawned` de jogador, raros e que mudam o estado dele, vão para todos a até
+  `view_distance` (o `Respawned` também perto de onde ele caiu). Regra e números: `docs/desempenho.md`.
+- **PvP:** `pvp_mode` = `no_pvp` | `pvp` | `pvp_enforced` (uma zona do mapa pode trocar o modo dentro dela;
+  entre dois jogadores vale o mais restritivo dos dois lugares). Vida chegando a zero por feitiço de outro
   jogador chama `World::player_killed`, e o abate fica em `pvp_kills`. No Enforced, derrotar quem tem mais
   experiência rende a diferença entre os dois × `[rates] exp`, se a vítima estiver no máximo
   `pvp_max_level_diff` níveis acima (0 = sem limite).
@@ -157,17 +167,22 @@ flowchart LR
   multiplica experiência (criaturas e abates), saque (chance e ouro) e a velocidade com que criaturas
   renascem. Ver [ADR 0013](adr/0013-chat-e-rates.md).
 - **Morte e reaparecimento:** derrotado, o jogador pede `Respawn` (atendido assim que passar
-  `respawn_secs`), volta em `respawn_point` (ou onde caiu) com vida cheia e fica
+  `respawn_secs`), volta no `respawn` da zona do mapa onde caiu, no `[[player_spawn]]` padrão do mapa, em
+  `respawn_point` ou onde caiu (nessa ordem) com vida cheia e fica
   `respawn_protection_secs` sem receber dano (atacar encerra a proteção). Fora de combate, regenera
   `player_regen_per_sec`. Vida máxima = `player_base_health + player_health_per_level × (nível − 1)`.
 - **Criaturas e NPCs:** os spawns de `content/` viram entidades ao subir o mundo. A IA
-  (`world/entities.rs`) roda a cada tick só onde há jogador por perto (grade espacial): hostil
-  persegue e ataca, neutra revida, amigável/NPC nunca ataca, `leash_radius` faz voltar e curar.
-  Derrotada, rende `experience`, `gold` e `loot` ao autor do golpe final (gravados via `PersistCmd`).
+  (`world/entities.rs`) roda a cada tick só onde há jogador por perto (grade espacial; paradas procuram
+  alvo 4×/s): hostil persegue e ataca, neutra revida, amigável/NPC nunca ataca, `leash_radius` faz voltar e
+  curar. O movimento é por *steering*: aceleração e giro limitados, frenagem na chegada, margem entre parar e
+  voltar a andar e separação do bando (detalhes em [desempenho.md](desempenho.md)). Derrotada, rende
+  `experience`, `gold` e `loot` ao autor do golpe final (gravados via `PersistCmd`).
 - **Réplica:** cada jogador conhece um conjunto de entidades (`EntitiesSpawned`/`EntitiesDespawned` em
   lotes de 32, recalculado 4×/s, até `max_visible_entities` dentro de `view_distance`, no máximo 4
   lotes por vez e só com folga na fila de saída). Estados vão por datagrama `ServerDatagram::Entities`
-  (32 por datagrama): os que mudaram a cada tick e todos uma vez por segundo.
+  (32 por datagrama): os que mudaram a cada tick e cada um uma vez por segundo (escalonado pelo id), no
+  máximo 4 datagramas por jogador por tick (os mais perto primeiro, o resto em rodízio). Jogadores parados
+  também vão só 1×/s (`world/replication.rs`).
 - **Lojas e inventário:** `Interact` devolve `Dialogue` (falas + ofertas com estoque); `BuyItem` confere
   distância, estoque, ouro e espaço (`world/economy.rs`). Inventário (ouro + itens) no banco
   (`character_wallet`, `character_items`); personagem novo recebe `starting_gold`.
@@ -176,7 +191,17 @@ flowchart LR
 - **Métricas (painel, só locais):** `ServerHandle::metrics` → `WorldMetrics` (tick médio/máximo,
   datagramas e mensagens desde a última consulta, desconexões por lentidão, entidades vivas/total,
   uptime). Toda mensagem de controle passa pela caixa de saída do ator (`World::flush`), que conta o
-  envio e desconecta quem está com a fila cheia.
+  envio e desconecta quem está com a fila cheia. No servidor de console, `--metrics-every <s>` registra as
+  mesmas métricas no log (testes de carga: [desempenho.md](desempenho.md)).
+- **Mapa do servidor** ([map.md](map.md)): a pasta `mapa/` (camadas à mão + `mundo.toml` do editor do painel) é
+  validada ao iniciar e publicada sem reiniciar (`ServerHandle::apply_map`). O estado fica no ator
+  (`world/map`): objetos com ids estáveis numa grade espacial, enviados por área de interesse em lotes
+  (`MapObjectsSpawned`/`Despawned`) e republicados por diferença; portas e baús (estado em memória, saque pelo
+  servidor); teleportes por área (~10 Hz) e viagem rápida (`TravelTo`), todos por `World::teleport`, que muda a
+  posição no servidor e abre uma janela de graça para os datagramas antigos; pontos de viagem descobertos no banco
+  (`character_waypoints`, via `PersistCmd`); zonas (~5 Hz) que trocam o modo de PvP e protegem de dano; spawns do
+  mapa com ids próprios. Regras sobre o que é nativo do jogo (`NativeRules`) vão para o mod, que esconde ou deixa
+  atravessável, nunca destrói.
 - **Conteúdo:** criaturas, NPCs, spawns, itens e feitiços em TOML, validados ao iniciar (ver
   `config/content/README.md`). `crate::start(config, content, identity, store, keys)` recebe o pacote
   já validado.
