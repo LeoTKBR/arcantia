@@ -207,6 +207,8 @@ pub enum CastError {
     TargetProtected,
     #[error("este alvo não pode ser atacado")]
     NotAttackable,
+    #[error("o alvo está numa área segura")]
+    SafeZone,
 }
 
 /// Regras para um jogador ferir outro.

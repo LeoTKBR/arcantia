@@ -23,6 +23,11 @@ struct Args {
     /// Imprime o modelo de configuração e sai.
     #[arg(long)]
     print_default_config: bool,
+
+    /// Registra as métricas do mundo (tick, datagramas, mensagens) a cada N segundos (0 = não
+    /// registra). Útil em testes de carga; o painel mostra as mesmas na aba Desempenho.
+    #[arg(long, default_value_t = 0)]
+    metrics_every: u64,
 }
 
 fn default_config_path() -> PathBuf {
@@ -89,6 +94,7 @@ async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    let metrics_every = args.metrics_every;
     let config_path = args.config.unwrap_or_else(default_config_path);
     let (config, created) = ServerConfig::load_or_create(&config_path)?;
     let _log_guard = init_logging(&config.data_dir.join("logs"));
@@ -100,9 +106,41 @@ async fn run() -> anyhow::Result<()> {
     let host = Host::start(config).await?;
     host.reach.ready(NETWORK_WAIT).await;
     print_banner(&host);
-    host::wait_for_shutdown_signal().await;
+    tokio::select! {
+        _ = host::wait_for_shutdown_signal() => {}
+        _ = log_metrics(&host, metrics_every) => {}
+    }
     host.shutdown().await;
     Ok(())
+}
+
+/// Métricas do mundo no log a cada `every` segundos (nunca termina; com 0, não faz nada).
+async fn log_metrics(host: &Host, every: u64) {
+    if every == 0 {
+        return std::future::pending().await;
+    }
+    let budget_ms = 1000.0 / f32::from(host.config.tick_rate.max(1));
+    let mut ticker = tokio::time::interval(Duration::from_secs(every));
+    ticker.tick().await;
+    // Zera os acumuladores: a primeira medição cobre só o intervalo.
+    let _ = host.server.metrics().await;
+    loop {
+        ticker.tick().await;
+        let m = host.server.metrics().await;
+        let per_sec = |n: u64| format!("{:.0}", n as f64 / every as f64);
+        info!(
+            jogadores = m.players,
+            tick = m.tick,
+            tick_medio_ms = format!("{:.2}", m.tick_avg_ms),
+            tick_max_ms = format!("{:.2}", m.tick_max_ms),
+            orcamento_ms = format!("{budget_ms:.0}"),
+            datagramas_por_s = per_sec(m.datagrams_sent),
+            mensagens_por_s = per_sec(m.messages_sent),
+            entidades_vivas = m.entities_alive,
+            desconectados_por_lentidao = m.slow_disconnects,
+            "métricas"
+        );
+    }
 }
 
 fn print_banner(host: &Host) {

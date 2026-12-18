@@ -3,7 +3,7 @@
 //! Com 1000 jogadores, mandar a posição de todos para todos seria ~1 milhão de entradas por
 //! tick. Aqui cada jogador recebe só os `cap` mais próximos dentro de `radius`, usando uma
 //! grade espacial (células do tamanho do raio): custo ~O(n · vizinhos) em vez de O(n²).
-//! Puro e testado; o mundo chama [`visible`] (jogadores) e usa [`Grid`] para criaturas/NPCs,
+//! Puro e testado; o mundo usa [`Visibility`] (jogadores) e usa [`Grid`] para criaturas/NPCs,
 //! para a IA achar jogadores perto e para mandar eventos só a quem está por perto.
 
 use std::collections::HashMap;
@@ -119,65 +119,196 @@ impl<K: Copy + Ord> Grid<K> {
     }
 }
 
+/// Folga da área de interesse das entidades: quem já é conhecido só sai depois do
+/// `cap + sticky_margin(cap)`-ésimo mais perto.
+pub fn sticky_margin(cap: usize) -> usize {
+    (cap / 4).max(4)
+}
+
+/// Os até `cap` itens a mostrar, com margem para quem já é conhecido. `ranked` = os mais perto
+/// dentro do raio, em ordem, até `cap + margin`. Quem já é conhecido fica enquanto estiver em
+/// `ranked`; quem é novo só entra entre os `cap` mais perto, numa vaga livre ou no lugar do
+/// conhecido mais longe que já passou dos `cap` e está pelo menos `margin` posições atrás dele.
+/// Sem a margem, numa área lotada o "64º mais perto" muda a cada recálculo, e cada troca custa um
+/// `EntitiesSpawned` e um `EntitiesDespawned`.
+pub fn sticky_nearest<K: Copy>(
+    ranked: &[K],
+    known: impl Fn(K) -> bool,
+    cap: usize,
+    margin: usize,
+) -> Vec<K> {
+    // (posição em `ranked`, item)
+    let mut out: Vec<(usize, K)> = ranked
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(_, k)| known(k))
+        .take(cap)
+        .collect();
+    for (rank, k) in ranked.iter().copied().enumerate().take(cap) {
+        if known(k) {
+            continue;
+        }
+        if out.len() < cap {
+            out.push((rank, k));
+            continue;
+        }
+        // Sem vaga: sai o conhecido mais longe, se já passou dos `cap` e está bem atrás do novo.
+        let farthest = out
+            .iter()
+            .enumerate()
+            .filter(|(_, (r, _))| *r >= cap && *r >= rank + margin)
+            .max_by_key(|(_, (r, _))| *r)
+            .map(|(i, _)| i);
+        match farthest {
+            Some(i) => out[i] = (rank, k),
+            None => break,
+        }
+    }
+    out.sort_unstable_by_key(|&(rank, _)| rank);
+    out.into_iter().map(|(_, k)| k).collect()
+}
+
 /// Para cada observador (índice em `positions`), os índices dos outros que ele deve receber,
 /// do mais próximo para o mais distante. `None` = posição ainda desconhecida (carregando):
 /// esse observador recebe até `cap` jogadores quaisquer e não aparece para ninguém.
-pub fn visible(positions: &[Option<Vec3>], radius: f32, cap: usize) -> Vec<Vec<usize>> {
-    let radius = radius.max(1.0);
-    let r2 = radius * radius;
-    let mut grid: HashMap<Cell, Vec<usize>> = HashMap::new();
-    for (i, p) in positions.iter().enumerate() {
-        if let Some(p) = p {
-            grid.entry(cell_of(*p, radius)).or_default().push(i);
-        }
-    }
-    let known: Vec<usize> = (0..positions.len())
-        .filter(|&i| positions[i].is_some())
-        .collect();
+///
+/// Feito para rodar a cada tick sem alocar: os vetores são reaproveitados entre chamadas, a grade
+/// é uma lista ordenada por célula, com a posição junto (as 3 células vizinhas de uma coluna ficam
+/// contíguas: 6 buscas binárias por observador), e, com mais vizinhos que `cap`, só os `cap` mais
+/// perto são ordenados (`select_nth_unstable` sobre a chave `distância² << 32 | índice`).
+#[derive(Debug, Default)]
+pub struct Visibility {
+    /// (célula, índice, posição), em ordem de célula.
+    sorted: Vec<(Cell, u32, [f32; 3])>,
+    /// Candidatos do observador atual: `bits(distância²) << 32 | índice`. Como a distância² é
+    /// finita e não negativa, a ordem dos bits é a ordem dos valores (e o índice desempata).
+    near: Vec<u64>,
+    /// `items[offsets[i]..offsets[i + 1]]` = quem o observador `i` vê.
+    offsets: Vec<u32>,
+    items: Vec<u32>,
+    /// O inverso: `watchers[watcher_offsets[j]..watcher_offsets[j + 1]]` = quem vê `j` (os
+    /// destinatários dos eventos de `j`, ver [`Visibility::watchers`]).
+    watcher_offsets: Vec<u32>,
+    watchers: Vec<u32>,
+    /// Próxima vaga de cada `j` em `watchers` durante o preenchimento.
+    cursor: Vec<u32>,
+}
 
-    positions
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let Some(p) = p else {
-                return known
-                    .iter()
-                    .copied()
-                    .filter(|&j| j != i)
-                    .take(cap)
-                    .collect();
-            };
-            let (cx, cy) = cell_of(*p, radius);
-            let mut near: Vec<(f32, usize)> = Vec::new();
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    let Some(bucket) = grid.get(&(cx + dx, cy + dy)) else {
-                        continue;
-                    };
-                    for &j in bucket {
-                        if j == i {
+impl Visibility {
+    /// Recalcula para `positions` (raio e teto da área de interesse).
+    pub fn compute(&mut self, positions: &[Option<Vec3>], radius: f32, cap: usize) {
+        let radius = radius.max(1.0);
+        let r2 = radius * radius;
+        self.sorted.clear();
+        self.sorted
+            .extend(positions.iter().enumerate().filter_map(|(i, p)| {
+                p.filter(|p| p.is_finite())
+                    .map(|p| (cell_of(p, radius), i as u32, [p.x, p.y, p.z]))
+            }));
+        self.sorted.sort_unstable_by_key(|&(cell, i, _)| (cell, i));
+        self.offsets.clear();
+        self.items.clear();
+        self.offsets.push(0);
+        for (i, p) in positions.iter().enumerate() {
+            let me = i as u32;
+            match p.filter(|p| p.is_finite()) {
+                None => {
+                    let known = self.sorted.iter().map(|&(_, j, _)| j).filter(|&j| j != me);
+                    self.items.extend(known.take(cap));
+                }
+                Some(p) => {
+                    self.near.clear();
+                    let (cx, cy) = cell_of(p, radius);
+                    let mut last_x = None;
+                    for x in [cx.saturating_sub(1), cx, cx.saturating_add(1)] {
+                        // Na borda da grade (coordenada absurda) a coluna se repetiria.
+                        if last_x.replace(x) == Some(x) {
                             continue;
                         }
-                        if let Some(q) = positions[j] {
-                            let d2 =
-                                (q.x - p.x).powi(2) + (q.y - p.y).powi(2) + (q.z - p.z).powi(2);
-                            if d2 <= r2 {
-                                near.push((d2, j));
+                        let (lo, hi) = ((x, cy.saturating_sub(1)), (x, cy.saturating_add(1)));
+                        let from = self.sorted.partition_point(|(c, _, _)| *c < lo);
+                        let to = self.sorted.partition_point(|(c, _, _)| *c <= hi);
+                        for &(_, j, [qx, qy, qz]) in &self.sorted[from..to] {
+                            let d2 = (qx - p.x).powi(2) + (qy - p.y).powi(2) + (qz - p.z).powi(2);
+                            if d2 <= r2 && j != me {
+                                self.near
+                                    .push((u64::from(d2.to_bits()) << 32) | u64::from(j));
                             }
                         }
                     }
+                    if self.near.len() > cap {
+                        if cap == 0 {
+                            self.near.clear();
+                        } else {
+                            self.near.select_nth_unstable(cap - 1);
+                            self.near.truncate(cap);
+                        }
+                    }
+                    self.near.sort_unstable();
+                    // Os 32 bits de baixo são o índice.
+                    self.items.extend(self.near.iter().map(|&key| key as u32));
                 }
             }
-            near.sort_by(|a, b| a.0.total_cmp(&b.0));
-            near.truncate(cap);
-            near.into_iter().map(|(_, j)| j).collect()
-        })
-        .collect()
+            self.offsets.push(self.items.len() as u32);
+        }
+        self.invert(positions.len());
+    }
+
+    /// Monta o índice inverso (quem vê cada um) a partir de `offsets`/`items`: O(n + itens).
+    fn invert(&mut self, n: usize) {
+        self.watcher_offsets.clear();
+        self.watcher_offsets.resize(n + 1, 0);
+        for &j in &self.items {
+            self.watcher_offsets[j as usize + 1] += 1;
+        }
+        for k in 1..self.watcher_offsets.len() {
+            self.watcher_offsets[k] += self.watcher_offsets[k - 1];
+        }
+        self.cursor.clear();
+        self.cursor.extend_from_slice(&self.watcher_offsets[..n]);
+        self.watchers.clear();
+        self.watchers.resize(self.items.len(), 0);
+        for observer in 0..n {
+            let (from, to) = (self.offsets[observer], self.offsets[observer + 1]);
+            for &j in &self.items[from as usize..to as usize] {
+                let slot = &mut self.cursor[j as usize];
+                self.watchers[*slot as usize] = observer as u32;
+                *slot += 1;
+            }
+        }
+    }
+
+    /// Quem o observador `i` vê (índices em `positions`), do mais perto ao mais longe.
+    pub fn of(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let (from, to) = match (self.offsets.get(i), self.offsets.get(i + 1)) {
+            (Some(&a), Some(&b)) => (a as usize, b as usize),
+            _ => (0, 0),
+        };
+        self.items[from..to].iter().map(|&j| j as usize)
+    }
+
+    /// Quem vê `j` (índices em `positions`, em ordem crescente): `i` está aqui se e só se `j` está
+    /// em [`Visibility::of`]`(i)`. São os jogadores que recebem os estados de `j` e, por isso, os
+    /// que recebem os eventos dele (dano, feitiço, cura).
+    pub fn watchers(&self, j: usize) -> impl Iterator<Item = usize> + '_ {
+        let (from, to) = match (self.watcher_offsets.get(j), self.watcher_offsets.get(j + 1)) {
+            (Some(&a), Some(&b)) => (a as usize, b as usize),
+            _ => (0, 0),
+        };
+        self.watchers[from..to].iter().map(|&i| i as usize)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn visible(positions: &[Option<Vec3>], radius: f32, cap: usize) -> Vec<Vec<usize>> {
+        let mut v = Visibility::default();
+        v.compute(positions, radius, cap);
+        (0..positions.len()).map(|i| v.of(i).collect()).collect()
+    }
 
     fn at(x: f32, y: f32) -> Option<Vec3> {
         Some(Vec3::new(x, y, 0.0))
@@ -246,6 +377,67 @@ mod tests {
         let mut none = 0;
         grid.for_each_within(Vec3::new(f32::NAN, 0.0, 0.0), 10.0, |_, _, _| none += 1);
         assert_eq!(none, 0);
+    }
+
+    #[test]
+    fn crowded_entities_do_not_churn_at_the_edge() {
+        // Conhecidos: 1..=4 (cap 4, margem 2). O 4 caiu para 5º mais perto e o 9 entrou em 4º:
+        // o 4 fica e o 9 espera (sem a margem, os dois trocariam de lugar a cada recálculo).
+        let known = [1, 2, 3, 4];
+        let is_known = |k: u32| known.contains(&k);
+        assert_eq!(
+            sticky_nearest(&[1, 2, 3, 9, 4, 8], is_known, 4, 2),
+            [1, 2, 3, 4]
+        );
+        // O 4 saiu da margem (não está mais em `ranked`): o 9 entra na vaga.
+        assert_eq!(
+            sticky_nearest(&[1, 2, 3, 9, 7, 8], is_known, 4, 2),
+            [1, 2, 3, 9]
+        );
+        // O 9 ficou bem mais perto que o 4: troca com ele.
+        assert_eq!(
+            sticky_nearest(&[9, 1, 2, 3, 8, 4], is_known, 4, 2),
+            [9, 1, 2, 3]
+        );
+        // Começando do zero: os `cap` mais perto.
+        assert_eq!(
+            sticky_nearest(&[5, 6, 7, 8, 9, 10], |_| false, 4, 2),
+            [5, 6, 7, 8]
+        );
+    }
+
+    #[test]
+    fn watchers_are_the_inverse_of_visibility() {
+        // Multidão com teto: a relação não é simétrica (o do meio é visto por mais gente).
+        let pos: Vec<Option<Vec3>> = (0..300)
+            .map(|i| {
+                let (a, r) = (i as f32 * 2.399, (i as f32).sqrt() * 150.0);
+                at(a.cos() * r, a.sin() * r)
+            })
+            .chain([None])
+            .collect();
+        let mut v = Visibility::default();
+        v.compute(&pos, 20_000.0, 16);
+        let mut pairs = 0;
+        for j in 0..pos.len() {
+            let watchers: Vec<usize> = v.watchers(j).collect();
+            assert!(watchers.windows(2).all(|w| w[0] < w[1]), "ordem crescente");
+            for &i in &watchers {
+                assert!(v.of(i).any(|k| k == j), "{i} vê {j}");
+            }
+            pairs += watchers.len();
+        }
+        let total: usize = (0..pos.len()).map(|i| v.of(i).count()).sum();
+        assert_eq!(
+            pairs, total,
+            "todo par (observador, visto) aparece no inverso"
+        );
+        assert_eq!(
+            v.watchers(pos.len() - 1).count(),
+            0,
+            "quem carrega não é visto"
+        );
+        assert_eq!(v.watchers(pos.len() + 5).count(), 0, "fora da lista");
     }
 
     #[test]
