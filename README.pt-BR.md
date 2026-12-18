@@ -235,7 +235,7 @@ O Arcantia é gratuito e de código aberto. Você pode estudar o código, fazer 
 
 O projeto possui licença dupla, à sua escolha: [Licença MIT](LICENSE-MIT) ou [Licença Apache 2.0](LICENSE-APACHE).
 
-O Arcantia não é Hogwarts Legacy nem distribui o jogo. Nomes e marcas de terceiros pertencem aos respectivos titulares. Consulte os [Termos de Uso](TERMOS-DE-USO.md) e o [Aviso Legal](AVISO-LEGAL.md) originais do projeto.
+O Arcantia não é Hogwarts Legacy nem distribui o jogo. Nomes e marcas de terceiros pertencem aos respectivos titulares. Consulte os [Termos de Uso](TERMOS-DE-USO.md) e o [Aviso Legal](AVISO-LEGAL.md) do projeto. Versões em inglês: [Terms of Use](TERMS-OF-USE.md) · [Legal Notice](LEGAL-NOTICE.md).
 
 ---
 
