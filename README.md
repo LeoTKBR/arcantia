@@ -27,7 +27,8 @@
     <a href="#project-status">Status</a> ·
     <a href="#getting-started">Get started</a> ·
     <a href="#architecture">Architecture</a> ·
-    <a href="#documentation">Docs</a>
+    <a href="#documentation">Docs</a> ·
+    <a href="#faq">FAQ</a>
   </p>
 
 </div>
@@ -81,17 +82,17 @@ Arcantia is an open-source project designed to turn an individually hosted game 
 > [!IMPORTANT]
 > The roadmap still calls for in-game checks of inventory/shop UI, spell effects, real two-player duels, fast travel and movement calibration. The default capacity is configured for **1,000 players**, but the 1,000-player load test remains pending. This is not a measured concurrency guarantee. Compatibility with other game builds may require updates.
 
-The public project identity is now **Arcantia**. Existing technical identifiers (such as `hlmp-server`, `hlmp-launcher` and `hlmp_mod.dll`) remain unchanged in this documentation so that the commands and package names match the current code.
+The public project identity is now **Arcantia**. Existing technical identifiers (such as `hlmp-server`, `hlmp-launcher` and `hlmp_mod.dll`) remain unchanged in this documentation so that the commands and executable names match the current code. Release archive names use the Arcantia branding.
 
 See the [full roadmap](docs/roadmap.md) for the remaining work. The existing technical documentation is primarily in Portuguese.
 
 ## Getting started
 
-Choose the appropriate package for your role. **No GitHub Releases were published at the time this README was prepared**, so build the packages locally using the instructions below unless a maintainer has provided compatible binaries.
+Choose the appropriate package for your role from [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases). The initial release (0.1.0) provides Windows launcher and server ZIP packages. To build the Linux server or compile from source, follow the build instructions below.
 
 ### Play on a server · Windows
 
-1. Extract `hlmp-launcher-<version>-windows.zip` into its own folder. Keep `hlmp-launcher.exe` and `hlmp_mod.dll` together.
+1. Extract the Windows launcher ZIP package (`arcantia-launcher-<version>-windows.zip` for published releases) into its own folder. Keep `hlmp-launcher.exe` and `hlmp_mod.dll` together.
 2. Open `hlmp-launcher.exe` and add the server address provided by its owner.
 3. Register or sign in, select your house and body type, then click **Play** (`JOGAR`).
 4. On your first session, create your character in the game's character creator. Its appearance is saved by the server.
@@ -102,7 +103,7 @@ A legitimate, locally installed copy of Hogwarts Legacy is required.
 
 | Platform | Package | Entry point |
 | :--- | :--- | :--- |
-| Windows x64 | `hlmp-server-<version>-windows.zip` | `hlmp-host.exe` (dashboard) or `hlmp-server.exe` (console) |
+| Windows x64 | `arcantia-server-<version>-windows.zip` (release) | `hlmp-host.exe` (dashboard) or `hlmp-server.exe` (console) |
 | Linux x86_64 | `hlmp-server-<version>-linux-x86_64.tar.gz` | `iniciar-servidor.sh` / console server |
 
 1. Extract the server package into a dedicated directory. On Windows, open `hlmp-host.exe` and select **Start server** (`Iniciar servidor`). On Linux, follow the [packaged instructions](packaging/server-linux/LEIA-ME.txt).
@@ -235,6 +236,56 @@ flowchart LR
 | Building your own server content | [INSTRUCTIONS.md](INSTRUCTIONS.md) (Portuguese) |
 | Data and design decisions | [Database migrations](crates/hlmp-server/migrations/README.md) · [ADRs](docs/adr/) |
 | Repository conventions and AI agents | [CLAUDE.md](CLAUDE.md) · [Guide for AI agents](docs/ia.md) |
+
+## FAQ
+
+### Does Hogwarts Legacy have a multiplayer mod?
+
+Yes. Arcantia is an independent, unofficial multiplayer mod for Hogwarts Legacy. It connects players' installed copies of the game to a shared world hosted on a dedicated server. It is not an official multiplayer mode from the game's developers.
+
+### What is Arcantia?
+
+Arcantia is an open-source multiplayer project written in Rust, consisting of a player launcher, a game integration mod and a dedicated server. The server manages accounts, characters, progression, gameplay rules and the authoritative state of the shared world.
+
+### How can I play Hogwarts Legacy with friends?
+
+Download the Windows Arcantia Launcher package from [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases), extract it, and add the address of a compatible Arcantia server. Each friend needs their own legitimate copy of Hogwarts Legacy installed locally and must join the same server using a compatible launcher and mod version. See [Getting started](#getting-started).
+
+### How can I host a Hogwarts Legacy multiplayer server?
+
+Download the Arcantia Server package for Windows from [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases), or build the server from source on Windows or Linux. Extract the package, start the server and configure it through `server.toml` or the Windows host dashboard. For remote players, ensure that the configured network port is reachable. The default is `7777` over TCP and UDP. See [Host a server](#host-a-server).
+
+### Is Arcantia free and open source?
+
+Yes. Arcantia's source code is freely available under either the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Hogwarts Legacy itself is not included; players must obtain their own legitimate copy of the game separately.
+
+### Does Arcantia support dedicated servers?
+
+Yes. Arcantia provides a dedicated server that runs independently of the player launcher. It supports Windows and Linux server builds. Hosts control their own world, settings, data and player administration; the Windows host dashboard provides a graphical interface for local server management.
+
+### Can I create custom Hogwarts Legacy multiplayer servers?
+
+Yes. Arcantia supports server-specific rules, progression rates, PvP modes and custom world content. Server owners can define content using TOML and extend server behavior with JavaScript mods using a permission-based API. See the [server configuration](config/server.example.toml), [content guide](INSTRUCTIONS.md) and [server mod documentation](docs/mods.md).
+
+### Where can I download Arcantia Launcher and Arcantia Server?
+
+The official project distribution is available on the [Arcantia GitHub Releases page](https://github.com/LeoTKBR/arcantia/releases). Release 0.1.0 includes separate Windows ZIP packages for the launcher and server. Linux server builds can be generated from source using the documented build instructions.
+
+### Which platforms does Arcantia support?
+
+The launcher and game integration mod target Windows x64. The dedicated server can be built for Windows x64 and Linux x86_64. The graphical host dashboard is available for Windows; Linux hosting uses the console server.
+
+### Does Arcantia include Hogwarts Legacy?
+
+No. Arcantia is a separate, independent fan project. It does not provide or distribute Hogwarts Legacy, and players need their own legitimate installed copy of the game.
+
+### How many players can an Arcantia server support?
+
+The default server configuration allows up to 1,000 players, but the 1,000-player load test is still pending. Actual capacity depends on server resources, network conditions, world activity and workload. The configured limit is not a verified concurrency guarantee.
+
+### Is Arcantia compatible with every version of Hogwarts Legacy?
+
+Compatibility with every game build is not guaranteed. The repository records in-game verification for content build 1613387, with additional gameplay validation still pending. Arcantia is in early development; consult the [project status](#project-status), [roadmap](docs/roadmap.md) and release notes for current compatibility and limitations.
 
 ## Contributing
 

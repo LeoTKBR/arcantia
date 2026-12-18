@@ -27,7 +27,8 @@
     <a href="#estado-do-projeto">Estado</a> ·
     <a href="#primeiros-passos">Primeiros passos</a> ·
     <a href="#arquitetura">Arquitetura</a> ·
-    <a href="#documentação">Docs</a>
+    <a href="#documentação">Docs</a> ·
+    <a href="#faq">FAQ</a>
   </p>
 
 </div>
@@ -81,17 +82,17 @@ O Arcantia é um projeto de código aberto criado para transformar uma experiên
 > [!IMPORTANT]
 > Ainda faltam verificações no jogo da interface de inventário/loja, efeitos de feitiços, duelos reais entre duas pessoas, viagem rápida e calibração de movimento. A capacidade padrão está configurada para **1.000 jogadores**, mas o teste de carga com 1.000 jogadores continua pendente. Isso não é uma garantia de concorrência medida. A compatibilidade com outras versões do jogo pode exigir atualizações.
 
-A identidade pública do projeto agora é **Arcantia**. Os identificadores técnicos existentes (como `hlmp-server`, `hlmp-launcher` e `hlmp_mod.dll`) foram mantidos nesta documentação para que os comandos e nomes dos pacotes continuem correspondendo ao código atual.
+A identidade pública do projeto agora é **Arcantia**. Os identificadores técnicos existentes (como `hlmp-server`, `hlmp-launcher` e `hlmp_mod.dll`) foram mantidos nesta documentação para que os comandos e nomes dos executáveis continuem correspondendo ao código atual. Os arquivos de distribuição publicados utilizam a identidade Arcantia.
 
 Consulte o [roadmap completo](docs/roadmap.md) para acompanhar as próximas etapas.
 
 ## Primeiros passos
 
-Escolha o pacote conforme seu objetivo. **Não havia versões publicadas no GitHub Releases quando este README foi preparado**, portanto gere os pacotes localmente conforme as instruções de compilação abaixo, a menos que o mantenedor disponibilize binários compatíveis.
+Escolha o pacote conforme seu objetivo no [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases). A versão inicial (0.1.0) disponibiliza pacotes ZIP para o launcher e o servidor Windows. Para gerar o servidor Linux ou compilar a partir do código-fonte, siga as instruções abaixo.
 
 ### Jogar em um servidor · Windows
 
-1. Extraia `hlmp-launcher-<versão>-windows.zip` em uma pasta própria. Mantenha `hlmp-launcher.exe` e `hlmp_mod.dll` juntos.
+1. Extraia o pacote ZIP do launcher Windows (`arcantia-launcher-<versão>-windows.zip` nas versões publicadas) em uma pasta própria. Mantenha `hlmp-launcher.exe` e `hlmp_mod.dll` juntos.
 2. Abra `hlmp-launcher.exe` e adicione o endereço fornecido pelo dono do servidor.
 3. Cadastre-se ou entre na sua conta, escolha a casa e o corpo e clique em **JOGAR**.
 4. Na primeira sessão, defina o visual no criador de personagem do jogo. Ele ficará salvo no servidor.
@@ -102,7 +103,7 @@ Escolha o pacote conforme seu objetivo. **Não havia versões publicadas no GitH
 
 | Plataforma | Pacote | Inicialização |
 | :--- | :--- | :--- |
-| Windows x64 | `hlmp-server-<versão>-windows.zip` | `hlmp-host.exe` (painel) ou `hlmp-server.exe` (console) |
+| Windows x64 | `arcantia-server-<versão>-windows.zip` (release) | `hlmp-host.exe` (painel) ou `hlmp-server.exe` (console) |
 | Linux x86_64 | `hlmp-server-<versão>-linux-x86_64.tar.gz` | `iniciar-servidor.sh` / servidor console |
 
 1. Extraia o pacote do servidor em uma pasta própria. No Windows, abra `hlmp-host.exe` e selecione **Iniciar servidor**. No Linux, siga as [instruções do pacote](packaging/server-linux/LEIA-ME.txt).
@@ -235,6 +236,56 @@ flowchart LR
 | Criar conteúdo para o seu servidor | [INSTRUCTIONS.md](INSTRUCTIONS.md) |
 | Dados e decisões de design | [Migrações do banco](crates/hlmp-server/migrations/README.md) · [ADRs](docs/adr/) |
 | Convenções do repositório e agentes de IA | [CLAUDE.md](CLAUDE.md) · [Guia para agentes de IA](docs/ia.md) |
+
+## FAQ
+
+### Hogwarts Legacy tem um mod multiplayer?
+
+Sim. O Arcantia é um mod multiplayer independente e não oficial para Hogwarts Legacy. Ele conecta as cópias instaladas do jogo a um mundo compartilhado, hospedado em um servidor dedicado. Não se trata de um modo multiplayer oficial dos desenvolvedores do jogo.
+
+### O que é o Arcantia?
+
+O Arcantia é um projeto multiplayer de código aberto desenvolvido em Rust, composto por um launcher, um mod de integração com o jogo e um servidor dedicado. O servidor gerencia contas, personagens, progressão, regras de jogo e o estado autoritativo do mundo compartilhado.
+
+### Como jogar Hogwarts Legacy com amigos?
+
+Baixe o pacote Windows do Arcantia Launcher no [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases), extraia os arquivos e adicione o endereço de um servidor Arcantia compatível. Cada amigo precisa ter sua própria cópia legítima de Hogwarts Legacy instalada localmente e entrar no mesmo servidor com uma versão compatível do launcher e do mod. Consulte os [primeiros passos](#primeiros-passos).
+
+### Como hospedar um servidor multiplayer de Hogwarts Legacy?
+
+Baixe o pacote Windows do Arcantia Server no [GitHub Releases](https://github.com/LeoTKBR/arcantia/releases) ou compile o servidor a partir do código-fonte no Windows ou Linux. Extraia o pacote, inicie o servidor e configure-o pelo arquivo `server.toml` ou pelo painel de hospedagem no Windows. Para permitir conexões externas, disponibilize a porta configurada na rede. A porta padrão é `7777`, via TCP e UDP. Consulte [Hospedar um servidor](#hospedar-um-servidor).
+
+### O Arcantia é gratuito e de código aberto?
+
+Sim. O código-fonte do Arcantia está disponível gratuitamente sob a [Licença MIT](LICENSE-MIT) ou a [Licença Apache 2.0](LICENSE-APACHE), à sua escolha. Hogwarts Legacy não está incluído; os jogadores precisam adquirir uma cópia legítima do jogo separadamente.
+
+### O Arcantia oferece suporte a servidores dedicados?
+
+Sim. O Arcantia disponibiliza um servidor dedicado que funciona de forma independente do launcher dos jogadores. É possível compilá-lo para Windows e Linux. Os administradores controlam seu próprio mundo, configurações, dados e gestão de jogadores; no Windows, o painel de hospedagem fornece uma interface gráfica para gerenciar o servidor local.
+
+### Posso criar servidores multiplayer personalizados para Hogwarts Legacy?
+
+Sim. O Arcantia permite personalizar regras, rates de progressão, modos de PvP e conteúdo do mundo. Os administradores podem definir conteúdo em TOML e ampliar o comportamento do servidor com mods JavaScript por meio de uma API com permissões. Consulte a [configuração do servidor](config/server.example.toml), o [guia de conteúdo](INSTRUCTIONS.md) e a [documentação de mods](docs/mods.md).
+
+### Onde baixar o Arcantia Launcher e o Arcantia Server?
+
+A distribuição oficial do projeto está disponível na [página de releases do Arcantia no GitHub](https://github.com/LeoTKBR/arcantia/releases). A versão 0.1.0 inclui pacotes ZIP separados para o launcher e o servidor Windows. Os pacotes do servidor Linux podem ser gerados a partir do código-fonte conforme as instruções de compilação.
+
+### Quais plataformas o Arcantia suporta?
+
+O launcher e o mod de integração com o jogo são destinados ao Windows x64. O servidor dedicado pode ser compilado para Windows x64 e Linux x86_64. O painel gráfico de hospedagem está disponível para Windows; no Linux, a hospedagem utiliza o servidor de console.
+
+### O Arcantia inclui Hogwarts Legacy?
+
+Não. O Arcantia é um projeto independente de fãs. Ele não fornece nem distribui Hogwarts Legacy, e os jogadores precisam ter sua própria cópia legítima do jogo instalada.
+
+### Quantos jogadores um servidor Arcantia suporta?
+
+A configuração padrão permite até 1.000 jogadores, mas o teste de carga com 1.000 jogadores continua pendente. A capacidade real depende dos recursos do servidor, das condições de rede, da atividade do mundo e da carga de trabalho. O limite configurado não representa uma garantia de concorrência validada.
+
+### O Arcantia é compatível com todas as versões de Hogwarts Legacy?
+
+A compatibilidade com todas as versões do jogo não é garantida. O repositório registra verificações dentro do jogo para o conteúdo 1613387, com outras validações de gameplay ainda pendentes. O Arcantia está em desenvolvimento inicial; consulte o [estado do projeto](#estado-do-projeto), o [roadmap](docs/roadmap.md) e as notas de versão para acompanhar a compatibilidade e as limitações atuais.
 
 ## Contribuindo
 
