@@ -121,10 +121,18 @@ Escolha o pacote conforme seu objetivo. **Não havia versões publicadas no GitH
     <td valign="top">
       <a href="config/content/README.md">Conteúdo personalizado (TOML)</a><br>
       <a href="docs/mods.md">Mods de servidor em JavaScript</a><br>
-      Criaturas, NPCs, itens, feitiços e spawns
+      <a href="docs/map.md">Mapa do servidor e editor de mapa</a><br>
+      Criaturas, NPCs, itens, feitiços, spawns, portas, baús, teleportes, viagem rápida e zonas
     </td>
   </tr>
 </table>
+
+### Crie o conteúdo do seu servidor
+
+Tudo o que você consegue criar para o seu servidor na versão atual está no **[INSTRUCTIONS.md](INSTRUCTIONS.md)**:
+configuração, criaturas, NPCs, lojas, itens e feitiços próprios, o mapa do servidor e o editor do painel, mods do
+servidor em JavaScript (inclusive mods que usam outros mods), o que o servidor consegue mudar no jogo e como estender
+o código num fork.
 
 ## Compilar a partir do código-fonte
 
@@ -201,15 +209,15 @@ flowchart LR
 | :--- | :--- |
 | [crates/hlmp-protocol](crates/hlmp-protocol/) | Mensagens, serialização, validação e regras compartilhadas. |
 | [crates/hlmp-net](crates/hlmp-net/) | QUIC, TLS e portal de contas. |
-| [crates/hlmp-server](crates/hlmp-server/) | Mundo autoritativo, persistência, conteúdo, mods e segurança. |
-| [crates/hlmp-host](crates/hlmp-host/) | Painel gráfico do servidor. |
+| [crates/hlmp-server](crates/hlmp-server/) | Mundo autoritativo, persistência, conteúdo, mapa do servidor, mods e segurança. |
+| [crates/hlmp-host](crates/hlmp-host/) | Painel gráfico do servidor, com o editor de mapa. |
 | [crates/hlmp-launcher](crates/hlmp-launcher/) | Launcher do jogador e transferência da sessão. |
 | [crates/hlmp-mod](crates/hlmp-mod/) | Integração com o jogo e sincronização. |
 | [crates/hlmp-sdk](crates/hlmp-sdk/) | Layouts da Unreal Engine e tipos gerados. |
 | [crates/hlmp-ui](crates/hlmp-ui/) | Interface, artes e widgets compartilhados. |
-| [tools/](tools/) | Gerador de SDK, jogadores simulados e geração de artes. |
+| [tools/](tools/) | Gerador de SDK, jogadores simulados, scripts de teste no jogo (`dev-game`) e geração de artes. |
 | [sdk/](sdk/) | Headers do jogo e bindings. |
-| [config/](config/) | Configuração do servidor, conteúdo e exemplos de mods. |
+| [config/](config/) | Configuração do servidor, conteúdo e exemplos de mapa e de mods. |
 | [packaging/](packaging/) | Modelos e scripts de distribuição. |
 | [assets/](assets/) | Artes e ícones do projeto. |
 | [docs/](docs/) | Documentação técnica e decisões de arquitetura. |
@@ -220,12 +228,13 @@ flowchart LR
 
 | Tema | Referência |
 | :--- | :--- |
-| Arquitetura e protocolo de rede | [Arquitetura](docs/architecture.md) · [Protocolo](docs/protocol.md) |
+| Arquitetura e protocolo de rede | [Arquitetura](docs/architecture.md) · [Protocolo](docs/protocol.md) · [Desempenho](docs/desempenho.md) |
 | Integração com a engine e SDK | [Runtime do mod](docs/mod-runtime.md) · [SDK](docs/sdk.md) |
 | Desenvolvimento e planejamento | [Desenvolvimento](docs/development.md) · [Roadmap](docs/roadmap.md) |
-| Hospedagem e extensões | [Painel do servidor](docs/painel.md) · [Mods do servidor](docs/mods.md) |
+| Hospedagem e extensões | [Painel do servidor](docs/painel.md) · [Mods do servidor](docs/mods.md) · [Mapa do servidor](docs/map.md) |
+| Criar conteúdo para o seu servidor | [INSTRUCTIONS.md](INSTRUCTIONS.md) |
 | Dados e decisões de design | [Migrações do banco](crates/hlmp-server/migrations/README.md) · [ADRs](docs/adr/) |
-| Convenções do repositório | [CLAUDE.md](CLAUDE.md) |
+| Convenções do repositório e agentes de IA | [CLAUDE.md](CLAUDE.md) · [Guia para agentes de IA](docs/ia.md) |
 
 ## Contribuindo
 

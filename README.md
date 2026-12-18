@@ -121,10 +121,18 @@ A legitimate, locally installed copy of Hogwarts Legacy is required.
     <td valign="top">
       <a href="config/content/README.md">Custom content (TOML)</a><br>
       <a href="docs/mods.md">JavaScript server mods</a><br>
-      Creatures, NPCs, items, spells and spawns
+      <a href="docs/map.md">Server map and map editor</a><br>
+      Creatures, NPCs, items, spells, spawns, doors, chests, teleports, fast travel and zones
     </td>
   </tr>
 </table>
+
+### Build your own server content
+
+Everything you can create for your own server in the current version is in **[INSTRUCTIONS.md](INSTRUCTIONS.md)**
+(Portuguese): server configuration, custom creatures, NPCs, shops, items and spells, the server map and its editor,
+JavaScript server mods (including mods that build on other mods), what the server can change in the game, and how
+to extend the code in a fork.
 
 ## Build from source
 
@@ -201,15 +209,15 @@ flowchart LR
 | :--- | :--- |
 | [crates/hlmp-protocol](crates/hlmp-protocol/) | Messages, serialization, validation and shared rules. |
 | [crates/hlmp-net](crates/hlmp-net/) | QUIC, TLS and account portal. |
-| [crates/hlmp-server](crates/hlmp-server/) | Authoritative world, persistence, content, mods and security. |
-| [crates/hlmp-host](crates/hlmp-host/) | Graphical server panel. |
+| [crates/hlmp-server](crates/hlmp-server/) | Authoritative world, persistence, content, server map, mods and security. |
+| [crates/hlmp-host](crates/hlmp-host/) | Graphical server panel, including the map editor. |
 | [crates/hlmp-launcher](crates/hlmp-launcher/) | Player launcher and session handoff. |
 | [crates/hlmp-mod](crates/hlmp-mod/) | Game integration and synchronization. |
 | [crates/hlmp-sdk](crates/hlmp-sdk/) | Unreal Engine layouts and generated types. |
 | [crates/hlmp-ui](crates/hlmp-ui/) | Shared UI, artwork and widgets. |
-| [tools/](tools/) | SDK generator, simulated players and asset generation tools. |
+| [tools/](tools/) | SDK generator, simulated players, in-game test scripts (`dev-game`) and asset generation tools. |
 | [sdk/](sdk/) | Game headers and bindings. |
-| [config/](config/) | Server configuration, content and mod examples. |
+| [config/](config/) | Server configuration, content, map and mod examples. |
 | [packaging/](packaging/) | Distribution templates and scripts. |
 | [assets/](assets/) | Project artwork and icons. |
 | [docs/](docs/) | Technical documentation and architecture decisions. |
@@ -220,12 +228,13 @@ flowchart LR
 
 | Topic | Reference |
 | :--- | :--- |
-| Architecture and network protocol | [Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) |
+| Architecture and network protocol | [Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) · [Performance](docs/desempenho.md) |
 | Engine integration and SDK | [Mod runtime](docs/mod-runtime.md) · [SDK](docs/sdk.md) |
 | Development and planning | [Development](docs/development.md) · [Roadmap](docs/roadmap.md) |
-| Hosting and extensions | [Host dashboard](docs/painel.md) · [Server mods](docs/mods.md) |
+| Hosting and extensions | [Host dashboard](docs/painel.md) · [Server mods](docs/mods.md) · [Server map](docs/map.md) |
+| Building your own server content | [INSTRUCTIONS.md](INSTRUCTIONS.md) (Portuguese) |
 | Data and design decisions | [Database migrations](crates/hlmp-server/migrations/README.md) · [ADRs](docs/adr/) |
-| Repository conventions | [CLAUDE.md](CLAUDE.md) |
+| Repository conventions and AI agents | [CLAUDE.md](CLAUDE.md) · [Guide for AI agents](docs/ia.md) |
 
 ## Contributing
 
