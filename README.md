@@ -2,8 +2,8 @@
 
 Servidor dedicado, launcher e mod em **Rust** para jogar Hogwarts Legacy num **mundo público** compartilhado.
 
-> Projeto de fã, sem afiliação com Warner Bros. Games, Avalanche Software ou Wizarding World. Requer uma cópia
-> legítima do jogo, aberta sempre pela loja (Steam/Epic). Nenhum arquivo do jogo é distribuído aqui.
+> Projeto de fã, sem afiliação com Warner Bros. Games, Avalanche Software ou Wizarding World. Roda sobre o jogo
+> que o jogador já tem instalado: o projeto não fornece o jogo e nenhum arquivo dele é distribuído aqui.
 
 ```
  Jogador                                        Dono do servidor
@@ -116,7 +116,7 @@ docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
 ## Licença e termos
 
 O HLMP **não é o jogo** nem o cliente do jogo: é um mod com ferramentas para criar e gerenciar servidores
-multiplayer, e só funciona com uma cópia legítima do Hogwarts Legacy que você já tem. É **gratuito** e de
+multiplayer, que roda sobre o Hogwarts Legacy que você já tem instalado. É **gratuito** e de
 **código aberto**: qualquer pessoa pode baixar, usar, fazer fork, modificar e construir em cima do projeto. Não
 tem afiliação com a Warner Bros. Games, a Avalanche Software, a Wizarding World nem as lojas.
 

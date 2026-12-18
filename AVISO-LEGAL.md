@@ -5,8 +5,8 @@ servidor, launcher e mod do cliente, e serve para criar e gerenciar servidores m
 Hogwarts Legacy.
 
 - **Não é o jogo.** O HLMP não é o Hogwarts Legacy nem o cliente do jogo e não substitui a compra dele.
-- **Requer o jogo legítimo.** Só funciona com uma cópia oficial do jogo, comprada e instalada por você. Cumprir o
-  contrato de licença (EULA) e os termos do jogo e da loja é responsabilidade sua.
+- **Não fornece o jogo.** O HLMP roda sobre o jogo que o jogador já tem instalado no computador. O projeto não
+  fornece, não vende e não distribui o jogo.
 - **Nada do jogo é distribuído.** Este pacote e o repositório não contêm executáveis, arquivos `.pak`, assets,
   áudio nem qualquer outro conteúdo do jogo. O HLMP não contorna DRM nem libera conteúdo pago.
 - **Sem afiliação.** O projeto não é afiliado, endossado nem patrocinado pela Warner Bros. Games, pela Avalanche

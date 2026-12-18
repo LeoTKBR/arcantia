@@ -33,9 +33,8 @@ cliente do jogo**. O HLMP foi projetado e desenvolvido para **interagir com o jo
 
 - não contém, não inclui e não distribui o Hogwarts Legacy, os seus executáveis, arquivos `.pak`, modelos,
   texturas, áudio, textos ou qualquer outro arquivo ou conteúdo do jogo;
-- não substitui nem dispensa a compra do jogo;
-- **só funciona junto de uma cópia oficial e legítima do jogo**, comprada pelo usuário e instalada no computador
-  dele, aberta pela loja em que foi adquirida.
+- **não fornece o jogo**: roda sobre o jogo que o usuário já tem instalado no computador dele, e não fornece,
+  não vende nem distribui o jogo.
 
 ## 2. Gratuito e de código aberto
 
@@ -73,17 +72,13 @@ Valve (Steam), pela Epic Games Store nem por qualquer outra loja ou plataforma.
 marcas citados pertencem aos seus respectivos titulares. Eles aparecem aqui **apenas para identificar** o jogo
 e as plataformas com que o HLMP interage (uso nominativo). Essa citação não indica parceria nem autorização.
 
-## 4. Requisitos do usuário
+## 4. O jogo e o seu uso
 
-4.1. Para usar o mod do cliente, você precisa ter uma **cópia legítima** do Hogwarts Legacy, comprada numa loja
-oficial e instalada no seu computador.
+4.1. O mod do cliente roda sobre o Hogwarts Legacy que você já tem instalado no seu computador. O HLMP não
+fornece o jogo.
 
-4.2. Cumprir o contrato de licença do usuário final (EULA) e os termos de serviço do jogo e da loja é
-**responsabilidade sua**. O HLMP não aceita esses termos em seu nome, não os altera e não garante que um uso
-específico seja permitido por eles. Na dúvida, leia os termos do jogo e da loja antes de usar qualquer mod.
-
-4.3. Você também é responsável por cumprir as leis do lugar onde vive e por respeitar as regras do servidor em
-que entrar.
+4.2. Você é responsável pelo uso que faz do HLMP, por cumprir as leis do lugar onde vive e por respeitar as
+regras do servidor em que entrar.
 
 ## 5. O que o HLMP não faz e para que é proibido usá-lo
 
@@ -195,15 +190,15 @@ envie dados pessoais, senhas ou dados de jogadores ao entrar em contato.
 
 - **What it is:** HLMP is a free, open-source mod and toolset (dedicated server, server panel, launcher and client
   mod) that creates and manages multiplayer servers on top of Hogwarts Legacy. It is **not** the game or the game
-  client, does not include or distribute any game files, and only works with a legitimate copy of the game that
-  the user bought and installed.
+  client, does not include, provide or distribute the game or any game files, and runs on top of the game the
+  user already has installed.
 - **License:** MIT or Apache-2.0, at your option. You may download, use, study, fork, modify, redistribute and
   build on it, including private or public servers and derivative projects. Contributions are dual-licensed under
   the same terms, with no additional conditions.
 - **No affiliation:** not affiliated with, endorsed or sponsored by Warner Bros. Games, Avalanche Software,
   Wizarding World, J.K. Rowling, Epic Games, Valve or any store. Trademarks belong to their owners and are used
   only to identify the game (nominative use).
-- **Your responsibility:** comply with the game's and the store's EULA and terms. HLMP must not be used to bypass
+- **Your responsibility:** you are responsible for how you use HLMP. It must not be used to bypass
   DRM, pirate content, affect official online services or stores, cheat against others in official services, or
   collect player data without consent. No telemetry: data only goes to the server the player chose.
 - **Third-party servers:** whoever hosts a server is solely responsible for it, including player data and laws
