@@ -15,6 +15,9 @@ entregue com "compila, mas não foi validado no jogo" e diga como validar.
 
 1. **Saves do usuário:** `%LOCALAPPDATA%\Phoenix\Saved` nunca é apagado nem editado à mão. Backup conferido por
    SHA-256 antes; restauração e conferência depois (`saves.py`). Arquivos novos são movidos para dentro do backup.
+   O backup vai numa pasta própria (`$TEMP/hlmp-saves-<data>`), **nunca** dentro de uma pasta de compilação
+   (`E:/hlmp-targets/*`, `target/`): elas são limpas para liberar disco, e um backup guardado lá já se perdeu
+   no meio de um teste (18/12/2026), sem como restaurar `SaveGameList.sav` e `SavedUserOptions.sav`.
 2. **Servidor próprio:** `test-server.ps1` sobe em `127.0.0.1:17777`, banco em memória, sem UPnP nem IP público, numa
    pasta temporária. Agente em paralelo: a porta da área no quadro (`-Port 17980` → pasta `%TEMP%\hlmp-teste-17980`),
    repetida no `stop`. Nunca use `builds\server`, `data\` de ninguém nem a porta de um servidor em uso.
