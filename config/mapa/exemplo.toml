@@ -55,17 +55,17 @@ center = [357102.0, -455967.0, -78069.0]    # origem: o centro da zona
 radius = 2500.0                             # alcance: 25 m em volta do centro
 safe = true            # ninguém sofre dano aqui dentro, nem de criaturas
 announce = true        # mostra "Você entrou em Praça do Encontro. Área segura."
-respawn = [357102.0, -455967.0, -78069.0]   # destino: quem cai aqui dentro reaparece no centro
+respawn = [385800.0, -522267.0, -81969.0]   # destino: quem cai aqui dentro reaparece no centro
 
-[[zone]]
-id = "arena_de_duelos"
-name = "Arena de Duelos"
-shape = "box"
-center = [361000.0, -455967.0, -78069.0]    # origem: o centro do retângulo
-size = [3000.0, 2000.0]   # alcance: [largura, profundidade] em cm
-yaw = 30.0                # giro do retângulo, em graus
-pvp = "pvp"               # "no_pvp", "pvp" ou "pvp_enforced"; ausente = o do servidor
-priority = 1              # sobreposta a outra zona, vale a de maior prioridade
+# [[zone]]
+# id = "arena_de_duelos"
+# name = "Arena de Duelos"
+# shape = "box"
+# center = [361000.0, -455967.0, -78069.0]    # origem: o centro do retângulo
+# size = [3000.0, 2000.0]   # alcance: [largura, profundidade] em cm
+# yaw = 30.0                # giro do retângulo, em graus
+# pvp = "pvp"               # "no_pvp", "pvp" ou "pvp_enforced"; ausente = o do servidor
+# priority = 1              # sobreposta a outra zona, vale a de maior prioridade
 # sem respawn: quem cai na arena segue a ordem acima (nascimento padrão, respawn_point, onde caiu)
 
 # ---------------------------------------------------------------------------------------------
@@ -74,53 +74,53 @@ priority = 1              # sobreposta a outra zona, vale a de maior prioridade
 # `archetype` é a classe do jogo que o mod cria. Precisa existir no jogo (o servidor só confere o
 # formato); o editor do painel lista as conhecidas.
 
-[[object]]
-id = "caixotes_da_praca"
-type = "prop"
-name = "Caixotes"
-archetype = "BP_Crates_B_C"
-position = [357600.0, -455600.0, -78069.0]
-rotation = [0.0, 45.0, 0.0]   # [pitch, yaw, roll] em graus
+# [[object]]
+# id = "caixotes_da_praca"
+# type = "prop"
+# name = "Caixotes"
+# archetype = "BP_Crates_B_C"
+# position = [357600.0, -455600.0, -78069.0]
+# rotation = [0.0, 45.0, 0.0]   # [pitch, yaw, roll] em graus
 
-[[object]]
-id = "porta_do_deposito"
-type = "door"
-name = "Porta do depósito"
-archetype = "BP_Door_Template_C"
-position = [356500.0, -456400.0, -78069.0]
-rotation = [0.0, 90.0, 0.0]
-[object.door]
-locked = true                  # trancada: só abre com a chave, o nível ou um mod/admin
-key_item = "osso_de_troll"     # item de content/ que serve de chave (continua no inventário)
-auto_close_secs = 30           # fecha (e tranca de novo) sozinha depois de 30 s aberta
+# [[object]]
+# id = "porta_do_deposito"
+# type = "door"
+# name = "Porta do depósito"
+# archetype = "BP_Door_Template_C"
+# position = [356500.0, -456400.0, -78069.0]
+# rotation = [0.0, 90.0, 0.0]
+# [object.door]
+# locked = true                  # trancada: só abre com a chave, o nível ou um mod/admin
+# key_item = "osso_de_troll"     # item de content/ que serve de chave (continua no inventário)
+# auto_close_secs = 30           # fecha (e tranca de novo) sozinha depois de 30 s aberta
 
-[[object]]
-id = "bau_do_viajante"
-type = "chest"
-name = "Baú do viajante"
-archetype = "BP_M_TreasureChest_C"
-position = [357900.0, -456300.0, -78069.0]
-[object.chest]
-loot = [
-  { item = "pocao_wiggenweld", chance = 1.0, min = 1, max = 2 },
-  { item = "seda_de_aranha", chance = 0.3, min = 1, max = 1 },
-]
-gold = { min = 10, max = 25 }
-respawn_secs = 900     # cada conta saqueia de novo depois de 15 min (0 = uma vez só)
-shared = false         # cada conta tem o seu saque
+# [[object]]
+# id = "bau_do_viajante"
+# type = "chest"
+# name = "Baú do viajante"
+# archetype = "BP_M_TreasureChest_C"
+# position = [357900.0, -456300.0, -78069.0]
+# [object.chest]
+# loot = [
+#   { item = "pocao_wiggenweld", chance = 1.0, min = 1, max = 2 },
+#   { item = "seda_de_aranha", chance = 0.3, min = 1, max = 1 },
+# ]
+# gold = { min = 10, max = 25 }
+# respawn_secs = 900     # cada conta saqueia de novo depois de 15 min (0 = uma vez só)
+# shared = false         # cada conta tem o seu saque
 
-[[object]]
-id = "bau_do_campeao"
-type = "chest"
-name = "Baú do campeão"
-archetype = "BP_M_TreasureChest_C"
-position = [361000.0, -455967.0, -78069.0]
-[object.chest]
-loot = [{ item = "pocao_edurus", chance = 1.0, min = 1, max = 1 }]
-gold = { min = 50, max = 50 }
-respawn_secs = 600
-shared = true          # um saque para todos: o primeiro que abrir leva
-level_required = 5
+# [[object]]
+# id = "bau_do_campeao"
+# type = "chest"
+# name = "Baú do campeão"
+# archetype = "BP_M_TreasureChest_C"
+# position = [361000.0, -455967.0, -78069.0]
+# [object.chest]
+# loot = [{ item = "pocao_edurus", chance = 1.0, min = 1, max = 1 }]
+# gold = { min = 50, max = 50 }
+# respawn_secs = 600
+# shared = true          # um saque para todos: o primeiro que abrir leva
+# level_required = 5
 
 [[object]]
 id = "placa_da_praca"
@@ -151,7 +151,7 @@ cooldown_secs = 5
 [[teleport]]
 id = "hogsmeade_para_praca"
 name = "Para a Praça do Encontro"
-position = [385700.0, -521400.0, -81896.0]       # origem: centro da área de entrada, em Hogsmeade
+position = [385800.0, -522500.0, -81996.0]       # origem: centro da área de entrada, em Hogsmeade
 radius = 150.0                                   # alcance: 1,5 m em volta da origem (esfera)
 destination = [357102.0, -456200.0, -78069.0]    # destino: na praça, 5 m do teleporte de ida
 destination_yaw = 90.0                           # e virado para o centro da praça (+Y)
@@ -165,24 +165,24 @@ cooldown_secs = 5
 # A viagem sai de qualquer lugar, pelo menu de viagem (F8), para um ponto já descoberto.
 
 # Ponto SEM arrival: o jogador chega no próprio marcador.
-[[waypoint]]
-id = "praca_do_encontro"
-name = "Praça do Encontro"
-position = [357102.0, -455967.0, -78069.0]   # origem: o marcador, no centro da praça
-                                             # alcance: discover_radius ausente = 8 m (padrão)
-unlocked = true                              # ...mas já vem descoberto para todos
-                                             # destino: sem arrival = o marcador, com o yaw (0)
+# [[waypoint]]
+# id = "praca_do_encontro"
+# name = "Praça do Encontro"
+# position = [357102.0, -455967.0, -78069.0]   # origem: o marcador, no centro da praça
+#                                              # alcance: discover_radius ausente = 8 m (padrão)
+# unlocked = true                              # ...mas já vem descoberto para todos
+#                                              # destino: sem arrival = o marcador, com o yaw (0)
 
 # Ponto COM arrival: o jogador chega 3 m ao lado do marcador, não dentro dele.
-[[waypoint]]
-id = "hogsmeade"
-name = "Hogsmeade"
-position = [385297.0, -521900.0, -81896.0]   # origem: o braseiro que marca o ponto
-yaw = 180.0                                  # giro do braseiro
-discover_radius = 1500.0                     # alcance: descobre a 15 m do braseiro (no plano)
-arrival = [385297.0, -521600.0, -81896.0]    # destino: 3 m do braseiro (em +Y), fora dele
-arrival_yaw = 90.0                           # virado para +Y: de costas para o braseiro
-archetype = "BP_FastTravel_Brazier_C"
+# [[waypoint]]
+# id = "hogsmeade"
+# name = "Hogsmeade"
+# position = [385297.0, -521900.0, -81896.0]   # origem: o braseiro que marca o ponto
+# yaw = 180.0                                  # giro do braseiro
+# discover_radius = 1500.0                     # alcance: descobre a 15 m do braseiro (no plano)
+# arrival = [385297.0, -521600.0, -81896.0]    # destino: 3 m do braseiro (em +Y), fora dele
+# arrival_yaw = 90.0                           # virado para +Y: de costas para o braseiro
+# archetype = "BP_FastTravel_Brazier_C"
 
 # ---------------------------------------------------------------------------------------------
 # Spawns do mapa: criaturas e NPCs de content/ colocados por este mapa (mesmo formato)
