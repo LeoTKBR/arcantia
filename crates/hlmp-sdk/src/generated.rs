@@ -17136,6 +17136,41 @@ pub mod persistentdata {
 
 /// Pacote UE `Phoenix`.
 pub mod phoenix {
+    /// `Enum Phoenix.EDoorState` (`uint8`).
+    ///
+    /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
+    #[repr(transparent)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct EDoorState(pub u8);
+    impl EDoorState {
+        pub const Locked: Self = Self(0);
+        pub const Unlocked: Self = Self(1);
+        pub const Open: Self = Self(2);
+        pub const OpenEvenIfStreaming: Self = Self(3);
+        pub const Sealed: Self = Self(4);
+        pub const EDoorState_MAX: Self = Self(5);
+        /// Nome da variante, se conhecido.
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("Locked"),
+                1 => Some("Unlocked"),
+                2 => Some("Open"),
+                3 => Some("OpenEvenIfStreaming"),
+                4 => Some("Sealed"),
+                5 => Some("EDoorState_MAX"),
+                _ => None,
+            }
+        }
+    }
+    impl core::fmt::Debug for EDoorState {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            match self.name() {
+                Some(n) => write!(f, "EDoorState::{n}"),
+                None => write!(f, "EDoorState({})", self.0),
+            }
+        }
+    }
+
     /// `Enum Phoenix.EEdgeState` (`uint8`).
     ///
     /// Newtype em vez de `enum` Rust: valores desconhecidos lidos da memória não causam UB.
@@ -21333,6 +21368,260 @@ pub mod phoenix {
                 name: "ActivateAutoTargetSense",
                 signature: "void ActivateAutoTargetSense(bool bFlag, bool bForce)",
                 flags: "Final|Native|Public|BlueprintCallable",
+            };
+        }
+    }
+
+    /// `Class Phoenix.Door` (`ADoor`) — tamanho `0x530`, herda de `Phoenix.Lockable`.
+    ///
+    /// Origem: `Phoenix_classes.h`.
+    pub mod door {
+        pub const PACKAGE: &str = "Phoenix";
+        pub const NAME: &str = "Door";
+        pub const FULL_NAME: &str = "Phoenix.Door";
+        pub const CPP_NAME: &str = "ADoor";
+        pub const OBJECT_PATH: Option<&str> = Some("/Script/Phoenix.Door");
+        pub const SIZE: usize = 0x530;
+        pub const SUPER: Option<&str> = Some("Phoenix.Lockable");
+        /// Offsets dos campos próprios (não inclui os herdados: veja `SUPER`).
+        pub mod offsets {
+            /// `int32_t EnvInt` (`0x4` bytes)
+            pub const ENV_INT: usize = 0x2ac;
+            /// `int32_t PropIndex` (`0x4` bytes)
+            pub const PROP_INDEX: usize = 0x2b0;
+            /// `struct TMap<struct TSoftObjectPtr<UStaticMesh>, bool> MeshSelect` (`0x50` bytes)
+            pub const MESH_SELECT: usize = 0x2b8;
+            /// `bool UseDoorFrame` (`0x1` bytes)
+            pub const USE_DOOR_FRAME: usize = 0x308;
+            /// `struct ADoor* ChildDoor` (`0x8` bytes)
+            pub const CHILD_DOOR: usize = 0x310;
+            /// `bool RegisterNamedDoor` (`0x1` bytes)
+            pub const REGISTER_NAMED_DOOR: usize = 0x318;
+            /// `struct FName BeaconableObjectID` (`0x8` bytes)
+            pub const BEACONABLE_OBJECT_ID: usize = 0x31c;
+            /// `bool Open` (`0x1` bytes)
+            pub const OPEN: usize = 0x324;
+            /// `bool KeepDoorOpen` (`0x1` bytes)
+            pub const KEEP_DOOR_OPEN: usize = 0x325;
+            /// `bool DefaultOpenDoorForward` (`0x1` bytes)
+            pub const DEFAULT_OPEN_DOOR_FORWARD: usize = 0x326;
+            /// `float TimeToOpenDoor` (`0x4` bytes)
+            pub const TIME_TO_OPEN_DOOR: usize = 0x328;
+            /// `float TimeToKeepDoorOpen` (`0x4` bytes)
+            pub const TIME_TO_KEEP_DOOR_OPEN: usize = 0x32c;
+            /// `float TimeToHoldDoorWhenInVolume` (`0x4` bytes)
+            pub const TIME_TO_HOLD_DOOR_WHEN_IN_VOLUME: usize = 0x330;
+            /// `float TimeToCloseDoor` (`0x4` bytes)
+            pub const TIME_TO_CLOSE_DOOR: usize = 0x334;
+            /// `float BaseCharacterSpeed` (`0x4` bytes)
+            pub const BASE_CHARACTER_SPEED: usize = 0x338;
+            /// `float BaseHingeDistanceRatio` (`0x4` bytes)
+            pub const BASE_HINGE_DISTANCE_RATIO: usize = 0x33c;
+            /// `float MinOpenSpeedMultiplier` (`0x4` bytes)
+            pub const MIN_OPEN_SPEED_MULTIPLIER: usize = 0x340;
+            /// `float MaxOpenSpeedMultiplier` (`0x4` bytes)
+            pub const MAX_OPEN_SPEED_MULTIPLIER: usize = 0x344;
+            /// `float MinDoorAngle` (`0x4` bytes)
+            pub const MIN_DOOR_ANGLE: usize = 0x348;
+            /// `float MaxDoorAngle` (`0x4` bytes)
+            pub const MAX_DOOR_ANGLE: usize = 0x34c;
+            /// `float SecondsToDelayClosing` (`0x4` bytes)
+            pub const SECONDS_TO_DELAY_CLOSING: usize = 0x350;
+            /// `bool AllowNPCToPassThroughLockedDoor` (`0x1` bytes)
+            pub const ALLOW_NPC_TO_PASS_THROUGH_LOCKED_DOOR: usize = 0x354;
+            /// `bool BlockNPCsIfLocked` (`0x1` bytes)
+            pub const BLOCK_NP_CS_IF_LOCKED: usize = 0x355;
+            /// `bool SlowPlayerInFrontOfDoor` (`0x1` bytes)
+            pub const SLOW_PLAYER_IN_FRONT_OF_DOOR: usize = 0x356;
+            /// `int64_t Expiry Time` (`0x8` bytes)
+            pub const EXPIRY_TIME: usize = 0x358;
+            /// `bool ForceTickEnabled` (`0x1` bytes)
+            pub const FORCE_TICK_ENABLED: usize = 0x360;
+            /// `bool bNeverBlockNavGuide` (`0x1` bytes)
+            pub const B_NEVER_BLOCK_NAV_GUIDE: usize = 0x361;
+            /// `struct AAkAcousticPortal* AcousticPortal` (`0x8` bytes)
+            pub const ACOUSTIC_PORTAL: usize = 0x368;
+            /// `struct ARenderSettingsCustomBlendDomainVolume* RenderSettingsCustomBlendDomainVolumeAttached` (`0x8` bytes)
+            pub const RENDER_SETTINGS_CUSTOM_BLEND_DOMAIN_VOLUME_ATTACHED: usize = 0x370;
+            /// `struct ALerpVolume* LerpVolumeAttached` (`0x8` bytes)
+            pub const LERP_VOLUME_ATTACHED: usize = 0x378;
+            /// `struct UAkAudioEvent* OpeningSound` (`0x8` bytes)
+            pub const OPENING_SOUND: usize = 0x380;
+            /// `struct UAkAudioEvent* OpenedSound` (`0x8` bytes)
+            pub const OPENED_SOUND: usize = 0x388;
+            /// `struct UAkAudioEvent* ClosingSound` (`0x8` bytes)
+            pub const CLOSING_SOUND: usize = 0x390;
+            /// `struct UAkAudioEvent* ClosedSound` (`0x8` bytes)
+            pub const CLOSED_SOUND: usize = 0x398;
+            /// `struct UAkAudioEvent* BellSound` (`0x8` bytes)
+            pub const BELL_SOUND: usize = 0x3a0;
+            /// `bool FrontCaresAboutStreaming` (`0x1` bytes)
+            pub const FRONT_CARES_ABOUT_STREAMING: usize = 0x3a8;
+            /// `bool BackCaresAboutStreaming` (`0x1` bytes)
+            pub const BACK_CARES_ABOUT_STREAMING: usize = 0x3a9;
+            /// `bool FrontIsExterior` (`0x1` bytes)
+            pub const FRONT_IS_EXTERIOR: usize = 0x3aa;
+            /// `bool BackIsExterior` (`0x1` bytes)
+            pub const BACK_IS_EXTERIOR: usize = 0x3ab;
+            /// `struct UCurveFloat* OpenCurve` (`0x8` bytes)
+            pub const OPEN_CURVE: usize = 0x3b0;
+            /// `struct UCurveFloat* CloseCurve` (`0x8` bytes)
+            pub const CLOSE_CURVE: usize = 0x3b8;
+            /// `enum class EDoorCurveAdjustment CloseDoorCurveAdjustment` (`0x1` bytes)
+            pub const CLOSE_DOOR_CURVE_ADJUSTMENT: usize = 0x3c0;
+            /// `struct UStaticMeshComponent* DoorMesh` (`0x8` bytes)
+            pub const DOOR_MESH: usize = 0x3c8;
+            /// `struct UStaticMeshComponent* FrameMesh` (`0x8` bytes)
+            pub const FRAME_MESH: usize = 0x3d0;
+            /// `struct UOdcObstacleComponent* NavObstacle` (`0x8` bytes)
+            pub const NAV_OBSTACLE: usize = 0x3d8;
+            /// `struct UArrowComponent* ForwardArrow` (`0x8` bytes)
+            pub const FORWARD_ARROW: usize = 0x3e0;
+            /// `struct UOdcObstacleComponent* ClosedDoorNavObstacle` (`0x8` bytes)
+            pub const CLOSED_DOOR_NAV_OBSTACLE: usize = 0x3e8;
+            /// `struct UDoorBoxComponent* EnterTrigger` (`0x8` bytes)
+            pub const ENTER_TRIGGER: usize = 0x3f0;
+            /// `struct UDoorBoxComponent* ExitTrigger` (`0x8` bytes)
+            pub const EXIT_TRIGGER: usize = 0x3f8;
+            /// `struct UDoorBoxComponent* PlayerNearTrigger` (`0x8` bytes)
+            pub const PLAYER_NEAR_TRIGGER: usize = 0x400;
+            /// `struct UDoorBoxComponent* PlayerCollision` (`0x8` bytes)
+            pub const PLAYER_COLLISION: usize = 0x408;
+            /// `struct UWidgetComponent* WidgetComponentSpinner` (`0x8` bytes)
+            pub const WIDGET_COMPONENT_SPINNER: usize = 0x410;
+            /// `struct FMulticastSparseDelegate OnPlayerOpenedDoor` (`0x1` bytes)
+            pub const ON_PLAYER_OPENED_DOOR: usize = 0x418;
+            /// `struct FMulticastSparseDelegate OnPlayerClosedDoor` (`0x1` bytes)
+            pub const ON_PLAYER_CLOSED_DOOR: usize = 0x419;
+            /// `struct FMulticastSparseDelegate OnAnyActorOpenedDoor` (`0x1` bytes)
+            pub const ON_ANY_ACTOR_OPENED_DOOR: usize = 0x41a;
+            /// `struct FMulticastSparseDelegate OnAnyActorClosedDoor` (`0x1` bytes)
+            pub const ON_ANY_ACTOR_CLOSED_DOOR: usize = 0x41b;
+            /// `struct UFastTravelForDoorsComponent* FastTravelComponent` (`0x8` bytes)
+            pub const FAST_TRAVEL_COMPONENT: usize = 0x428;
+        }
+        /// Funções refletidas (chamadas via `ProcessEvent`, resolvidas por nome).
+        pub mod functions {
+            /// `void SwingDoorFinished()` — `(Final|Native|Private)`
+            pub const SWING_DOOR_FINISHED: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.SwingDoorFinished",
+                owner: "Phoenix.Door",
+                name: "SwingDoorFinished",
+                signature: "void SwingDoorFinished()",
+                flags: "Final|Native|Private",
+            };
+            /// `void SetState(enum class EDoorState DoorState, bool LockVisible, bool PlaySoundsAndEffects)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const SET_STATE: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.SetState",
+                owner: "Phoenix.Door",
+                name: "SetState",
+                signature: "void SetState(enum class EDoorState DoorState, bool LockVisible, bool PlaySoundsAndEffects)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void SetLockLevel(struct UObject* Caller, int32_t int)` — `(Native|Public|BlueprintCallable)`
+            pub const SET_LOCK_LEVEL: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.SetLockLevel",
+                owner: "Phoenix.Door",
+                name: "SetLockLevel",
+                signature: "void SetLockLevel(struct UObject* Caller, int32_t int)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void SetKeepDoorOpen(bool InKeepDoorOpen)` — `(Final|Native|Protected|BlueprintCallable)`
+            pub const SET_KEEP_DOOR_OPEN: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.SetKeepDoorOpen",
+                owner: "Phoenix.Door",
+                name: "SetKeepDoorOpen",
+                signature: "void SetKeepDoorOpen(bool InKeepDoorOpen)",
+                flags: "Final|Native|Protected|BlueprintCallable",
+            };
+            /// `void RotateDoorToAlpha(float Alpha)` — `(Final|Native|Private)`
+            pub const ROTATE_DOOR_TO_ALPHA: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.RotateDoorToAlpha",
+                owner: "Phoenix.Door",
+                name: "RotateDoorToAlpha",
+                signature: "void RotateDoorToAlpha(float Alpha)",
+                flags: "Final|Native|Private",
+            };
+            /// `void OpenDoor(bool KeepOpen, float InSecondsToDelayClosing, bool bPushedOpen, enum class EOpenDoorDirection Direction, bool AllowStreamingDoorsToKeepOpen)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const OPEN_DOOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.OpenDoor",
+                owner: "Phoenix.Door",
+                name: "OpenDoor",
+                signature: "void OpenDoor(bool KeepOpen, float InSecondsToDelayClosing, bool bPushedOpen, enum class EOpenDoorDirection Direction, bool AllowStreamingDoorsToKeepOpen)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void OnPlayerNearTriggerBeginOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex, bool bFromSweep, struct FHitResult& SweepResult)` — `(Final|Native|Private|HasOutParms)`
+            pub const ON_PLAYER_NEAR_TRIGGER_BEGIN_OVERLAP: crate::FunctionRef =
+                crate::FunctionRef {
+                    full_name: "Function Phoenix.Door.OnPlayerNearTriggerBeginOverlap",
+                    owner: "Phoenix.Door",
+                    name: "OnPlayerNearTriggerBeginOverlap",
+                    signature: "void OnPlayerNearTriggerBeginOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex, bool bFromSweep, struct FHitResult& SweepResult)",
+                    flags: "Final|Native|Private|HasOutParms",
+                };
+            /// `void OnEnterTriggerEndOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex)` — `(Final|Native|Private)`
+            pub const ON_ENTER_TRIGGER_END_OVERLAP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.OnEnterTriggerEndOverlap",
+                owner: "Phoenix.Door",
+                name: "OnEnterTriggerEndOverlap",
+                signature: "void OnEnterTriggerEndOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex)",
+                flags: "Final|Native|Private",
+            };
+            /// `void OnEnterTriggerBeginOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex, bool bFromSweep, struct FHitResult& SweepResult)` — `(Final|Native|Private|HasOutParms)`
+            pub const ON_ENTER_TRIGGER_BEGIN_OVERLAP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.OnEnterTriggerBeginOverlap",
+                owner: "Phoenix.Door",
+                name: "OnEnterTriggerBeginOverlap",
+                signature: "void OnEnterTriggerBeginOverlap(struct UPrimitiveComponent* OverlappedComp, struct AActor* ActorInTrigger, struct UPrimitiveComponent* OtherComp, int32_t OtherBodyIndex, bool bFromSweep, struct FHitResult& SweepResult)",
+                flags: "Final|Native|Private|HasOutParms",
+            };
+            /// `void ObjectPickedUp(struct UObject* Caller)` — `(Final|Native|Public|BlueprintCallable)`
+            pub const OBJECT_PICKED_UP: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.ObjectPickedUp",
+                owner: "Phoenix.Door",
+                name: "ObjectPickedUp",
+                signature: "void ObjectPickedUp(struct UObject* Caller)",
+                flags: "Final|Native|Public|BlueprintCallable",
+            };
+            /// `void DestroyWidgetComponentSpinner()` — `(Final|Native|Private)`
+            pub const DESTROY_WIDGET_COMPONENT_SPINNER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.DestroyWidgetComponentSpinner",
+                owner: "Phoenix.Door",
+                name: "DestroyWidgetComponentSpinner",
+                signature: "void DestroyWidgetComponentSpinner()",
+                flags: "Final|Native|Private",
+            };
+            /// `void CloseDoor(bool ForceClose)` — `(Native|Public|BlueprintCallable)`
+            pub const CLOSE_DOOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.CloseDoor",
+                owner: "Phoenix.Door",
+                name: "CloseDoor",
+                signature: "void CloseDoor(bool ForceClose)",
+                flags: "Native|Public|BlueprintCallable",
+            };
+            /// `void BlockPlayer(bool ShouldBlock)` — `(Final|Native|Private|BlueprintCallable)`
+            pub const BLOCK_PLAYER: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.BlockPlayer",
+                owner: "Phoenix.Door",
+                name: "BlockPlayer",
+                signature: "void BlockPlayer(bool ShouldBlock)",
+                flags: "Final|Native|Private|BlueprintCallable",
+            };
+            /// `void BlockOrUnblockDoor()` — `(Final|Native|Private|BlueprintCallable)`
+            pub const BLOCK_OR_UNBLOCK_DOOR: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.BlockOrUnblockDoor",
+                owner: "Phoenix.Door",
+                name: "BlockOrUnblockDoor",
+                signature: "void BlockOrUnblockDoor()",
+                flags: "Final|Native|Private|BlueprintCallable",
+            };
+            /// `void BlockNavMesh(bool ShouldBlock, enum class EBlockNavMeshOverride Override)` — `(Final|Native|Private|BlueprintCallable)`
+            pub const BLOCK_NAV_MESH: crate::FunctionRef = crate::FunctionRef {
+                full_name: "Function Phoenix.Door.BlockNavMesh",
+                owner: "Phoenix.Door",
+                name: "BlockNavMesh",
+                signature: "void BlockNavMesh(bool ShouldBlock, enum class EBlockNavMeshOverride Override)",
+                flags: "Final|Native|Private|BlueprintCallable",
             };
         }
     }
@@ -33703,6 +33992,7 @@ pub mod types {
     pub use super::engine::EAutoPossessAI;
     pub use super::engine::EMovementMode;
     pub use super::engine::ESpawnActorCollisionHandlingMethod;
+    pub use super::phoenix::EDoorState;
     pub use super::phoenix::EEdgeState;
     pub use super::phoenix::EGearHouseID;
     pub use super::phoenix::ESaveBlockReason;

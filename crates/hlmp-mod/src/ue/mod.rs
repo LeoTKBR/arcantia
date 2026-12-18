@@ -693,6 +693,37 @@ impl Engine {
             .collect()
     }
 
+    /// Nomes curtos de `class` e das ancestrais, da mais específica à mais geral (`BP_Door_C`,
+    /// `PadlockDoor`, `Door`, `Lockable`, `Actor`, `Object`). Só leituras conferidas.
+    pub fn class_chain_names(&self, class: ObjectPtr) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut current = class;
+        while current != 0 && out.len() < 64 {
+            // SAFETY: `name_of` confere cada leitura; a cadeia vem de `SuperStruct`.
+            match unsafe { self.name_of(current) } {
+                Some(name) => out.push(name),
+                None => break,
+            }
+            current = read_checked(current + reflection::USTRUCT_SUPER).unwrap_or(0);
+        }
+        out
+    }
+
+    /// `class` é `parent` ou deriva dele (cadeia de `SuperStruct`, leituras conferidas).
+    pub fn class_is_child_of(&self, class: ObjectPtr, parent: ObjectPtr) -> bool {
+        let mut current = class;
+        for _ in 0..64 {
+            if current == 0 {
+                return false;
+            }
+            if current == parent {
+                return true;
+            }
+            current = read_checked(current + reflection::USTRUCT_SUPER).unwrap_or(0);
+        }
+        false
+    }
+
     /// `true` se `class` ou uma ancestral tem um nome curto aceito por `rule`.
     ///
     /// # Safety

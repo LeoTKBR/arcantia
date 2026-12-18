@@ -215,6 +215,23 @@ pub(super) fn set_pose_now(
     frame.get_bool("ReturnValue")
 }
 
+/// Vira o controle (e com ele a câmera) para `yaw` (`Controller.SetControlRotation`). Game
+/// thread; controle vivo (conferido pelo chamador).
+pub(super) fn set_control_yaw_now(engine: &Engine, controller: ObjectPtr, yaw: f32) -> Result<()> {
+    let mut frame = engine.frame(&engine::controller::functions::SET_CONTROL_ROTATION)?;
+    frame.set(
+        "NewRotation",
+        FRotator {
+            pitch: 0.0,
+            yaw,
+            roll: 0.0,
+        },
+    )?;
+    // SAFETY: game thread; o chamador conferiu que o controle está vivo.
+    unsafe { engine.invoke(controller, &mut frame) };
+    Ok(())
+}
+
 /// Lê o corpo e o visual do personagem local.
 pub(super) fn capture_look_now(
     engine: &Engine,

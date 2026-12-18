@@ -109,7 +109,7 @@ na game thread, a fila de `run_on_game_thread` é drenada (sem reentrância, com
 
 Use a fila para: spawn/destroy de atores, `K2_SetActorLocationAndRotation`, qualquer `ProcessEvent`.
 
-Além da fila, o detour tem **observadores** (`hooks::watch(função, handler, Pre|Post)`, até 4 de cada): o
+Além da fila, o detour tem **observadores** (`hooks::watch(função, handler, Pre|Post)`, até 8 de cada, `WATCH_SLOTS`): o
 handler recebe `this` e o bloco de parâmetros da chamada do jogo, roda na game thread com proteção contra
 reentrância e `catch_unwind`, e só copia valores. Usados por:
 
@@ -181,8 +181,9 @@ personagem) e o runtime reconcilia bonecos e entidades: remove quem não está m
 ## Bonecos de jogadores e entidades
 
 Lógica pura em `sync/` (testada): `sync::puppets::PuppetRegistry` (o que deveria existir, falhas com nova
-tentativa em 5 s até 3 vezes, criação limitada por `SpawnBudget`), `sync::interp::InterpBuffer` genérico
-(jogadores e entidades), `sync::anim` (locomoção) e `sync::entities` (até 1024 entidades). A parte do jogo
+tentativa em 5 s até 3 vezes, criação limitada por `SpawnBudget`), `sync::interp` (`InterpBuffer`/`Track`,
+genéricos para jogadores e entidades), `sync::playout::Playout` (que instante do servidor mostrar),
+`sync::anim` (locomoção) e `sync::entities` (até 1024 entidades). A parte do jogo
 fica em `game/ue_bridge/puppets.rs` e manda **um lote por tick** para a game thread (destruir → visual →
 criar → efeitos → mover), com orçamento de 1 ms (movimentos excedentes ficam para o próximo tick) e sem
 acumular lotes enquanto a game thread está parada.
@@ -200,6 +201,14 @@ acumular lotes enquanto a game thread está parada.
 | Destruir | `Actor.K2_DestroyActor` ao sair, ao desconectar e quando a entidade some |
 | Troca de mapa | `runtime::world::WorldTracker` → `on_world_unloaded`: os ponteiros são esquecidos e os bonecos recriados |
 | Nome sobre a cabeça | `HUD.Project` acima da cabeça, até `nameplate_distance` cm; inimigos em vermelho |
+
+**Fluidez (interpolação e atraso).** Os estados remotos são posicionados no **tempo do tick do servidor** (não no
+instante de chegada): `Playout` mede o atraso de cada datagrama e mostra `agora − atraso`, com o atraso = 1 tick +
+jitter p95 + 10 ms, entre 40 e 400 ms (`interpolation_delay_ms` é só o valor inicial), corrigido em ±10% de
+velocidade. Entre dois estados, curva de Hermite com a velocidade relatada (jogadores) ou estimada (entidades);
+depois do último, extrapolação que desacelera até parar (até 250 ms); um estado que contradiz a extrapolação vira
+desvio que some em 100 ms. Teleporte (> 6000 cm/s), volta depois de 3 s sem estados e desvio > 5 m trocam na hora.
+Parâmetros, medições e o que observar no jogo: [desempenho.md](desempenho.md).
 
 **Animação das criaturas (`sync/clips.rs`).** O jogo carrega as animações da espécie junto com a classe. Cerca de
 2 s depois de criar o boneco, o mod lista os `AnimSequence` do mesmo esqueleto e escolhe pelo nome parado, andar,
@@ -255,6 +264,62 @@ ambiente, inimigos dos encontros). Para o servidor essa gente não existe e aind
   da viagem rápida no teste. Bonecos do mod nunca são tocados (precisam aparecer em duas varreduras seguidas e não
   estar no registro de bonecos).
 
+## Mapa do servidor no cliente (protocolo v6)
+
+O servidor publica um mapa próprio (objetos, regras para os atores do jogo, pontos de viagem e zonas); o mod só
+executa. O estado fica no `sync::map::ServerMap` (puro, testado) e o jogo é tocado pelos métodos v6 do
+`GameBridge` (`game/ue_bridge/map.rs` e `population.rs`).
+
+| Mensagem do servidor | No cliente |
+|---|---|
+| `MapObjectsSpawned` / `MapObjectsDespawned` | entra/sai do `ServerMap`; republicação = despawn + spawn (o ator antigo é destruído e um novo é criado) |
+| `MapObjectChanged{object,state}` | estado novo (porta aberta/fechada/trancada, baú saqueado) vai para o ator, mesmo se ele ainda estiver nascendo |
+| `NativeRules` | **substitui** as regras anteriores; a população refaz a varredura na hora |
+| `Waypoints` | lista completa; o menu de viagem mostra só os `discovered` |
+| `Teleported{position,yaw,reason}` | move o personagem (`teleport_local`: perto, direto; longe, pela viagem do jogo) e vira a câmera (`Controller.SetControlRotation`); o envio de posição espera chegar (até 10 s) |
+| `ZoneChanged` | faixa no centro da tela por 4 s: "Área segura" ou "PvP: desligado/ligado/ligado, abates valem XP"; ao sair, "Saindo de ..." |
+| `MapExportRequest{request,radius}` | varredura dos atores em volta (thread à parte) e resposta em pedaços `MapExport` |
+
+**Objetos.** Fila com orçamento: no máximo `map_spawns_per_tick` criações e 16 destruições por tick; até 4096
+objetos. A classe vem do nome curto (`archetype`, ex.: `BP_Door_Template_C`): primeiro entre as carregadas
+(GObjects, fora da game thread, com cache); se não estiver carregada, pelo caminho do asset no registro de nomes,
+carregada na game thread (`KismetSystemLibrary.LoadClassAsset_Blocking`). O ator nasce com
+`GameplayStatics.BeginDeferredActorSpawnFromClass` + `FinishSpawningActor` com posição, rotação e **escala** (cada
+eixo entre 0,01 e 100) e a colisão do objeto (`SetActorEnableCollision`). `Pawn` nasce sem controlador de IA.
+Classe que não existe neste jogo: aviso no log uma vez por classe e um marcador de texto no lugar.
+Rótulos, pontos de viagem e teleportes sem ator viram texto no mundo pelo HUD (até `map_label_distance` cm).
+O mod **só destrói o que ele criou** (registro por ponteiro + nome interno do objeto); um ator nativo nunca é
+destruído. Troca de mapa: os atores somem com o mundo e o mapa todo volta para a fila; reconexão ou fim da
+sessão: tudo é destruído.
+
+**Portas.** Atores da classe `Phoenix.Door` (as portas de Blueprint, como `BP_Door_Template_C`, herdam dela):
+aberta = `Door.SetState(Open)`; fechada = `Door.CloseDoor(ForceClose)` + `SetState(Locked)` sem o cadeado à mostra
+(só o servidor abre; destrancada a porta do jogo se abriria ao encostar); trancada = o mesmo com o cadeado. Em
+qualquer porta, aberta = sem colisão. Outras classes usadas como porta só mudam a colisão.
+**Baús** não têm função nativa segura no dump (abrir é evento de Blueprint): só a dica do HUD muda.
+
+**Interagir.** `F4` vale para o que estiver mais perto, NPC ou objeto do mapa (até `interact_distance`): "Abrir
+porta", "Fechar porta", "Destrancar porta", "Abrir baú", "Viajar", "Usar" (com o nome do objeto, se houver) →
+`InteractObject`. Num ponto de viagem a tecla também abre o menu de viagem. `F8` abre o menu de viagem rápida:
+`↑`/`↓` escolhem, `Enter` ou `1`–`9` viajam (`TravelTo`), `Esc` ou `F8` fecham. O servidor decide e responde com
+`Teleported`.
+
+**Regras nativas.** Cada regra casa pelo nome da classe ou de uma ancestral (sem diferença de maiúsculas, com
+`*`); entre as que valem para a posição do ator vence a de **menor raio** (raio 0 = mapa todo), e no empate a
+**última** da lista. A regra vem **antes** do tratamento padrão da população: `Keep` deixa o ator como o jogo o
+pôs (desfaz o que o mod tinha feito: o pedido de visibilidade é retirado com
+`ManagedStateComponent.BP_FinishSettingHiddenPrioritized` e a colisão volta; a IA de um personagem escondido não volta), `Hide` = esconder (personagem)
+ou tirar de cena (o resto), `Passable` = visível e sem colisão com o jogador. Bonecos, o jogador e os atores do
+mapa (e os presos a eles) nunca são tocados.
+
+**Exportação.** Atores vivos a até `radius` cm do jogador, com a transformação da raiz (lida com
+`read_checked`; atores presos a outro ator ficam de fora, porque a posição deles é relativa). Ficam de fora os
+nossos (bonecos, atores do mapa, jogador) e a infraestrutura (`Info`, `Controller`, `HUD`,
+`PlayerCameraManager`, `Brush`, o próprio `Biped_Player`). O filtro `is_exportable` repete a validação do
+servidor (`validate::native_object`), porque um objeto inválido derruba a sessão; o envio sai do mais perto ao
+mais longe, em pedaços de até `MAP_EXPORT_CHUNK_MAX` (4 por tick), com no máximo `MAP_EXPORT_MAX` no total e
+sempre com um pedaço final `done` (mesmo vazio).
+
 ## Hora do dia e clima (#27)
 
 `sync::clock::WorldClock` extrapola a hora do `WorldTime` do servidor. A cada 30 s o mod lê a hora do jogo
@@ -296,8 +361,9 @@ nome com contorno, nível das criaturas e barra de vida de quem é hostil ou est
 | `Enter` | abre o chat / envia; `Esc` cancela |
 | `F2` | lista de jogadores |
 | `F3` | inventário |
-| `F4` | falar com o NPC mais próximo (até `interact_distance` cm) — abre diálogo/loja; `1`–`9` compra |
+| `F4` | falar com o NPC mais próximo ou usar o objeto do mapa mais próximo (porta, baú, ponto de viagem; até `interact_distance` cm) — abre diálogo/loja; `1`–`9` compra |
 | `F6` | reaparecer depois de derrotado |
+| `F8` | menu de viagem rápida (pontos descobertos); `↑`/`↓` escolhem, `Enter` ou `1`–`9` viajam |
 
 Avisos: entrada/saída, expulsão, XP e subida de nível, dano recebido, derrota/reaparecimento, itens
 recebidos, compras e recusas, avisos do servidor e mudança de clima.
@@ -305,9 +371,10 @@ recebidos, compras e recusas, avisos do servidor e mudança de clima.
 ## Testes sem o jogo
 
 `cargo test -p hlmp-mod` roda os testes unitários da parte pura (`sync/`, `hud/`, `runtime/`, `handoff/`,
-`diagnostics`) e dois testes ponta a ponta com o servidor real e pontes falsas: `tests/sync_e2e.rs` (conta
-nova, visual, posição) e `tests/gameplay_e2e.rs` (criatura replicada para o mod; feitiço "lançado" por um mod
-chega ao servidor e vira efeito visual no outro). A parte `ue/` + `game/ue_bridge/` só se valida no jogo.
+`diagnostics`) e três testes ponta a ponta com o servidor real e pontes falsas: `tests/sync_e2e.rs` (conta
+nova, visual, posição), `tests/gameplay_e2e.rs` (criatura replicada para o mod; feitiço "lançado" por um mod
+chega ao servidor e vira efeito visual no outro) e `tests/map_e2e.rs` (exportação do mapa só com objetos
+válidos; teleporte do servidor move o personagem). A parte `ue/` + `game/ue_bridge/` só se valida no jogo.
 
 ## O que já foi provado no jogo
 
@@ -339,7 +406,9 @@ Ainda **não** conferido: vendedor nativo numa estação de venda (fica visível
 carregado no teste), bloqueios de progresso (`BP_ProgressBlocker*`, `BP_ForcefieldBlocker_C`: nenhum carregado
 nos lugares testados), ataque básico (clique do mouse), Protego, duelo entre duas pessoas reais, viagem rápida
 pelo menu do mapa, montaria, carregar um save do jogo pelo menu durante a sessão, outros modelos de criatura e
-outras versões do jogo.
+outras versões do jogo. Também não conferido: **todo o mapa do servidor (v6)** — criação de objetos pela classe
+(e o carregamento de classes não carregadas), `Door.SetState`/`CloseDoor` nas portas criadas, regras nativas,
+viagem rápida pelo menu `F8`, giro da câmera no teleporte, faixa de zona e exportação.
 
 ### Como testar
 
@@ -348,7 +417,9 @@ outras versões do jogo.
    `%LOCALAPPDATA%\hlmp\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
    `names`, além de `near <raio cm> [texto]` (atores em volta do jogador, com classe, oculto e colisão) e
    `mem <endereço hex> [bytes]` (dump conferido de memória, com FNames dos pares de u32; foi assim
-   que o layout das travas foi lido). É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
+   que o layout das travas foi lido). Para o mapa: `map spawn <classe> [escala]` (cria um ator 3 m à frente),
+   `map list`, `map clear` (destrói só os do console), `export <raio cm>` (o que a exportação enviaria) e
+   `classes <regex>` (classes carregadas). É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
 3. Entrada sem cliques: `hlmp-launcher --play --server <endereço> --user <conta> --password-stdin`.
 4. Bots perto do personagem: `hlmp-bot --center=x,y,z --radius 300`.
 5. Guarde uma cópia de `%LOCALAPPDATA%\Phoenix\Saved` antes e devolva depois.
@@ -371,17 +442,19 @@ Opções do `mod.toml` (todas opcionais; valores inválidos impedem o mod de ini
 | `calibration_log` | `false` | velocidades medidas no log |
 | `idle_speed`, `jog_speed`, `sprint_speed` | 10, 250, 550 | limiares de movimento (cm/s) |
 | `sync_rate` | 30 | ticks por segundo do runtime |
-| `interpolation_delay_ms` | 100 | atraso de interpolação |
+| `interpolation_delay_ms` | 100 | atraso inicial de interpolação (depois se adapta à rede: 40–400 ms, ver [desempenho.md](desempenho.md)) |
 | `auto_enter_world` | `true` | pular o menu do jogo |
 | `reconnect`, `reconnect_max_attempts` | `true`, 20 | reconexão automática (#28) |
 | `apply_house` | `true` | casa do servidor no visual |
 | `block_local_saves` | `true` | bloquear o save local |
 | `sync_world_time` | `true` | hora e clima do servidor (#27) |
 | `weather_presets` | vazio | tabela `clear`/`cloudy`/`rain`/`storm`/`fog`/`snow` → preset do jogo |
-| `puppet_class` | `BlueprintGeneratedClass BP_Student.BP_Student_C` | classe dos bonecos de jogadores |
+| `puppet_class` | `/Game/Pawn/NPC/Enemy/Character/Student/BP_Student.BP_Student_C` | classe dos bonecos de jogadores (caminho da classe no jogo; também aceita `Tipo Nome.Nome_C`) |
 | `puppet_collision` | `false` | bonecos colidem |
 | `puppet_spawns_per_second` | 4 | ritmo de criação de bonecos |
 | `nameplate_distance`, `interact_distance` | 3000, 400 | distâncias (cm) |
+| `map_spawns_per_tick` | 2 | objetos do mapa criados por tick (1–16) |
+| `map_label_distance` | 5000 | até onde aparecem rótulos e marcadores do mapa (cm) |
 | `spell_effects`, `report_spells` | `true`, `true` | feitiços (#19) |
 | `hud` | `true` | HUD, chat e teclado |
-| `[keys]` `chat`, `players`, `inventory`, `interact`, `respawn` | `Enter`, `F2`, `F3`, `F4`, `F6` | teclas (`A`–`Z`, `0`–`9`, `F1`–`F12`, `Enter`, `Tab`...; `Esc` é reservado) |
+| `[keys]` `chat`, `players`, `inventory`, `interact`, `respawn`, `travel` | `Enter`, `F2`, `F3`, `F4`, `F6`, `F8` | teclas (`A`–`Z`, `0`–`9`, `F1`–`F12`, `Enter`, `Tab`...; `Esc` e as setas `Up`/`Down` são reservados) |

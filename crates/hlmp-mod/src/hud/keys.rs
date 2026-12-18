@@ -13,6 +13,8 @@ impl Key {
     pub const ENTER: Key = Key(0x0D);
     pub const ESCAPE: Key = Key(0x1B);
     pub const F1: Key = Key(0x70);
+    pub const UP: Key = Key(0x26);
+    pub const DOWN: Key = Key(0x28);
 
     /// Tecla a partir do nome (`Enter`, `F2`, `G`, `5`, `Tab`...). Sem diferença de maiúsculas.
     pub fn parse(name: &str) -> Option<Key> {
@@ -28,6 +30,8 @@ impl Key {
             "END" => Key(0x23),
             "PAGEUP" => Key(0x21),
             "PAGEDOWN" => Key(0x22),
+            "UP" => Self::UP,
+            "DOWN" => Self::DOWN,
             _ => {
                 if let Some(n) = upper.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
                     if (1..=12).contains(&n) {
@@ -86,6 +90,8 @@ pub struct KeyConfig {
     pub interact: String,
     /// Reaparece depois de derrotado.
     pub respawn: String,
+    /// Abre o menu de viagem rápida do servidor.
+    pub travel: String,
 }
 
 impl Default for KeyConfig {
@@ -97,6 +103,7 @@ impl Default for KeyConfig {
             inventory: "F3".into(),
             interact: "F4".into(),
             respawn: "F6".into(),
+            travel: "F8".into(),
         }
     }
 }
@@ -109,6 +116,7 @@ pub struct KeyBindings {
     pub inventory: Key,
     pub interact: Key,
     pub respawn: Key,
+    pub travel: Key,
 }
 
 impl Default for KeyBindings {
@@ -120,6 +128,7 @@ impl Default for KeyBindings {
             inventory: Key(0x72),
             interact: Key(0x73),
             respawn: Key(0x75),
+            travel: Key(0x77),
         })
     }
 }
@@ -136,14 +145,25 @@ impl KeyConfig {
             inventory: parse("inventory", &self.inventory)?,
             interact: parse("interact", &self.interact)?,
             respawn: parse("respawn", &self.respawn)?,
+            travel: parse("travel", &self.travel)?,
         };
-        let all = [b.chat, b.players, b.inventory, b.interact, b.respawn];
+        let all = [
+            b.chat,
+            b.players,
+            b.inventory,
+            b.interact,
+            b.respawn,
+            b.travel,
+        ];
         for (i, k) in all.iter().enumerate() {
             if all[..i].contains(k) {
                 return Err(format!("tecla {} usada duas vezes em [keys]", k.label()));
             }
             if *k == Key::ESCAPE {
                 return Err("Esc é reservado para fechar o chat e as janelas".into());
+            }
+            if *k == Key::UP || *k == Key::DOWN {
+                return Err("as setas são reservadas para navegar nos menus".into());
             }
         }
         Ok(b)

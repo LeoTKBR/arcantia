@@ -41,7 +41,8 @@ pub struct ModConfig {
     // --- Sincronização ---
     /// Frequência do loop de sincronização (Hz).
     pub sync_rate: u32,
-    /// Atraso de interpolação dos jogadores e entidades remotos (ms).
+    /// Atraso **inicial** de reprodução dos jogadores e entidades remotos (ms). Depois ele se
+    /// ajusta sozinho ao jitter medido da rede, entre 40 e 400 ms (`sync::playout`).
     pub interpolation_delay_ms: u64,
     /// Carrega o mundo sozinho (sem o jogador passar pelo menu). `false` = o jogador usa o
     /// menu do jogo e o mod só aplica o personagem quando ele entrar no mundo.
@@ -77,6 +78,12 @@ pub struct ModConfig {
     pub spell_effects: bool,
     /// Relata ao servidor os feitiços lançados pelo jogador local (#19).
     pub report_spells: bool,
+
+    // --- Mapa do servidor (v6) ---
+    /// Atores de objetos do mapa criados por tick (spawn roda na game thread).
+    pub map_spawns_per_tick: usize,
+    /// Distância máxima (cm) para mostrar os textos do mapa no mundo.
+    pub map_label_distance: f32,
 
     // --- HUD ---
     /// Desenha o HUD do HLMP no canvas do jogo.
@@ -119,6 +126,8 @@ impl Default for ModConfig {
             interact_distance: 400.0,
             spell_effects: true,
             report_spells: true,
+            map_spawns_per_tick: 2,
+            map_label_distance: 5_000.0,
             hud: true,
             keys: KeyConfig::default(),
         }
@@ -172,10 +181,17 @@ impl ModConfig {
             ("nameplate_distance", self.nameplate_distance),
             ("interact_distance", self.interact_distance),
             ("puppet_spawns_per_second", self.puppet_spawns_per_second),
+            ("map_label_distance", self.map_label_distance),
         ] {
             if !v.is_finite() || v < 0.0 {
                 bail!("{what} inválido: {v}");
             }
+        }
+        if !(1..=16).contains(&self.map_spawns_per_tick) {
+            bail!(
+                "map_spawns_per_tick precisa estar entre 1 e 16 (recebido {})",
+                self.map_spawns_per_tick
+            );
         }
         let known_format = self.puppet_class.starts_with('/') || self.puppet_class.contains(' ');
         if !known_format || !self.puppet_class.contains('.') {
@@ -230,6 +246,8 @@ mod tests {
             "sync_rate = 0",
             "puppet_class = \"BP_Student_C\"",
             "nameplate_distance = -1.0",
+            "map_spawns_per_tick = 0",
+            "[keys]\ntravel = \"Up\"",
             "[weather_presets]\nhail = \"x\"",
             "[keys]\nchat = \"Banana\"",
         ] {

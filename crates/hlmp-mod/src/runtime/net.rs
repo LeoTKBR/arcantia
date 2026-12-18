@@ -15,9 +15,11 @@ use std::time::Duration;
 
 use hlmp_net::{CertVerification, ClientSession, NetError};
 use hlmp_protocol::handoff::LaunchTicket;
+use hlmp_protocol::world_map::MAP_EXPORT_CHUNK_MAX;
 use hlmp_protocol::{
-    CharacterLook, ClientMessage, EntityId, EntitySnapshot, Gender, Hello, PROTOCOL_VERSION,
-    PlayerState, ServerDatagram, ServerMessage, Snapshot, Target, Welcome, validate,
+    CharacterLook, ClientMessage, EntityId, EntitySnapshot, Gender, Hello, MapObjectId,
+    NativeObject, PROTOCOL_VERSION, PlayerState, ServerDatagram, ServerMessage, Snapshot, Target,
+    Welcome, validate,
 };
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -154,6 +156,39 @@ impl NetClient {
             }),
             Err(why) => warn!(%why, item, "compra não enviada"),
         }
+    }
+
+    /// Usa um objeto do mapa (o servidor confere distância, chave e estado).
+    pub fn interact_object(&self, object: MapObjectId) {
+        self.control(ClientMessage::InteractObject { object });
+    }
+
+    /// Pede viagem rápida para um ponto já descoberto.
+    pub fn travel_to(&self, waypoint: String) {
+        if validate::content_id(&waypoint) {
+            self.control(ClientMessage::TravelTo { waypoint });
+        } else {
+            warn!(waypoint, "ponto de viagem inválido: pedido não enviado");
+        }
+    }
+
+    /// Um pedaço da exportação do mapa do jogo. Objetos que o servidor recusaria (ele derruba a
+    /// sessão por isso) são descartados aqui, por garantia, e o pedaço é cortado no limite.
+    pub fn map_export(&self, request: u32, mut objects: Vec<NativeObject>, done: bool) {
+        let before = objects.len();
+        objects.retain(|o| validate::native_object(o).is_ok());
+        objects.truncate(MAP_EXPORT_CHUNK_MAX);
+        if objects.len() != before {
+            warn!(
+                descartados = before - objects.len(),
+                "objetos inválidos fora da exportação"
+            );
+        }
+        self.control(ClientMessage::MapExport {
+            request,
+            objects,
+            done,
+        });
     }
 
     /// Drena os eventos pendentes sem bloquear.

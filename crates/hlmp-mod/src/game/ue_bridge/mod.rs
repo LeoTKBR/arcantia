@@ -6,6 +6,8 @@
 //! - [`entry`] — entrada no mundo sem menu nem introdução e criador de personagem;
 //! - [`calls`] — chamadas ao jogo que só rodam na game thread;
 //! - [`puppets`] — bonecos de jogadores e entidades (lote por tick para a game thread);
+//! - [`map`] — objetos do mapa do servidor (criar, estado, destruir) e varredura de exportação;
+//! - [`population`] — população do modo história e regras nativas do servidor;
 //! - [`spells`] — feitiços locais (detecção) e remotos (efeito visual).
 //!
 //! Leituras de memória acontecem fora da game thread (valores podem estar "no meio" de uma
@@ -15,6 +17,7 @@
 mod calls;
 mod entry;
 mod locks;
+pub(crate) mod map;
 mod population;
 mod puppets;
 mod spells;
@@ -25,8 +28,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use hlmp_protocol::{
-    Actor, Character, EntityId, EntityInfo, EntityState, PlayerId, PlayerInfo, PlayerState, Rot3,
-    Vec3, Vitals, Weather,
+    Actor, Character, EntityId, EntityInfo, EntityState, MapObjectKind, NativeRule, PlayerId,
+    PlayerInfo, PlayerState, Rot3, Vec3, Vitals, Weather,
 };
 use hlmp_sdk::types::{EMovementMode, FRotator, FVector};
 use hlmp_sdk::{
@@ -36,12 +39,14 @@ use hlmp_sdk::{
 use tracing::{debug, info, warn};
 
 use self::calls::LookSpec;
+use self::map::MapActors;
 use self::population::Population;
 use self::puppets::{FxOp, PuppetKey, Puppets};
 use self::spells::SpellFx;
 use super::{
-    CreatedCharacter, GameBridge, GameLock, MovementSample, MovementThresholds, SpellVisual,
-    WorldPhase, classify_movement_with, game_gender, game_house_id,
+    CreatedCharacter, GameBridge, GameLock, MapActor, MapSpawnRequest, MapSpawnResult,
+    MovementSample, MovementThresholds, NativeCandidate, SpellVisual, WorldPhase,
+    classify_movement_with, game_gender, game_house_id,
 };
 use crate::diagnostics::VerificationReport;
 use crate::handoff::config::ModConfig;
@@ -88,6 +93,7 @@ pub const REQUIRED_FUNCTIONS: &[&FunctionRef] = &[
     &umg::user_widget::functions::IS_IN_VIEWPORT,
     &phoenix::fast_travel_manager::functions::FAST_TRAVEL_TELEPORT_TO_XYZ,
     &utilitiesruntime::managed_state_component::functions::BP_START_SETTING_HIDDEN_PRIORITIZED,
+    &utilitiesruntime::managed_state_component::functions::BP_FINISH_SETTING_HIDDEN_PRIORITIZED,
     &customizablecharacter::customizable_character_component::functions::SET_CHARACTER_ID,
     &customizablecharacter::customizable_character_component::functions::RELOAD_CHARACTER,
     &phoenix::avatar_presets_manager::functions::LOAD_FULL_BODY_PRESET,
@@ -154,6 +160,9 @@ pub const REQUIRED_FUNCTIONS: &[&FunctionRef] = &[
     &engine::pawn::functions::DETACH_FROM_CONTROLLER_PENDING_DESTROY,
     &engine::canvas::functions::K2_DRAW_TEXT,
     &engine::canvas::functions::K2_TEXT_SIZE,
+    &engine::controller::functions::SET_CONTROL_ROTATION,
+    &phoenix::door::functions::SET_STATE,
+    &phoenix::door::functions::CLOSE_DOOR,
 ];
 
 /// Classes cujo objeto padrão (CDO) é usado para funções estáticas.
@@ -207,6 +216,8 @@ pub struct UeBridge {
     puppets: Puppets,
     /// Limpeza da população do modo história no mapa atual.
     population: Population,
+    /// Objetos do mapa do servidor e varredura de exportação.
+    map: MapActors,
     /// A lista de travas do jogo já foi lida (ou falhou) uma vez: só para o log.
     locks_logged: bool,
     spell_fx: SpellFx,
@@ -239,6 +250,7 @@ impl UeBridge {
             config.puppet_collision,
             config.puppet_spawns_per_second,
         );
+        let map = MapActors::new(Arc::clone(&engine));
         Self {
             engine,
             thresholds,
@@ -253,6 +265,7 @@ impl UeBridge {
             entered_world: None,
             puppets,
             population: Population::default(),
+            map,
             locks_logged: false,
             spell_fx: SpellFx::default(),
             fx_budget: SpawnBudget::new(FX_BURST, FX_PER_SECOND),
@@ -286,6 +299,8 @@ impl UeBridge {
             phoenix::base_character::FULL_NAME,
             phoenix::npc_character::FULL_NAME,
             engine::anim_sequence::FULL_NAME,
+            engine::actor::FULL_NAME,
+            phoenix::door::FULL_NAME,
         ] {
             if self.engine.find_class(class).is_none() {
                 warn!(class, "classe não encontrada no GObjects");
@@ -628,8 +643,12 @@ impl UeBridge {
         let player = self.local_player;
         let pawn = self.controlled_pawn();
         let puppets = &self.puppets;
+        let engine = &self.engine;
         let pending = self.population.take_pending(|actor| {
-            Some(actor) == player || Some(actor) == pawn || puppets.owns(actor)
+            Some(actor) == player
+                || Some(actor) == pawn
+                || puppets.owns(actor)
+                || map::is_ours_or_attached(engine, actor)
         });
         if !pending.is_empty() {
             match self.on_game_thread("native_population", move |engine| {
@@ -639,8 +658,9 @@ impl UeBridge {
                     let count = |action| applied.iter().filter(|a| a.2 == action).count();
                     debug!(
                         escondidos = count(super::NativeAction::Hide),
-                        vendedores = count(super::NativeAction::Passable),
+                        atravessaveis = count(super::NativeAction::Passable),
                         fora_de_cena = count(super::NativeAction::Clear),
+                        devolvidos = count(super::NativeAction::Keep),
                         "população e barreiras do modo história tratadas"
                     );
                     self.population.mark_done(&applied);
@@ -847,11 +867,13 @@ impl GameBridge for UeBridge {
         self.puppets.drain_feedback(Instant::now());
         let context = self.local_player.filter(|p| self.engine.is_live(*p));
         self.puppets.flush(context);
+        self.map.flush(context);
     }
 
     fn on_world_unloaded(&mut self) {
         self.puppets.world_unloaded();
         self.population.world_unloaded();
+        self.map.world_unloaded();
         self.spell_fx.clear();
         self.weather_presets = None;
         self.time_frozen = None;
@@ -862,6 +884,7 @@ impl GameBridge for UeBridge {
     fn clear_remotes(&mut self) {
         let context = self.local_player.filter(|p| self.engine.is_live(*p));
         self.puppets.clear(context);
+        self.map.clear(context);
     }
 
     fn on_entity_spawned(&mut self, info: &EntityInfo) {
@@ -881,8 +904,17 @@ impl GameBridge for UeBridge {
             .find_local_player()
             .context("personagem local não está no mundo")?;
         let travel = self.travel_manager();
+        let controller = self.player_controller();
         self.on_game_thread("teleport_local", move |engine| {
-            place_now(engine, travel, actor, position, yaw)
+            place_now(engine, travel, actor, position, yaw)?;
+            // A câmera olha para onde o servidor mandou (o yaw do ator sozinho não vira a
+            // câmera: ela segue a rotação do controle).
+            if let Some(controller) = controller.filter(|c| engine.is_live(*c))
+                && let Err(e) = calls::set_control_yaw_now(engine, controller, yaw)
+            {
+                debug!("rotação do controle após o teleporte: {e:#}");
+            }
+            Ok(())
         })
     }
 
@@ -1080,6 +1112,42 @@ impl GameBridge for UeBridge {
         if self.installs.input {
             input::set_capture(capture);
         }
+    }
+
+    fn spawn_map_objects(&mut self, requests: &[MapSpawnRequest]) {
+        self.map.spawn(requests);
+    }
+
+    fn poll_map_spawns(&mut self) -> Vec<MapSpawnResult> {
+        self.map.poll()
+    }
+
+    fn destroy_map_actor(&mut self, actor: MapActor) {
+        self.map.destroy(actor);
+    }
+
+    fn apply_map_state(&mut self, actor: MapActor, kind: &MapObjectKind) {
+        self.map.apply_state(actor, kind);
+    }
+
+    fn set_native_rules(&mut self, rules: &[NativeRule]) {
+        info!(regras = rules.len(), "regras nativas do servidor recebidas");
+        self.population.set_rules(rules);
+    }
+
+    fn begin_native_scan(&mut self, radius: f32) -> bool {
+        let Some(origin) = self.find_local_player().and_then(actor_position) else {
+            return false;
+        };
+        self.map.begin_scan(origin, radius)
+    }
+
+    fn poll_native_scan(&mut self) -> Option<Vec<NativeCandidate>> {
+        let player = self.local_player;
+        let pawn = self.controlled_pawn();
+        let puppets = &self.puppets;
+        self.map
+            .poll_scan(|actor| Some(actor) == player || Some(actor) == pawn || puppets.owns(actor))
     }
 
     fn run_diagnostics(&mut self) -> Option<VerificationReport> {

@@ -1,7 +1,8 @@
 //! HUD do HLMP dentro do jogo (#21, #26): **modelo puro**.
 //!
 //! Guarda o que o jogador precisa ver (estado da conexão, chat, jogadores, notificações,
-//! vida/nível/XP, inventário, diálogo/loja, dica de interação, relógio) e transforma teclas em
+//! vida/nível/XP, inventário, diálogo/loja, dica de interação, relógio, zona, menu de viagem
+//! rápida e textos do mapa no mundo) e transforma teclas em
 //! comandos ([`HudCommand`]). A cada tick o runtime gera um [`draw::HudFrame`] e o entrega ao
 //! `GameBridge::render_hud`; a camada gráfica (no jogo: `ue::overlay`, desenhando no canvas do
 //! próprio `AHUD` do jogo) só executa os comandos. Nada aqui toca o jogo.
@@ -13,13 +14,17 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use hlmp_protocol::validate::CHAT_MAX;
-use hlmp_protocol::{Dialogue, EntityId, Inventory, Vec3, Vitals, Weather};
+use hlmp_protocol::{
+    Dialogue, EntityId, Inventory, MapObjectId, PvpMode, Vec3, Vitals, WaypointInfo, Weather,
+    ZoneInfo,
+};
 
 use self::draw::{
     Align, HudFrame, Rgba, Row, TextStyle, VIRTUAL_HEIGHT, VIRTUAL_WIDTH, Weight, palette, size,
     text_width,
 };
 use self::keys::{Key, KeyBindings};
+use crate::sync::map::{MapLabel, ZoneChange};
 
 /// Linhas de chat guardadas.
 pub const CHAT_HISTORY: usize = 50;
@@ -31,6 +36,10 @@ pub const CHAT_FADE: Duration = Duration::from_secs(30);
 /// Notificações simultâneas e tempo na tela.
 pub const NOTIFICATIONS_MAX: usize = 5;
 pub const NOTIFICATION_TTL: Duration = Duration::from_secs(6);
+/// Tempo da faixa de zona na tela.
+pub const ZONE_BANNER_TTL: Duration = Duration::from_secs(4);
+/// Linhas visíveis no menu de viagem rápida.
+pub const TRAVEL_VISIBLE: usize = 10;
 
 /// Entrada de teclado já traduzida pela camada de plataforma.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,8 +55,39 @@ pub enum InputEvent {
 pub enum HudCommand {
     SendChat(String),
     Interact(EntityId),
-    Buy { npc: EntityId, item: String },
+    Buy {
+        npc: EntityId,
+        item: String,
+    },
     Respawn,
+    /// Usar um objeto do mapa (porta, baú, ponto de viagem).
+    InteractObject(MapObjectId),
+    /// Viajar para um ponto de viagem rápida.
+    TravelTo(String),
+}
+
+/// O que a tecla de interagir faz agora.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractAction {
+    /// Falar com um NPC do servidor.
+    Npc(EntityId),
+    /// Usar um objeto do mapa; `travel` = é um ponto de viagem (abre o menu também).
+    Object { id: MapObjectId, travel: bool },
+}
+
+/// Dica de interação no centro da tela (o mais perto entre NPCs e objetos do mapa).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractHint {
+    pub action: InteractAction,
+    pub text: String,
+}
+
+/// Faixa de entrada/saída de zona.
+#[derive(Debug, Clone, PartialEq)]
+struct ZoneBanner {
+    title: String,
+    subtitle: Option<(String, Rgba)>,
+    until: Instant,
 }
 
 /// Estado da conexão exibido no canto da tela.
@@ -136,10 +176,16 @@ pub struct Hud {
     /// Catálogo do servidor (id → nome), recebido no `Welcome`.
     item_names: std::collections::HashMap<String, String>,
     dialogue: Option<Dialogue>,
-    interact_target: Option<(EntityId, String)>,
+    interact: Option<InteractHint>,
     dead: bool,
     clock: Option<(f32, Weather)>,
     nameplates: Vec<Nameplate>,
+    map_labels: Vec<MapLabel>,
+    zone_banner: Option<ZoneBanner>,
+    /// Pontos de viagem rápida já descobertos.
+    destinations: Vec<WaypointInfo>,
+    /// Menu de viagem aberto, com a linha escolhida.
+    travel_menu: Option<usize>,
 }
 
 impl Hud {
@@ -162,10 +208,14 @@ impl Hud {
             inventory: Inventory::default(),
             item_names: std::collections::HashMap::new(),
             dialogue: None,
-            interact_target: None,
+            interact: None,
             dead: false,
             clock: None,
             nameplates: Vec::new(),
+            map_labels: Vec::new(),
+            zone_banner: None,
+            destinations: Vec::new(),
+            travel_menu: None,
         }
     }
 
@@ -182,7 +232,8 @@ impl Hud {
         ) {
             // Sem conexão: janelas que dependem do servidor fecham.
             self.dialogue = None;
-            self.interact_target = None;
+            self.interact = None;
+            self.travel_menu = None;
         }
         self.connection = state;
     }
@@ -308,7 +359,68 @@ impl Hud {
 
     /// NPC interativo ao alcance (mostra a dica de tecla).
     pub fn set_interact_target(&mut self, target: Option<(EntityId, String)>) {
-        self.interact_target = target;
+        self.interact = target.map(|(entity, name)| InteractHint {
+            action: InteractAction::Npc(entity),
+            text: format!("Falar com {name}"),
+        });
+    }
+
+    /// NPC ou objeto do mapa ao alcance (o runtime escolhe o mais perto).
+    pub fn set_interact_hint(&mut self, hint: Option<InteractHint>) {
+        self.interact = hint;
+    }
+
+    pub fn interact_hint(&self) -> Option<&InteractHint> {
+        self.interact.as_ref()
+    }
+
+    /// Textos do mapa no mundo (rótulos, pontos de viagem, marcadores de reserva).
+    pub fn set_map_labels(&mut self, labels: Vec<MapLabel>) {
+        self.map_labels = labels;
+    }
+
+    /// Entrou numa zona ou saiu: faixa no alto da tela por [`ZONE_BANNER_TTL`].
+    pub fn zone_changed(&mut self, change: &ZoneChange, now: Instant) {
+        let (title, subtitle) = match change {
+            ZoneChange::Entered(zone) => (zone.name.clone(), zone_subtitle(zone)),
+            ZoneChange::Left(zone) => (
+                format!("Saindo de {}", zone.name),
+                Some(("Regras do servidor".to_owned(), palette::MUTED)),
+            ),
+        };
+        self.zone_banner = Some(ZoneBanner {
+            title,
+            subtitle,
+            until: now + ZONE_BANNER_TTL,
+        });
+    }
+
+    /// Pontos de viagem rápida descobertos (menu).
+    pub fn set_destinations(&mut self, destinations: Vec<WaypointInfo>) {
+        self.destinations = destinations;
+        if let Some(selected) = self.travel_menu.as_mut() {
+            if self.destinations.is_empty() {
+                self.travel_menu = None;
+            } else {
+                *selected = (*selected).min(self.destinations.len() - 1);
+            }
+        }
+    }
+
+    pub fn travel_menu_open(&self) -> bool {
+        self.travel_menu.is_some()
+    }
+
+    fn open_travel_menu(&mut self, now: Instant) {
+        if self.destinations.is_empty() {
+            self.notify(
+                "Nenhum ponto de viagem rápida descoberto",
+                NoticeKind::Info,
+                now,
+            );
+        } else {
+            self.travel_menu = Some(0);
+        }
     }
 
     pub fn set_clock(&mut self, clock: Option<(f32, Weather)>) {
@@ -322,7 +434,7 @@ impl Hud {
     /// O HUD quer receber o teclado (chat ou loja aberta): a camada de plataforma deve
     /// segurar as teclas para o jogo não reagir a elas.
     pub fn wants_capture(&self) -> bool {
-        self.input.is_some() || self.dialogue.is_some()
+        self.input.is_some() || self.dialogue.is_some() || self.travel_menu.is_some()
     }
 
     pub fn chat_input(&self) -> Option<&str> {
@@ -341,6 +453,9 @@ impl Hud {
         if self.dialogue.is_some() {
             return self.on_dialogue_key(key);
         }
+        if self.travel_menu.is_some() {
+            return self.on_travel_key(key);
+        }
         let b = self.bindings;
         if key == b.chat {
             if matches!(self.connection, ConnectionState::Connected) {
@@ -353,13 +468,59 @@ impl Hud {
         } else if key == b.inventory {
             self.show_inventory = !self.show_inventory;
         } else if key == b.interact {
-            if let Some((entity, _)) = &self.interact_target {
-                return vec![HudCommand::Interact(*entity)];
+            match self.interact.as_ref().map(|h| h.action) {
+                Some(InteractAction::Npc(entity)) => return vec![HudCommand::Interact(entity)],
+                Some(InteractAction::Object { id, travel }) => {
+                    if travel {
+                        self.open_travel_menu(now);
+                    }
+                    return vec![HudCommand::InteractObject(id)];
+                }
+                None => {}
             }
         } else if key == b.respawn && self.dead {
             return vec![HudCommand::Respawn];
+        } else if key == b.travel {
+            if matches!(self.connection, ConnectionState::Connected) {
+                self.open_travel_menu(now);
+            } else {
+                self.notify("Sem conexão com o servidor", NoticeKind::Warn, now);
+            }
         }
         Vec::new()
+    }
+
+    /// Menu de viagem: setas escolhem, `Enter` viaja, `1`–`9` viaja direto, `Esc` (ou a tecla
+    /// do menu) fecha.
+    fn on_travel_key(&mut self, key: Key) -> Vec<HudCommand> {
+        let Some(selected) = self.travel_menu else {
+            return Vec::new();
+        };
+        let count = self.destinations.len();
+        if count == 0 || key == Key::ESCAPE || key == self.bindings.travel {
+            self.travel_menu = None;
+            return Vec::new();
+        }
+        let chosen = match key {
+            Key::UP => {
+                self.travel_menu = Some((selected + count - 1) % count);
+                None
+            }
+            Key::DOWN => {
+                self.travel_menu = Some((selected + 1) % count);
+                None
+            }
+            Key::ENTER => Some(selected),
+            k => k.digit().map(|n| n - 1).filter(|i| *i < count),
+        };
+        match chosen.and_then(|i| self.destinations.get(i)) {
+            Some(target) => {
+                let id = target.id.clone();
+                self.travel_menu = None;
+                vec![HudCommand::TravelTo(id)]
+            }
+            None => Vec::new(),
+        }
     }
 
     fn on_chat_input(&mut self, event: InputEvent, now: Instant) -> Vec<HudCommand> {
@@ -418,18 +579,82 @@ impl Hud {
     /// Remove o que expirou.
     pub fn prune(&mut self, now: Instant) {
         self.notifications.retain(|n| n.until > now);
+        if self.zone_banner.as_ref().is_some_and(|b| b.until <= now) {
+            self.zone_banner = None;
+        }
     }
 
     /// Gera os comandos de desenho deste quadro.
     pub fn frame(&self, now: Instant) -> HudFrame {
         let mut f = HudFrame::default();
+        self.draw_map_labels(&mut f);
         self.draw_nameplates(&mut f);
         self.draw_status(&mut f, now);
+        self.draw_zone_banner(&mut f, now);
         self.draw_notifications(&mut f, now);
         self.draw_chat(&mut f, now);
         self.draw_side_panels(&mut f);
         self.draw_center(&mut f);
         f
+    }
+
+    /// Textos do mapa presos ao mundo, com a cor que o servidor mandou.
+    fn draw_map_labels(&self, f: &mut HudFrame) {
+        for label in &self.map_labels {
+            let [r, g, b, a] = label.color.map(|c| f32::from(c) / 255.0);
+            f.world_text(
+                label.world,
+                0.0,
+                label.text.clone(),
+                TextStyle::outlined(size::BODY, Rgba::new(r, g, b, a)).align(Align::Center),
+            );
+        }
+    }
+
+    /// Faixa de zona: nome grande no alto, com o resumo das regras embaixo; some no último
+    /// segundo.
+    fn draw_zone_banner(&self, f: &mut HudFrame, now: Instant) {
+        let Some(banner) = self.zone_banner.as_ref().filter(|b| b.until > now) else {
+            return;
+        };
+        let fade = banner
+            .until
+            .saturating_duration_since(now)
+            .as_secs_f32()
+            .min(1.0);
+        let y = 300.0;
+        let width = 900.0;
+        let x = (VIRTUAL_WIDTH - width) / 2.0;
+        f.gradient(
+            x,
+            y,
+            width,
+            110.0,
+            palette::PANEL.with_alpha(0.0),
+            palette::PANEL.with_alpha(0.7 * fade),
+        );
+        f.rect(
+            x,
+            y + 108.0,
+            width,
+            2.0,
+            palette::FRAME_DIM.with_alpha(fade),
+        );
+        f.text(
+            VIRTUAL_WIDTH / 2.0,
+            y + 14.0,
+            banner.title.clone(),
+            TextStyle::outlined(size::TITLE + 8.0, palette::GOLD.with_alpha(fade))
+                .align(Align::Center),
+        );
+        if let Some((text, color)) = &banner.subtitle {
+            f.text(
+                VIRTUAL_WIDTH / 2.0,
+                y + 66.0,
+                text.clone(),
+                TextStyle::outlined(size::BODY, color.with_alpha(fade)).align(Align::Center),
+            );
+        }
     }
 
     /// Nomes sobre a cabeça: nome em negrito com contorno, nível das criaturas e barra de vida
@@ -729,6 +954,10 @@ impl Hud {
             self.draw_dialogue(f, d);
             return;
         }
+        if let Some(selected) = self.travel_menu {
+            self.draw_travel_menu(f, selected);
+            return;
+        }
         if self.dead {
             // Faixa escura de lado a lado, com o aviso grande no meio.
             let y = 420.0;
@@ -762,8 +991,8 @@ impl Hud {
             );
             return;
         }
-        if let Some((_, name)) = &self.interact_target {
-            let text = format!("Falar com {name}");
+        if let Some(hint) = &self.interact {
+            let text = hint.text.clone();
             let key = b.interact.label();
             let w = text_width(&text, size::LARGE, Weight::Bold) + 90.0;
             let (x, y) = ((VIRTUAL_WIDTH - w) / 2.0, 760.0);
@@ -776,6 +1005,95 @@ impl Hud {
                 TextStyle::bold(size::LARGE, palette::GOLD),
             );
         }
+    }
+
+    /// Menu de viagem rápida: pontos descobertos, o escolhido destacado, números de atalho.
+    fn draw_travel_menu(&self, f: &mut HudFrame, selected: usize) {
+        let width = 700.0;
+        let x = (VIRTUAL_WIDTH - width) / 2.0;
+        let y = 220.0;
+        let row_h = 44.0;
+        let count = self.destinations.len();
+        // Janela de linhas em volta da escolhida.
+        let first = selected
+            .saturating_sub(TRAVEL_VISIBLE / 2)
+            .min(count.saturating_sub(TRAVEL_VISIBLE));
+        let rows: Vec<(usize, &WaypointInfo)> = self
+            .destinations
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(TRAVEL_VISIBLE)
+            .collect();
+        let height = draw::HEADER_HEIGHT + 20.0 + row_h * rows.len() as f32 + 60.0;
+        f.frame_box(x, y, width, height);
+        f.gradient(
+            x + 3.0,
+            y + 3.0,
+            width - 6.0,
+            draw::HEADER_HEIGHT + 4.0,
+            palette::HEADER_TOP,
+            palette::HEADER_BOTTOM,
+        );
+        f.rect(
+            x + 3.0,
+            y + draw::HEADER_HEIGHT + 7.0,
+            width - 6.0,
+            2.0,
+            palette::FRAME,
+        );
+        f.text(
+            x + 20.0,
+            y + 10.0,
+            "Viagem rápida",
+            TextStyle::bold(size::TITLE, palette::GOLD),
+        );
+        f.text(
+            x + width - 20.0,
+            y + 16.0,
+            format!("{} de {count}", selected + 1),
+            TextStyle::bold(size::SMALL, palette::MUTED).align(Align::Right),
+        );
+        let mut row_y = y + draw::HEADER_HEIGHT + 22.0;
+        for (i, waypoint) in rows {
+            let chosen = i == selected;
+            if chosen {
+                f.rect(
+                    x + 12.0,
+                    row_y - 4.0,
+                    width - 24.0,
+                    row_h - 4.0,
+                    palette::GOLD.with_alpha(0.18),
+                );
+                f.rect(x + 12.0, row_y - 4.0, 4.0, row_h - 4.0, palette::GOLD);
+            } else if i % 2 == 0 {
+                f.rect(
+                    x + 12.0,
+                    row_y - 4.0,
+                    width - 24.0,
+                    row_h - 4.0,
+                    palette::STRIPE,
+                );
+            }
+            let mut text_x = x + 28.0;
+            if i < 9 {
+                text_x += f.key_badge(text_x, row_y, &(i + 1).to_string(), 32.0) + 14.0;
+            }
+            let color = if chosen { palette::GOLD } else { palette::TEXT };
+            f.text(
+                text_x,
+                row_y + 2.0,
+                waypoint.name.clone(),
+                TextStyle::bold(size::LARGE, color),
+            );
+            row_y += row_h;
+        }
+        f.text(
+            x + width / 2.0,
+            y + height - 44.0,
+            "Setas escolhem  ·  Enter viaja  ·  Esc fecha",
+            TextStyle::bold(size::BODY, palette::MUTED).align(Align::Center),
+        );
     }
 
     /// Conversa com um NPC: falas e, se for lojista, ofertas numeradas com preço à direita.
@@ -874,6 +1192,18 @@ impl Hud {
             TextStyle::bold(size::BODY, palette::MUTED).align(Align::Center),
         );
     }
+}
+
+/// Resumo das regras da zona para a faixa de entrada.
+fn zone_subtitle(zone: &ZoneInfo) -> Option<(String, Rgba)> {
+    if zone.safe {
+        return Some(("Área segura".to_owned(), palette::GOOD));
+    }
+    zone.pvp.map(|pvp| match pvp {
+        PvpMode::NoPvp => ("PvP: desligado".to_owned(), palette::GOOD),
+        PvpMode::Pvp => ("PvP: ligado".to_owned(), palette::BAD),
+        PvpMode::PvpEnforced => ("PvP: ligado, abates valem XP".to_owned(), palette::BAD),
+    })
 }
 
 #[cfg(test)]
@@ -1099,6 +1429,133 @@ mod tests {
         let t = texts(&h.frame(now));
         assert!(t.iter().any(|t| t == "Seda de aranha"));
         assert!(t.iter().any(|t| t == "×3"));
+    }
+
+    fn waypoint(id: &str, name: &str) -> WaypointInfo {
+        WaypointInfo {
+            id: id.into(),
+            name: name.into(),
+            position: Vec3::ZERO,
+            discovered: true,
+        }
+    }
+
+    #[test]
+    fn travel_menu_navigates_and_travels() {
+        let now = Instant::now();
+        let mut h = hud();
+        let b = h.bindings();
+        h.on_input(InputEvent::KeyDown(b.travel), now);
+        assert!(!h.travel_menu_open(), "nada descoberto");
+        assert!(
+            texts(&h.frame(now))
+                .iter()
+                .any(|t| t.contains("Nenhum ponto"))
+        );
+        h.set_destinations(vec![
+            waypoint("praca", "Praça"),
+            waypoint("torre", "Torre"),
+            waypoint("ponte", "Ponte"),
+        ]);
+        h.on_input(InputEvent::KeyDown(b.travel), now);
+        assert!(h.travel_menu_open() && h.wants_capture());
+        assert!(texts(&h.frame(now)).iter().any(|t| t == "Viagem rápida"));
+        // Para cima a partir do primeiro dá a volta no último.
+        h.on_input(InputEvent::KeyDown(Key::UP), now);
+        h.on_input(InputEvent::KeyDown(Key::DOWN), now);
+        h.on_input(InputEvent::KeyDown(Key::DOWN), now);
+        assert_eq!(
+            h.on_input(InputEvent::KeyDown(Key::ENTER), now),
+            vec![HudCommand::TravelTo("torre".into())]
+        );
+        assert!(!h.travel_menu_open());
+        h.on_input(InputEvent::KeyDown(b.travel), now);
+        assert_eq!(
+            h.on_input(InputEvent::KeyDown(Key(0x33)), now),
+            vec![HudCommand::TravelTo("ponte".into())]
+        );
+        h.on_input(InputEvent::KeyDown(b.travel), now);
+        assert!(h.on_input(InputEvent::KeyDown(Key::ESCAPE), now).is_empty());
+        assert!(!h.travel_menu_open());
+    }
+
+    #[test]
+    fn object_hint_sends_interact_and_opens_travel() {
+        let now = Instant::now();
+        let mut h = hud();
+        let b = h.bindings();
+        h.set_interact_hint(Some(InteractHint {
+            action: InteractAction::Object {
+                id: 5,
+                travel: false,
+            },
+            text: "Abrir porta".into(),
+        }));
+        assert!(texts(&h.frame(now)).iter().any(|t| t == "Abrir porta"));
+        assert_eq!(
+            h.on_input(InputEvent::KeyDown(b.interact), now),
+            vec![HudCommand::InteractObject(5)]
+        );
+        h.set_destinations(vec![waypoint("praca", "Praça")]);
+        h.set_interact_hint(Some(InteractHint {
+            action: InteractAction::Object {
+                id: 6,
+                travel: true,
+            },
+            text: "Viajar".into(),
+        }));
+        assert_eq!(
+            h.on_input(InputEvent::KeyDown(b.interact), now),
+            vec![HudCommand::InteractObject(6)]
+        );
+        assert!(h.travel_menu_open(), "ponto de viagem abre o menu");
+    }
+
+    #[test]
+    fn zone_banner_shows_rules_and_expires() {
+        let now = Instant::now();
+        let mut h = hud();
+        let zone = ZoneInfo {
+            id: "vila".into(),
+            name: "Vila".into(),
+            pvp: Some(PvpMode::Pvp),
+            safe: true,
+        };
+        h.zone_changed(&ZoneChange::Entered(zone.clone()), now);
+        let t = texts(&h.frame(now));
+        assert!(t.iter().any(|t| t == "Vila"));
+        assert!(
+            t.iter().any(|t| t == "Área segura"),
+            "segura vem antes do PvP"
+        );
+        let arena = ZoneInfo {
+            safe: false,
+            ..zone.clone()
+        };
+        h.zone_changed(&ZoneChange::Entered(arena), now);
+        assert!(texts(&h.frame(now)).iter().any(|t| t == "PvP: ligado"));
+        h.zone_changed(&ZoneChange::Left(zone), now);
+        assert!(texts(&h.frame(now)).iter().any(|t| t == "Saindo de Vila"));
+        let later = now + ZONE_BANNER_TTL;
+        h.prune(later);
+        assert!(!texts(&h.frame(later)).iter().any(|t| t.contains("Vila")));
+    }
+
+    #[test]
+    fn map_labels_become_world_text_with_their_color() {
+        let now = Instant::now();
+        let mut h = hud();
+        h.set_map_labels(vec![MapLabel {
+            world: Vec3::new(1.0, 2.0, 3.0),
+            text: "Loja".into(),
+            color: [255, 0, 0, 255],
+        }]);
+        let frame = h.frame(now);
+        assert!(frame.commands.iter().any(|c| matches!(
+            c,
+            DrawCmd::WorldText { text, style, .. }
+                if text == "Loja" && style.color == Rgba::new(1.0, 0.0, 0.0, 1.0)
+        )));
     }
 
     #[test]

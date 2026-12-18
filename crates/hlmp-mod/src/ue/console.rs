@@ -6,6 +6,8 @@
 //!
 //! ```text
 //! find <texto> [texto...]            objetos cujo nome completo contém todos os textos
+//! names <texto> [texto...]           nomes do FNamePool que contêm todos os textos (até 8000;
+//!                                    inclui os caminhos dos assets do jogo)
 //! inst <ClasseCurta>                 instâncias vivas da classe (e subclasses)
 //! props <alvo> [filtro]              propriedades com valor
 //! funcs <alvo> [filtro]              funções com parâmetros
@@ -14,6 +16,12 @@
 //! dump <pasta>                       headers do SDK (ver `dump.rs`)
 //! mem <hex> [bytes]                  memória crua conferida, com os FNames possíveis
 //! near <raio cm> [texto]             atores perto do jogador (classe, distância, oculto, colisão)
+//! map spawn <classe> [escala]        cria um ator da classe 3 m à frente do jogador
+//! map list                           atores do mapa criados pelo mod (servidor e console)
+//! map clear                          destrói os atores criados pelo console
+//! export <raio cm>                   o que a exportação do mapa enviaria ao servidor
+//! classes <regex>                    classes carregadas cujo nome casa com a expressão
+//! wait [segundos]                    espera (padrão 1 s) antes da próxima linha do cmd.txt
 //! ```
 //!
 //! `<alvo>`: endereço em hex, `ClasseCurta` (primeira instância viva) ou `cdo:ClasseCurta`.
@@ -327,6 +335,7 @@ fn run(engine: &Arc<Engine>, line: &str) -> Result<String> {
                 arg(2).unwrap_or(""),
             )?
         }
+        "map" | "export" | "classes" => out = crate::game::ue_bridge::map::dev::run(engine, &args)?,
         "wait" => std::thread::sleep(Duration::from_secs(arg(1).unwrap_or("1").parse()?)),
         other => bail!("comando desconhecido: {other}"),
     }

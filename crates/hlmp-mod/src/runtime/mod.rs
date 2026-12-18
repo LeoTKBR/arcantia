@@ -32,11 +32,15 @@ use crate::diagnostics::Calibration;
 use crate::game::{GameBridge, SpellVisual};
 use crate::handoff::config::ModConfig;
 use crate::handoff::status::{FileReporter, Reporter};
-use crate::hud::{ConnectionState, Hud, HudCommand, Nameplate, NoticeKind, PlateKind};
+use crate::hud::{
+    ConnectionState, Hud, HudCommand, InteractAction, InteractHint, Nameplate, NoticeKind,
+    PlateKind,
+};
 use crate::sync::RemotePlayers;
 use crate::sync::clock::{self, WorldClock};
 use crate::sync::entities::RemoteEntities;
 use crate::sync::loadout;
+use crate::sync::map::{self, MapOp, ServerMap};
 use crate::sync::spells::{
     CastGate, CastTarget, LocalCast, SpellBook, aimed_target, protocol_target,
 };
@@ -247,6 +251,11 @@ struct Client<'a> {
     gate: CastGate,
     clock: WorldClock,
     world: WorldTracker,
+    /// Mapa do servidor (objetos, regras nativas, viagem rápida, zona, exportação).
+    map: ServerMap,
+    /// Teleporte do servidor em andamento: destino e quando. As posições locais só voltam a ser
+    /// enviadas quando o personagem chega (ver [`map::teleport_settled`]).
+    teleport_hold: Option<(Vec3, Instant)>,
     seq: u32,
     /// Travas do jogo que o servidor libera.
     game_unlocks: Vec<String>,
@@ -301,6 +310,8 @@ impl<'a> Client<'a> {
             gate: CastGate::default(),
             clock: WorldClock::default(),
             world: WorldTracker::default(),
+            map: ServerMap::new(),
+            teleport_hold: None,
             seq: 0,
             game_unlocks: Vec::new(),
             loadout_at: None,
@@ -384,6 +395,9 @@ impl<'a> Client<'a> {
         self.local_id = Some(welcome.player_id);
         self.nickname = welcome.nickname.clone();
         self.level = welcome.level;
+        // Relógio de reprodução no tempo do servidor (recomeça a cada sessão).
+        self.remotes.set_tick_rate(welcome.tick_rate);
+        self.entities.set_tick_rate(welcome.tick_rate);
 
         if reconnect {
             // Reconciliação (#28): quem sumiu perde o boneco; entidades serão reenviadas.
@@ -394,6 +408,12 @@ impl<'a> Client<'a> {
                 self.bridge.on_entity_despawned(id);
             }
             self.entities.clear();
+            // O servidor reenvia os objetos do mapa, a viagem rápida e a zona.
+            for actor in self.map.clear() {
+                self.bridge.destroy_map_actor(actor);
+            }
+            self.hud.set_destinations(Vec::new());
+            self.teleport_hold = None;
             self.hud.system("Reconectado ao servidor", now);
             self.hud.notify("Reconectado", NoticeKind::Good, now);
         } else {
@@ -468,15 +488,48 @@ impl<'a> Client<'a> {
                 self.hud.chat(&name, &text, now);
             }
             ServerMessage::ChatHistory(entries) => self.hud.chat_history(&entries, now),
-            // v6: mapa do servidor. PROVISÓRIO: ignorado até `sync::map` tratar cada variante.
-            ServerMessage::MapObjectsSpawned(_)
-            | ServerMessage::MapObjectsDespawned(_)
-            | ServerMessage::MapObjectChanged { .. }
-            | ServerMessage::NativeRules(_)
-            | ServerMessage::Waypoints(_)
-            | ServerMessage::Teleported { .. }
-            | ServerMessage::ZoneChanged(_)
-            | ServerMessage::MapExportRequest { .. } => {}
+            // --- v6: mapa do servidor (`sync::map`) ---
+            ServerMessage::MapObjectsSpawned(list) => self.map.spawned(list),
+            ServerMessage::MapObjectsDespawned(ids) => self.map.despawned(&ids),
+            ServerMessage::MapObjectChanged { object, state } => {
+                if !self.map.changed(object, state) {
+                    debug!(object, ?state, "estado de objeto do mapa desconhecido");
+                }
+            }
+            ServerMessage::NativeRules(rules) => {
+                if self.map.set_rules(rules) {
+                    info!(
+                        regras = self.map.rules().len(),
+                        "regras nativas do servidor recebidas"
+                    );
+                    self.bridge.set_native_rules(self.map.rules());
+                }
+            }
+            ServerMessage::Waypoints(list) => {
+                self.map.set_waypoints(list);
+                self.hud.set_destinations(self.map.travel_destinations());
+            }
+            ServerMessage::Teleported {
+                position,
+                yaw,
+                reason,
+            } => self.on_teleported(position, yaw, &reason, now),
+            ServerMessage::ZoneChanged(zone) => {
+                if let Some(change) = self.map.set_zone(zone) {
+                    self.hud.zone_changed(&change, now);
+                }
+            }
+            ServerMessage::MapExportRequest { request, radius } => {
+                let radius = self.map.begin_export(request, radius);
+                info!(
+                    request,
+                    radius, "o editor do mapa pediu os objetos nativos em volta"
+                );
+                if !self.bridge.begin_native_scan(radius) {
+                    warn!("varredura de objetos nativos indisponível: exportação vazia");
+                    self.map.export_scanned(Vec::new(), None);
+                }
+            }
             ServerMessage::Notice { text } => {
                 self.bridge.show_message(&text);
                 self.hud.system(&text, now);
@@ -671,6 +724,62 @@ impl<'a> Client<'a> {
         }
     }
 
+    /// O servidor mudou o jogador de lugar: move o personagem já e segura o envio de posições
+    /// até ele chegar (o teleporte longo do jogo espera o chão carregar).
+    fn on_teleported(&mut self, position: Vec3, yaw: f32, reason: &str, now: Instant) {
+        if !position.is_finite() || !yaw.is_finite() {
+            warn!(?position, yaw, "teleporte do servidor com posição inválida");
+            return;
+        }
+        info!(?position, yaw, reason, "teleporte do servidor");
+        if let Err(e) = self.bridge.teleport_local(position, yaw) {
+            warn!("não foi possível aplicar o teleporte do servidor: {e:#}");
+        }
+        self.teleport_hold = Some((position, now));
+        self.boot.set_position(SavedTransform { position, yaw });
+        if !reason.is_empty() {
+            self.hud.notify(reason.to_owned(), NoticeKind::Info, now);
+        }
+    }
+
+    /// Objetos do mapa: respostas das criações, fila com orçamento por tick e estados.
+    fn sync_map_objects(&mut self) {
+        for result in self.bridge.poll_map_spawns() {
+            self.map.spawn_finished(result);
+        }
+        let mut spawns = Vec::new();
+        for op in self.map.tick(self.config.map_spawns_per_tick) {
+            match op {
+                MapOp::Spawn(request) => spawns.push(request),
+                MapOp::Destroy(actor) => self.bridge.destroy_map_actor(actor),
+                MapOp::State(actor, kind) => self.bridge.apply_map_state(actor, &kind),
+            }
+        }
+        if !spawns.is_empty() {
+            self.bridge.spawn_map_objects(&spawns);
+        }
+    }
+
+    /// Exportação do mapa do jogo: resultado da varredura e envio em pedaços.
+    fn sync_map_export(&mut self) {
+        if self.map.export_scanning()
+            && let Some(candidates) = self.bridge.poll_native_scan()
+        {
+            let origin = self.last_local.map(|s| s.position);
+            self.map.export_scanned(candidates, origin);
+        }
+        for chunk in self.map.export_chunks(map::EXPORT_CHUNKS_PER_TICK) {
+            if chunk.done {
+                info!(
+                    request = chunk.request,
+                    "exportação do mapa do jogo enviada"
+                );
+            }
+            self.net
+                .map_export(chunk.request, chunk.objects, chunk.done);
+        }
+    }
+
     fn apply_vitals(&mut self, actor: Actor, vitals: Vitals) {
         if self.is_local(actor) {
             self.vitals = Some(vitals);
@@ -861,6 +970,7 @@ impl<'a> Client<'a> {
             WorldTransition::Unloaded => {
                 info!("mundo descarregado: bonecos serão recriados no próximo mapa");
                 self.bridge.on_world_unloaded();
+                self.map.world_unloaded();
                 self.save_protected = false;
                 self.last_save_check = None;
                 self.applied_weather = None;
@@ -890,9 +1000,15 @@ impl<'a> Client<'a> {
     /// Sincronização por tick, depois que o personagem do servidor foi aplicado.
     fn sync_playing(&mut self, now: Instant) {
         if let Some(mut state) = self.bridge.local_state() {
-            self.seq = self.seq.wrapping_add(1);
-            state.seq = self.seq;
-            self.net.send_state(state);
+            let holding = self.teleport_hold.is_some_and(|(target, since)| {
+                !map::teleport_settled(target, Some(state.position), since, now)
+            });
+            if !holding {
+                self.teleport_hold = None;
+                self.seq = self.seq.wrapping_add(1);
+                state.seq = self.seq;
+                self.net.send_state(state);
+            }
             self.last_local = Some(state);
             self.boot.set_position(SavedTransform {
                 position: state.position,
@@ -926,15 +1042,17 @@ impl<'a> Client<'a> {
         self.sync_loadout(now);
         self.report_local_casts(now);
         self.sync_world_time(now);
+        self.sync_map_objects();
 
-        // HUD: NPC ao alcance e nomes sobre a cabeça.
+        // HUD: NPC ou objeto do mapa ao alcance (o mais perto), textos do mapa e nomes sobre a
+        // cabeça.
         let local = self.last_local.map(|s| s.position);
-        let target = local.and_then(|p| {
-            self.entities
-                .nearest_interactive(p, self.config.interact_distance)
-                .map(|e| (e.entity, e.name.clone()))
-        });
-        self.hud.set_interact_target(target);
+        let hint = local.and_then(|p| self.interact_hint(p));
+        self.hud.set_interact_hint(hint);
+        let labels = local
+            .map(|p| self.map.labels(p, self.config.map_label_distance))
+            .unwrap_or_default();
+        self.hud.set_map_labels(labels);
         let mut plates = Vec::new();
         if let Some(local) = local {
             let max = self.config.nameplate_distance;
@@ -976,6 +1094,44 @@ impl<'a> Client<'a> {
         self.hud.set_nameplates(plates);
     }
 
+    /// O que a tecla de interagir faz em `from`: o NPC ou o objeto do mapa mais perto.
+    fn interact_hint(&self, from: Vec3) -> Option<InteractHint> {
+        let max = self.config.interact_distance;
+        let npc = self.entities.nearest_interactive(from, max).map(|e| {
+            let distance = self
+                .entities
+                .get(e.entity)
+                .map_or(max, |r| r.position().distance(from));
+            (
+                distance,
+                InteractHint {
+                    action: InteractAction::Npc(e.entity),
+                    text: format!("Falar com {}", e.name),
+                },
+            )
+        });
+        let object = self.map.nearest_interactive(from, max).map(|m| {
+            let travel = self.map.get(m.object).is_some_and(|s| {
+                matches!(s.info.kind, hlmp_protocol::MapObjectKind::Waypoint { .. })
+            });
+            (
+                m.distance,
+                InteractHint {
+                    action: InteractAction::Object {
+                        id: m.object,
+                        travel,
+                    },
+                    text: m.text,
+                },
+            )
+        });
+        [npc, object]
+            .into_iter()
+            .flatten()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, hint)| hint)
+    }
+
     /// Onde escrever o nome: acima da cabeça do boneco ou, sem boneco ainda, da posição dele.
     fn above_head(&self, actor: Actor, position: Vec3) -> Vec3 {
         self.bridge
@@ -990,6 +1146,8 @@ impl<'a> Client<'a> {
                 HudCommand::Interact(entity) => self.net.interact(entity),
                 HudCommand::Buy { npc, item } => self.net.buy(npc, item, 1),
                 HudCommand::Respawn => self.net.respawn(),
+                HudCommand::InteractObject(object) => self.net.interact_object(object),
+                HudCommand::TravelTo(waypoint) => self.net.travel_to(waypoint),
             }
         }
     }
@@ -1026,6 +1184,9 @@ impl<'a> Client<'a> {
         self.remotes.clear();
         self.player_vitals.clear();
         self.entities.clear();
+        for actor in self.map.clear() {
+            self.bridge.destroy_map_actor(actor);
+        }
         self.bridge.clear_remotes();
         self.bridge.show_message(&format!("Desconectado: {reason}"));
         self.hud
@@ -1057,6 +1218,9 @@ pub fn sync_loop(
     loop {
         let tick_start = Instant::now();
         if stop.load(Ordering::Relaxed) {
+            for actor in client.map.clear() {
+                client.bridge.destroy_map_actor(actor);
+            }
             client.bridge.clear_remotes();
             return "interrompido".into();
         }
@@ -1116,6 +1280,8 @@ pub fn sync_loop(
         if client.boot.is_playing() {
             client.sync_playing(now);
         }
+        // A exportação responde mesmo fora do mundo (vazia), para o editor não esperar à toa.
+        client.sync_map_export();
         client.update_hud(now);
         client.bridge.end_tick();
 
