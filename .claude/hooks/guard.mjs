@@ -169,7 +169,12 @@ function currentBranch(dir) {
 
 /** `git [-C dir] [-c k=v] [--opções] <sub> <resto...>` → { dir, sub, rest }, ou null se não é git. */
 function parseGit(seg) {
-  const words = seg.split(/\s+/).filter(Boolean);
+  // Redirecionamentos (`> log`, `2>`, `2>/dev/null`; o `&1` de `2>&1` já foi cortado em `segments`) não são
+  // argumentos do git: sem isto, `git push origin main 2>&1` lia `2>` como refspec.
+  const words = seg
+    .replace(/(^|\s)[\d*]?(?:>>?|<)(?:\s*[^\s<>]+)?/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
   if (!/^git(\.exe)?$/i.test(words[0] ?? "")) return null;
   let i = 1;
   let dir = cwd;

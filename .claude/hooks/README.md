@@ -31,7 +31,7 @@ bloquear trabalho legítimo de ninguém, e o arquivo pela metade de um agente nu
 - **Git/GitHub:** bloqueia `gh pr create`, `gh issue create`, `git push` com `--force`, `-f`, `--force-with-lease`,
   `--force-if-includes`, `+refspec`, `--mirror`, `--all`, `--delete`/`-d`, `--prune`, refspec que não termine em `main`
   e `git push` sem destino fora da branch `main`. `git push origin main`, `git push -u origin main` e
-  `git push origin HEAD:main` passam.
+  `git push origin HEAD:main` passam, também com redirecionamento (`git push origin main 2>&1 | tail`).
 - **Trabalho de outros agentes** (o diretório é um só e quase tudo está sem commit):
 
   | Bloqueado | Liberado |
@@ -113,7 +113,7 @@ Resultado em 2026-12-17: **145/145 ok**. Exemplos:
 | `taskkill /PID 1234 /F` · `Stop-Process -Id 1234` · `Get-Process -Id 1234 \| Stop-Process` · `kill 1234` | liberado |
 | `gh pr create ...` · `gh issue create ...` | bloqueado |
 | `git push --force origin main` · `git push -f ...` · `git push origin +main` · `git push origin minha-branch` | bloqueado |
-| `git push origin main` · `git push -u origin main` · `git push origin HEAD:main` · `git push` (na main) | liberado |
+| `git push origin main` · `git push -u origin main` · `git push origin HEAD:main` · `git push` (na main) · `git push origin main 2>&1` | liberado |
 | `git worktree add ../x` · `git stash` · `git stash pop` · `cargo build; git stash; cargo test` (PowerShell) | bloqueado |
 | `git checkout -- lib.rs` · `git checkout .` · `git checkout crates/.../lib.rs` · `git checkout -f main` | bloqueado |
 | `git restore lib.rs` · `git restore -SW x` · `git reset --hard` · `cd ... && git reset --hard HEAD~1` · `git clean -fd` · `bash -c "git clean -f"` | bloqueado |
