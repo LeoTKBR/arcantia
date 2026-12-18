@@ -1,0 +1,28 @@
+# Arcantia
+
+> Arcantia is a free, independent, open-source multiplayer project for Hogwarts Legacy, written in Rust, with a Windows launcher and game mod, self-hosted dedicated servers, and configurable world content.
+
+Arcantia requires a legitimate installed copy of Hogwarts Legacy. It does not distribute the game and is not affiliated with Warner Bros. Games, Avalanche Software or Wizarding World. Current initial release: 0.1.0. Windows Launcher and Server ZIPs are available. Linux x86_64 dedicated console server can be built from source. The game integration has been reported verified on content build 1613387; several gameplay and map behaviors still require in-game checks. The configured default is 1,000 players; load testing at that capacity is pending.
+
+## Official site
+
+- [Home](https://leotkbr.github.io/arcantia/): Project overview, features, status and license.
+- [Downloads](https://leotkbr.github.io/arcantia/downloads/): Official release binaries and checksums.
+- [Installation](https://leotkbr.github.io/arcantia/install/): How to install the launcher or host a server.
+- [Documentation](https://leotkbr.github.io/arcantia/reference/): Architecture and full technical references.
+- [FAQ](https://leotkbr.github.io/arcantia/faq/): Common questions about multiplayer, compatibility and hosting.
+- [Português (Brasil)](https://leotkbr.github.io/arcantia/pt-br/): Site and guides in Brazilian Portuguese.
+
+## Authoritative project sources
+
+- [GitHub repository](https://github.com/LeoTKBR/arcantia): Source code and current README.
+- [Latest release](https://github.com/LeoTKBR/arcantia/releases/latest): Official published binaries and release notes.
+- [Server configuration](https://github.com/LeoTKBR/arcantia/blob/main/config/server.example.toml): Supported settings.
+- [Server customization guide](https://github.com/LeoTKBR/arcantia/blob/main/INSTRUCTIONS.md): Content, map and server mods.
+- [Architecture](https://github.com/LeoTKBR/arcantia/blob/main/docs/architecture.md): Authoritative server and runtime design.
+- [JavaScript server mods](https://github.com/LeoTKBR/arcantia/blob/main/docs/mods.md): Extensions and permissions.
+- [Game runtime verification](https://github.com/LeoTKBR/arcantia/blob/main/docs/mod-runtime.md): Game build and validated behavior.
+- [Roadmap](https://github.com/LeoTKBR/arcantia/blob/main/docs/roadmap.md): Implemented, verified and pending functionality.
+- [GitHub Issues](https://github.com/LeoTKBR/arcantia/issues): Bug reports and technical support.
+- [MIT license](https://github.com/LeoTKBR/arcantia/blob/main/LICENSE-MIT): One of the project's two licenses.
+- [Apache License 2.0](https://github.com/LeoTKBR/arcantia/blob/main/LICENSE-APACHE): Alternative license.

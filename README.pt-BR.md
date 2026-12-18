@@ -23,6 +23,8 @@
   </p>
 
   <p>
+    <a href="https://leotkbr.github.io/arcantia/pt-br/"><strong>Site oficial</strong></a> ·
+    <a href="https://leotkbr.github.io/arcantia/pt-br/downloads/">Downloads</a> ·
     <a href="#recursos">Recursos</a> ·
     <a href="#estado-do-projeto">Estado</a> ·
     <a href="#primeiros-passos">Primeiros passos</a> ·

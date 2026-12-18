@@ -1,0 +1,8 @@
+# Arcantia public documentation
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: *
+Allow: /
+
+Sitemap: https://leotkbr.github.io/arcantia/sitemap.xml
