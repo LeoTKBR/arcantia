@@ -417,6 +417,34 @@ async fn read_inbound(connection: &Connection, recv: ControlRecv, ctx: &PlayerCt
                         return "world closed";
                     }
                 }
+                Ok(ClientMessage::InteractObject { object }) => {
+                    let cmd = WorldCmd::InteractObject { player_id, object };
+                    if world.send(cmd).await.is_err() {
+                        return "world closed";
+                    }
+                }
+                Ok(ClientMessage::TravelTo { waypoint }) => {
+                    if !validate::content_id(&waypoint) {
+                        warn!(player_id, "ponto de viagem inválido");
+                        return "protocol violation";
+                    }
+                    let cmd = WorldCmd::TravelTo { player_id, waypoint };
+                    if world.send(cmd).await.is_err() {
+                        return "world closed";
+                    }
+                }
+                Ok(ClientMessage::MapExport { request, objects, done }) => {
+                    let valid = objects.len() <= hlmp_protocol::world_map::MAP_EXPORT_CHUNK_MAX
+                        && objects.iter().all(|o| validate::native_object(o).is_ok());
+                    if !valid {
+                        warn!(player_id, "exportação do mapa inválida");
+                        return "protocol violation";
+                    }
+                    let cmd = WorldCmd::MapExportChunk { player_id, request, objects, done };
+                    if world.send(cmd).await.is_err() {
+                        return "world closed";
+                    }
+                }
                 Ok(ClientMessage::Interact { entity }) => {
                     if world.send(WorldCmd::Interact { player_id, entity }).await.is_err() {
                         return "world closed";

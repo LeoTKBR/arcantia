@@ -58,6 +58,8 @@ pub struct ServerConfig {
     pub data_dir: PathBuf,
     /// Definições de criaturas, NPCs e spawns (ver `crate::content`).
     pub content_dir: PathBuf,
+    /// Mapa do servidor: objetos, portas, teleportes, viagem rápida, zonas (ver `crate::map`).
+    pub map_dir: PathBuf,
     pub database: DatabaseConfig,
     /// Quando salvar o estado dos jogadores.
     pub persistence: PersistenceConfig,
@@ -495,6 +497,7 @@ impl Default for ServerConfig {
             public_address: None,
             data_dir: PathBuf::from("data"),
             content_dir: PathBuf::from("content"),
+            map_dir: PathBuf::from("mapa"),
             database: DatabaseConfig::default(),
             persistence: PersistenceConfig::default(),
             gameplay: GameplayConfig::default(),
@@ -549,6 +552,9 @@ impl ServerConfig {
         }
         if self.content_dir.is_relative() {
             self.content_dir = base.join(&self.content_dir);
+        }
+        if self.map_dir.is_relative() {
+            self.map_dir = base.join(&self.map_dir);
         }
         if self.mods.dir.is_relative() {
             self.mods.dir = base.join(&self.mods.dir);
@@ -984,6 +990,7 @@ mod tests {
         let mut c = ServerConfig::default();
         c.resolve_paths(&base);
         assert!(c.data_dir.is_absolute() && c.content_dir.is_absolute());
+        assert!(c.map_dir.is_absolute() && c.map_dir.ends_with("mapa"));
     }
 
     #[test]

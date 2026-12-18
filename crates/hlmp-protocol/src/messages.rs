@@ -23,6 +23,9 @@ use crate::gameplay::{
     SpellInfo, Target, Vitals, WorldTime,
 };
 use crate::math::{Rot3, Vec3};
+use crate::world_map::{
+    MapObjectId, MapObjectInfo, MapObjectState, NativeObject, NativeRule, WaypointInfo, ZoneInfo,
+};
 
 // ---------------------------------------------------------------------------
 // Canal de controle (confiável)
@@ -60,6 +63,21 @@ pub enum ClientMessage {
         npc: EntityId,
         item: String,
         quantity: u32,
+    },
+    // --- v6 ---
+    /// Usar um objeto do mapa (abrir porta, saquear baú, descobrir ponto de viagem). O servidor
+    /// confere distância, chave, nível e estado.
+    InteractObject { object: MapObjectId },
+    /// Viajar para um ponto de viagem rápida já descoberto. O servidor confere e responde com
+    /// [`ServerMessage::Teleported`] (ou um aviso).
+    TravelTo { waypoint: String },
+    /// Resposta a [`ServerMessage::MapExportRequest`], em pedaços de até
+    /// [`crate::world_map::MAP_EXPORT_CHUNK_MAX`] objetos; `done` no último. Só é aceita do
+    /// jogador a quem o pedido foi feito, com o mesmo `request`.
+    MapExport {
+        request: u32,
+        objects: Vec<NativeObject>,
+        done: bool,
     },
 }
 
@@ -168,6 +186,36 @@ pub enum ServerMessage {
     /// Últimas mensagens do chat global, da mais antiga para a mais nova. Vem uma vez, logo depois
     /// do `Welcome` (só se houver alguma); as seguintes chegam como [`ServerMessage::Chat`].
     ChatHistory(Vec<ChatEntry>),
+    // --- v6 ---
+    /// Objetos do mapa do servidor que entraram na área de interesse (até
+    /// [`crate::world_map::MAP_OBJECT_BATCH_MAX`] por mensagem).
+    MapObjectsSpawned(Vec<MapObjectInfo>),
+    /// Objetos do mapa que saíram da área de interesse ou foram tirados do mapa.
+    MapObjectsDespawned(Vec<MapObjectId>),
+    /// Estado de um objeto visível mudou (porta abriu, baú saqueado ou renascido).
+    MapObjectChanged {
+        object: MapObjectId,
+        state: MapObjectState,
+    },
+    /// Regras sobre o que é nativo do jogo (lista completa; substitui a anterior). Vem logo
+    /// depois do `Welcome` e quando o dono publica o mapa.
+    NativeRules(Vec<NativeRule>),
+    /// Pontos de viagem rápida do servidor para este jogador (lista completa).
+    Waypoints(Vec<WaypointInfo>),
+    /// O servidor mudou o jogador de lugar (teleporte do mapa, viagem rápida, ordem do admin).
+    Teleported {
+        position: Vec3,
+        yaw: f32,
+        reason: String,
+    },
+    /// O jogador entrou numa zona (`Some`) ou saiu de todas (`None`).
+    ZoneChanged(Option<ZoneInfo>),
+    /// O editor do mapa pede os objetos nativos em volta do jogador (raio em cm), para usar o
+    /// mapa do jogo como base. Resposta: [`ClientMessage::MapExport`].
+    MapExportRequest {
+        request: u32,
+        radius: f32,
+    },
 }
 
 /// Máximo de mensagens em [`ServerMessage::ChatHistory`] (cabe com folga num quadro de controle).

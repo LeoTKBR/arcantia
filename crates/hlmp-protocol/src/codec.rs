@@ -302,4 +302,70 @@ mod tests {
     fn garbage_does_not_panic() {
         assert!(decode::<ServerMessage>(&[0xff, 0xff, 0xff]).is_err());
     }
+
+    #[test]
+    fn map_messages_roundtrip_and_fit() {
+        use crate::world_map::*;
+        let objects: Vec<MapObjectInfo> = (0..MAP_OBJECT_BATCH_MAX as u32)
+            .map(|id| MapObjectInfo {
+                id,
+                name: "x".repeat(MAP_TEXT_MAX),
+                kind: MapObjectKind::Door {
+                    archetype: "B".repeat(CLASS_NAME_MAX),
+                    state: DoorState::Locked,
+                },
+                transform: Transform::at(Vec3::new(1.0, 2.0, 3.0), 45.0),
+                interactive: true,
+            })
+            .collect();
+        let rules = (0..NATIVE_RULES_MAX)
+            .map(|_| NativeRule {
+                class: "C".repeat(CLASS_NAME_MAX),
+                center: Vec3::ZERO,
+                radius: 500.0,
+                action: NativeRuleAction::Passable,
+            })
+            .collect();
+        for msg in [
+            ServerMessage::MapObjectsSpawned(objects),
+            ServerMessage::NativeRules(rules),
+            ServerMessage::MapObjectChanged {
+                object: 7,
+                state: MapObjectState::Chest { opened: true },
+            },
+            ServerMessage::Teleported {
+                position: Vec3::new(1.0, 2.0, 3.0),
+                yaw: 90.0,
+                reason: "Viagem rápida".into(),
+            },
+            ServerMessage::ZoneChanged(Some(ZoneInfo {
+                id: "vila".into(),
+                name: "Vila".into(),
+                pvp: Some(crate::PvpMode::Pvp),
+                safe: false,
+            })),
+            ServerMessage::MapExportRequest {
+                request: 3,
+                radius: 5000.0,
+            },
+        ] {
+            let frame = encode_frame(&msg).unwrap();
+            assert!(frame.len() <= MAX_FRAME_SIZE, "{} bytes", frame.len());
+            assert_eq!(decode::<ServerMessage>(&frame[4..]).unwrap(), msg);
+        }
+        let export = ClientMessage::MapExport {
+            request: 3,
+            objects: (0..MAP_EXPORT_CHUNK_MAX)
+                .map(|_| NativeObject {
+                    class: "C".repeat(CLASS_NAME_MAX),
+                    name: "n".repeat(2 * CLASS_NAME_MAX),
+                    transform: Transform::default(),
+                })
+                .collect(),
+            done: true,
+        };
+        let frame = encode_frame(&export).unwrap();
+        assert!(frame.len() <= MAX_FRAME_SIZE, "{} bytes", frame.len());
+        assert_eq!(decode::<ClientMessage>(&frame[4..]).unwrap(), export);
+    }
 }

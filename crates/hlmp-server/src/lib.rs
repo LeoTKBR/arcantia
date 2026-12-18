@@ -21,6 +21,7 @@ pub mod config;
 pub mod content;
 pub mod db;
 pub mod host;
+pub mod map;
 pub mod mods;
 pub mod net;
 pub mod security;
@@ -175,6 +176,86 @@ impl ServerHandle {
             .world
             .send(world::WorldCmd::Kick {
                 player_id,
+                reason: reason.to_owned(),
+            })
+            .await;
+    }
+
+    /// O mapa que vale agora no mundo (todas as camadas somadas).
+    pub async fn map(&self) -> Option<map::MapFile> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.world
+            .send(world::WorldCmd::MapGet { reply })
+            .await
+            .ok()?;
+        rx.await.ok()
+    }
+
+    /// Publica um mapa (todas as camadas somadas): valida e atualiza quem está online.
+    pub async fn apply_map(
+        &self,
+        map: map::MapFile,
+    ) -> Result<world::map::MapApplied, Vec<String>> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        let closed = || vec!["o servidor não está no ar".to_owned()];
+        self.world
+            .send(world::WorldCmd::MapApply {
+                map: Box::new(map),
+                reply,
+            })
+            .await
+            .map_err(|_| closed())?;
+        rx.await.map_err(|_| closed())?
+    }
+
+    /// Pede ao cliente de um jogador os objetos nativos do jogo em volta dele (`radius` em cm),
+    /// para o editor usar o mapa do jogo como base.
+    pub async fn export_native_map(
+        &self,
+        player_id: hlmp_protocol::PlayerId,
+        radius: f32,
+    ) -> Result<Vec<hlmp_protocol::NativeObject>, String> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        self.world
+            .send(world::WorldCmd::MapExport {
+                player_id,
+                radius,
+                reply,
+            })
+            .await
+            .map_err(|_| "o servidor não está no ar".to_owned())?;
+        rx.await
+            .map_err(|_| "o servidor não está no ar".to_owned())?
+    }
+
+    /// Posições ao vivo de jogadores e entidades (editor do mapa).
+    pub async fn live_view(&self) -> world::map::LiveView {
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        if self
+            .world
+            .send(world::WorldCmd::LiveView { reply })
+            .await
+            .is_err()
+        {
+            return world::map::LiveView::default();
+        }
+        rx.await.unwrap_or_default()
+    }
+
+    /// Leva um jogador a um lugar.
+    pub async fn teleport_player(
+        &self,
+        player_id: hlmp_protocol::PlayerId,
+        position: hlmp_protocol::Vec3,
+        yaw: f32,
+        reason: &str,
+    ) {
+        let _ = self
+            .world
+            .send(world::WorldCmd::TeleportPlayer {
+                player_id,
+                position,
+                yaw,
                 reason: reason.to_owned(),
             })
             .await;

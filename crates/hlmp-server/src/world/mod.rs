@@ -25,6 +25,7 @@ pub mod combat;
 pub mod economy;
 pub mod entities;
 pub mod interest;
+pub mod map;
 pub mod mods;
 pub mod persistence;
 pub mod progression;
@@ -46,6 +47,7 @@ use tracing::{debug, info, warn};
 use crate::config::ServerConfig;
 use crate::content::ContentPack;
 use crate::db::{AccountId, Role, SaveReason};
+use crate::map::MapFile;
 
 use self::chat::{ChatHistory, ChatRecord, Flood, FloodGuard};
 use self::clock::Clock;
@@ -203,6 +205,51 @@ pub enum WorldCmd {
     ModChat {
         ticket: u64,
         text: Option<String>,
+    },
+    // --- Mapa do servidor (ver [`map`]) ---
+    /// O mapa que vale agora no mundo (todas as camadas somadas).
+    MapGet {
+        reply: oneshot::Sender<MapFile>,
+    },
+    /// Publica um mapa novo (editor do painel): valida, troca e atualiza quem está online.
+    MapApply {
+        map: Box<MapFile>,
+        reply: oneshot::Sender<Result<map::MapApplied, Vec<String>>>,
+    },
+    /// Pede ao cliente de `player_id` os objetos nativos do jogo a até `radius` cm dele (base para
+    /// o editor). A resposta chega quando o cliente terminar de mandar (ou dá erro/tempo).
+    MapExport {
+        player_id: PlayerId,
+        radius: f32,
+        reply: oneshot::Sender<Result<Vec<hlmp_protocol::NativeObject>, String>>,
+    },
+    /// Posições ao vivo de jogadores e entidades (editor do mapa).
+    LiveView {
+        reply: oneshot::Sender<map::LiveView>,
+    },
+    /// Leva um jogador a um lugar (editor do mapa, admin, mods).
+    TeleportPlayer {
+        player_id: PlayerId,
+        position: Vec3,
+        yaw: f32,
+        reason: String,
+    },
+    /// Um pedaço de [`hlmp_protocol::ClientMessage::MapExport`] (já validado no formato pela sessão).
+    MapExportChunk {
+        player_id: PlayerId,
+        request: u32,
+        objects: Vec<hlmp_protocol::NativeObject>,
+        done: bool,
+    },
+    /// O jogador usou um objeto do mapa (porta, baú, ponto de viagem).
+    InteractObject {
+        player_id: PlayerId,
+        object: hlmp_protocol::MapObjectId,
+    },
+    /// O jogador pediu viagem rápida.
+    TravelTo {
+        player_id: PlayerId,
+        waypoint: String,
     },
 }
 
@@ -462,6 +509,8 @@ pub struct World {
     /// Mensagens de controle a enviar (ver [`World::flush`]).
     outbox: Vec<(PlayerId, ServerMessage)>,
     metrics: MetricsAcc,
+    /// Mapa do servidor e o estado dele no mundo (ver [`map`]).
+    map: map::MapWorld,
 }
 
 /// Inicia o ator do mundo. Ele termina quando `shutdown` virar `true` (salvando as posições).
@@ -566,6 +615,7 @@ impl World {
             player_grid: Grid::new(grid_cell),
             outbox: Vec::new(),
             metrics: MetricsAcc::default(),
+            map: map::MapWorld::default(),
             config,
         }
     }
@@ -635,6 +685,39 @@ impl World {
                 let _ = reply.send(self.mod_action(action));
             }
             WorldCmd::ModChat { ticket, text } => self.decide_chat(ticket, text),
+            WorldCmd::MapGet { reply } => {
+                let _ = reply.send(self.map.file.clone());
+            }
+            WorldCmd::MapApply { map, reply } => {
+                let _ = reply.send(self.apply_map(*map));
+            }
+            WorldCmd::MapExport {
+                player_id,
+                radius,
+                reply,
+            } => self.request_map_export(player_id, radius, reply),
+            WorldCmd::LiveView { reply } => {
+                let _ = reply.send(self.live_view());
+            }
+            WorldCmd::TeleportPlayer {
+                player_id,
+                position,
+                yaw,
+                reason,
+            } => self.teleport_player(player_id, position, yaw, &reason),
+            WorldCmd::MapExportChunk {
+                player_id,
+                request,
+                objects,
+                done,
+            } => self.map_export_chunk(player_id, request, objects, done),
+            WorldCmd::InteractObject { player_id, object } => {
+                self.interact_object(player_id, object)
+            }
+            WorldCmd::TravelTo {
+                player_id,
+                waypoint,
+            } => self.travel_to(player_id, &waypoint),
         }
         self.flush();
     }
@@ -1143,6 +1226,7 @@ impl World {
     fn tick(&mut self) {
         let started = Instant::now();
         self.tick += 1;
+        self.expire_map_export(started);
         let now = self.now();
         let tick_rate = u64::from(self.config.tick_rate.max(1));
         let dt = 1.0 / tick_rate as f32;

@@ -1,7 +1,7 @@
 //! Orquestração de um servidor completo na máquina do anfitrião.
 //!
 //! Ordem de subida ([`Host::start`]):
-//! 1. conteúdo (`content_dir`) — validado antes de tudo, para errar cedo;
+//! 1. conteúdo (`content_dir`) e mapa (`map_dir`) — validados antes de tudo, para errar cedo;
 //! 2. identidade TLS e chave mestra de dados (`data_dir`);
 //! 3. banco: MySQL gerenciado (inicia o `mysqld`), externo ou memória;
 //! 4. servidor (mundo, mods, QUIC/UDP do jogo e portal de contas TCP);
@@ -19,6 +19,7 @@ use tracing::{info, warn};
 use crate::config::DatabaseMode;
 use crate::content::ContentPack;
 use crate::db::managed::ManagedMySql;
+use crate::map::MapPack;
 use crate::net::reach::{self, ReachHandle};
 use crate::{DataKey, ServerConfig, ServerHandle, Store};
 
@@ -28,6 +29,8 @@ pub struct Host {
     pub server: ServerHandle,
     pub config: ServerConfig,
     pub content: ContentPack,
+    /// Mapa lido ao subir (o editor relê do disco; o que vale no mundo é `server.map()`).
+    pub map: MapPack,
     pub reach: ReachHandle,
     pub(crate) store: Store,
     mysql: Option<ManagedMySql>,
@@ -55,6 +58,18 @@ impl Host {
         for warning in &content.warnings {
             warn!("conteúdo: {warning}");
         }
+        let map = MapPack::load(&config.map_dir, &content)?;
+        let merged = map.merged();
+        info!(
+            arquivos = map.sources.len(),
+            objetos = merged.object.len(),
+            teleportes = merged.teleport.len(),
+            viagem = merged.waypoint.len(),
+            zonas = merged.zone.len(),
+            spawns = merged.spawn.len(),
+            regras_nativas = merged.native.len(),
+            "mapa do servidor carregado"
+        );
         if content.spells.is_empty() {
             warn!(
                 "nenhum feitiço ([[spell]]) no conteúdo: os jogadores não conseguem lutar. \
@@ -91,6 +106,11 @@ impl Host {
             }
         };
 
+        if let Err(errors) = server.apply_map(merged).await {
+            // Já validado acima: só falha se o mundo caiu.
+            warn!("mapa não publicado: {}", errors.join("; "));
+        }
+
         let reach = reach::spawn(reach::Settings {
             bind: server.local_addr.ip(),
             ports: server.ports,
@@ -106,6 +126,7 @@ impl Host {
             server,
             config,
             content,
+            map,
             reach,
             store,
             mysql,

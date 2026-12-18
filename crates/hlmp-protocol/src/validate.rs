@@ -288,6 +288,49 @@ pub fn purchase(item: &str, quantity: u32) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Nome de classe do jogo (`BP_FastTravel_C`, `Tier4_Actor`): letras ASCII, números e `_`, de 1 a
+/// [`crate::world_map::CLASS_NAME_MAX`] caracteres. Usado nos arquétipos do mapa.
+pub fn class_name(name: &str) -> bool {
+    (1..=crate::world_map::CLASS_NAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Padrão de classe numa [`crate::NativeRule`]: como [`class_name`], aceitando `*` (qualquer
+/// trecho), com pelo menos um caractere que não seja `*`. Casa com [`unlock_matches`].
+pub fn class_pattern(pattern: &str) -> bool {
+    (1..=crate::world_map::CLASS_NAME_MAX).contains(&pattern.len())
+        && pattern.bytes().any(|b| b != b'*')
+        && pattern
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'*')
+}
+
+/// Nome ou texto exibido de um objeto do mapa: até [`crate::world_map::MAP_TEXT_MAX`] bytes, sem
+/// caracteres de controle (o vazio é aceito).
+pub fn map_text(text: &str) -> bool {
+    text.len() <= crate::world_map::MAP_TEXT_MAX && !text.chars().any(char::is_control)
+}
+
+/// Objeto nativo vindo de uma exportação do cliente: classe válida, nome de objeto do nível
+/// (letras ASCII, números, `_`, `-`, `.`) e transformação finita.
+pub fn native_object(object: &crate::NativeObject) -> Result<(), &'static str> {
+    if !class_name(&object.class) {
+        return Err("classe inválida");
+    }
+    let name_ok = object.name.len() <= 2 * crate::world_map::CLASS_NAME_MAX
+        && object
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !name_ok {
+        return Err("nome de objeto inválido");
+    }
+    if !object.transform.is_finite() {
+        return Err("posição inválida");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,5 +477,29 @@ mod tests {
         assert!(player_state(&s).is_ok());
         s.position.x = f32::NAN;
         assert!(player_state(&s).is_err());
+    }
+
+    #[test]
+    fn map_names_and_patterns() {
+        assert!(class_name("BP_FastTravel_C"));
+        assert!(!class_name("BP_Door*"));
+        assert!(!class_name(""));
+        assert!(!class_name("Classe com espaço"));
+        assert!(class_pattern("BP_Door*"));
+        assert!(class_pattern("*Guard*"));
+        assert!(!class_pattern("**"));
+        assert!(!class_pattern("BP-Door"));
+        assert!(unlock_matches("BP_Door*", "BP_Door_Template_C"));
+        assert!(map_text(""));
+        assert!(map_text("Porta da torre"));
+        assert!(!map_text("linha\nquebrada"));
+        let mut object = crate::NativeObject {
+            class: "BP_FastTravel_C".into(),
+            name: "BP_FastTravel_Hogsmeade_2".into(),
+            transform: crate::Transform::default(),
+        };
+        assert!(native_object(&object).is_ok());
+        object.transform.position.x = f32::INFINITY;
+        assert!(native_object(&object).is_err());
     }
 }

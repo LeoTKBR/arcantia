@@ -68,6 +68,11 @@ data_dir = "data"
 # Veja content/README.md para todos os campos. Erros de definição impedem o servidor de iniciar.
 content_dir = "content"   # no repositório: config/content (exemplos)
 
+# Mapa do servidor: objetos, portas, baús, teleportes, viagem rápida, zonas, spawns e regras sobre
+# o que é nativo do jogo. O editor do painel (aba Mapa) grava mapa/mundo.toml; outros .toml da
+# pasta são camadas escritas à mão. Formato em docs/map.md. Erros impedem o servidor de iniciar.
+map_dir = "mapa"          # no repositório: config/mapa (exemplo)
+
 [gameplay]
 # Combate entre jogadores:
 #   "no_pvp"       = ninguém fere ninguém

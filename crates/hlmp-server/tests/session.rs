@@ -557,7 +557,16 @@ async fn pvp_modes_control_kill_rewards() {
 /// Uma porta só: o portal de contas também atende em TCP na porta do jogo.
 #[tokio::test]
 async fn accounts_answer_on_the_game_port() {
-    let s = server(ServerConfig::default()).await;
+    // A porta UDP sorteada pode ter o TCP de mesmo número ocupado por outro teste em paralelo
+    // (aí o servidor cai, de propósito, só na porta de contas): sorteia outra.
+    let mut s = server(ServerConfig::default()).await;
+    for _ in 0..10 {
+        if s.handle.ports.accounts == s.handle.ports.game {
+            break;
+        }
+        s.shutdown().await;
+        s = server(ServerConfig::default()).await;
+    }
     let ports = s.handle.ports;
     assert_eq!(ports.accounts, ports.game);
     let status = AccountAction::Status;

@@ -468,6 +468,15 @@ impl<'a> Client<'a> {
                 self.hud.chat(&name, &text, now);
             }
             ServerMessage::ChatHistory(entries) => self.hud.chat_history(&entries, now),
+            // v6: mapa do servidor. PROVISÓRIO: ignorado até `sync::map` tratar cada variante.
+            ServerMessage::MapObjectsSpawned(_)
+            | ServerMessage::MapObjectsDespawned(_)
+            | ServerMessage::MapObjectChanged { .. }
+            | ServerMessage::NativeRules(_)
+            | ServerMessage::Waypoints(_)
+            | ServerMessage::Teleported { .. }
+            | ServerMessage::ZoneChanged(_)
+            | ServerMessage::MapExportRequest { .. } => {}
             ServerMessage::Notice { text } => {
                 self.bridge.show_message(&text);
                 self.hud.system(&text, now);
