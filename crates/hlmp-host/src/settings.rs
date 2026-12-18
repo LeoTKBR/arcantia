@@ -25,6 +25,9 @@ pub struct SettingsForm {
     pub discover_public_ip: bool,
     /// Vazio = descobrir.
     pub public_address: String,
+    /// Pasta do mapa do servidor (`map_dir`), como escrita no `server.toml` (relativa à pasta
+    /// dele, se for o caso).
+    pub map_dir: String,
     pub pvp_mode: PvpMode,
     pub pvp_max_level_diff: u32,
     pub level_xp_base: u32,
@@ -78,6 +81,7 @@ impl SettingsForm {
             upnp: c.upnp,
             discover_public_ip: c.discover_public_ip,
             public_address: c.public_address.clone().unwrap_or_default(),
+            map_dir: c.map_dir.display().to_string(),
             pvp_mode: c.gameplay.pvp_mode,
             pvp_max_level_diff: c.gameplay.pvp_max_level_diff,
             level_xp_base: c.gameplay.level_xp_base,
@@ -115,6 +119,14 @@ impl SettingsForm {
         }
     }
 
+    /// Mostra `map_dir` relativo a `base` (a pasta do `server.toml`) quando estiver dentro dela,
+    /// como o dono costuma escrever (`ServerConfig::load` torna os caminhos absolutos).
+    pub fn relative_to(&mut self, base: &Path) {
+        if let Ok(rel) = Path::new(&self.map_dir).strip_prefix(base) {
+            self.map_dir = rel.display().to_string();
+        }
+    }
+
     /// Aplica o formulário ao texto TOML, preservando o resto. Retorna o texto novo já validado.
     pub fn apply_to(&self, original: &str) -> Result<String> {
         let mut doc: DocumentMut = original
@@ -134,6 +146,13 @@ impl SettingsForm {
             hlmp_server::config::CertAlgorithm::EcdsaP256 => "ecdsa-p256",
             hlmp_server::config::CertAlgorithm::MlDsa65 => "ml-dsa-65",
         });
+        let map_dir = self.map_dir.trim();
+        anyhow::ensure!(!map_dir.is_empty(), "a pasta do mapa não pode ficar vazia");
+        let current = doc.get("map_dir").and_then(|v| v.as_str());
+        // Só regrava se mudou (o padrão "mapa" pode nem estar escrito no arquivo).
+        if current.unwrap_or("mapa") != map_dir {
+            doc["map_dir"] = value(map_dir);
+        }
         doc["upnp"] = value(self.upnp);
         doc["discover_public_ip"] = value(self.discover_public_ip);
         if self.public_address.trim().is_empty() {
@@ -314,6 +333,7 @@ mod tests {
         form.autosave_minutes = 30;
         form.discover_public_ip = false;
         form.public_address = " a.tunel.gg:12/900 ".into();
+        form.map_dir = " mapas/castelo ".into();
 
         let text = form.apply_to(template).unwrap();
         assert!(
@@ -334,11 +354,15 @@ mod tests {
         assert_eq!(back.persistence.autosave_interval_secs, 1800);
 
         assert!(!back.discover_public_ip);
+        assert_eq!(back.map_dir, std::path::PathBuf::from("mapas/castelo"));
         assert_eq!(back.public_address.as_deref(), Some("a.tunel.gg:12/900"));
 
         form.public_address = "http://errado".into();
         assert!(form.apply_to(&text).is_err());
         form.public_address.clear();
+        form.map_dir = "  ".into();
+        assert!(form.apply_to(&text).is_err(), "pasta do mapa vazia");
+        form.map_dir = "mapas/castelo".into();
         form.invite_code.clear();
         let back: ServerConfig = toml::from_str(&form.apply_to(&text).unwrap()).unwrap();
         assert_eq!(back.invite_code, None);

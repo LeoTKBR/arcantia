@@ -3,8 +3,9 @@
 //! Abas: **Painel** (iniciar/parar, endereço para divulgar, rede, saves, conteúdo),
 //! **Jogadores** (lista virtualizada com busca, ordenação, expulsar e banir), **Moderação**
 //! (aviso global, banimentos, convites), **Chat** (registro do chat global), **Mods** (estado,
-//! ligar/desligar, recarregar), **Desempenho** (métricas locais com histórico curto),
-//! **Configurações** (server.toml) e **Registro** (log).
+//! ligar/desligar, recarregar), **Mapa** (editor do mapa do servidor, `map_editor`),
+//! **Desempenho** (métricas locais com histórico curto), **Configurações** (server.toml) e
+//! **Registro** (log).
 //! Fechar a janela com o servidor ligado salva todos e desliga com segurança antes de sair.
 
 use std::path::PathBuf;
@@ -21,6 +22,7 @@ use tokio::sync::mpsc;
 use crate::chat::ChatTab;
 use crate::controller::{self, Command, Event, RunInfo};
 use crate::logbuf::LogBuffer;
+use crate::map_editor::MapTab;
 use crate::metrics::History;
 use crate::moderation::{BanForm, ModerationTab};
 use crate::mods::ModsTab;
@@ -34,6 +36,7 @@ enum Tab {
     Moderation,
     Chat,
     Mods,
+    Map,
     Performance,
     Settings,
     Log,
@@ -64,6 +67,7 @@ pub struct HostApp {
     moderation: ModerationTab,
     chat: ChatTab,
     mods: ModsTab,
+    map: MapTab,
     /// Janela de banimento aberta pela lista de jogadores.
     ban_dialog: Option<BanForm>,
     /// Resultado da última ação de administração (aparece no rodapé).
@@ -100,6 +104,7 @@ impl HostApp {
             moderation: ModerationTab::default(),
             chat: ChatTab::default(),
             mods: ModsTab::default(),
+            map: MapTab::default(),
             ban_dialog: None,
             admin_message: None,
             form: None,
@@ -114,7 +119,9 @@ impl HostApp {
     fn reload_form(&mut self) {
         match hlmp_server::ServerConfig::load_or_create(&self.config_path) {
             Ok((c, _)) => {
-                self.form = Some(SettingsForm::from_config(&c));
+                let mut form = SettingsForm::from_config(&c);
+                form.relative_to(&hlmp_server::config::base_dir(&self.config_path));
+                self.form = Some(form);
                 self.form_message = None;
             }
             Err(e) => self.form_message = Some((true, format!("{e:#}"))),
@@ -133,7 +140,9 @@ impl HostApp {
                     self.phase = Phase::Running(info);
                     self.notice = None;
                     self.history.clear();
+                    self.map.server_started();
                 }
+                Event::Map(event) => self.map.receive(event),
                 Event::Network(now) => self.network = Some(*now),
                 Event::Failed(e) => self.phase = Phase::Failed(e),
                 Event::Live {
@@ -199,6 +208,7 @@ impl HostApp {
                 (Tab::Moderation, Icon::Shield, "Moderação"),
                 (Tab::Chat, Icon::Scroll, "Chat"),
                 (Tab::Mods, Icon::Potion, "Mods"),
+                (Tab::Map, Icon::Scroll, "Mapa"),
                 (Tab::Performance, Icon::Wand, "Desempenho"),
                 (Tab::Settings, Icon::Potion, "Configurações"),
                 (Tab::Log, Icon::Scroll, "Registro"),
@@ -649,6 +659,14 @@ impl HostApp {
                              UDP (jogo) e outro para TCP (contas).",
                         );
                     ui.end_row();
+                    ui.label("Pasta do mapa");
+                    ui.add(egui::TextEdit::singleline(&mut form.map_dir).hint_text("mapa"))
+                        .on_hover_text(
+                            "Onde ficam os arquivos do mapa do servidor (map_dir). Relativa à pasta \
+                             do server.toml. A aba Mapa grava mundo.toml nela; os outros .toml da \
+                             pasta são camadas escritas à mão.",
+                        );
+                    ui.end_row();
                 });
                 widgets::hint(ui, "Mundo público único: não há salas. Cada jogador recebe só quem está por perto.");
             });
@@ -924,8 +942,14 @@ impl eframe::App for HostApp {
         let ctx = ui.ctx().clone();
         self.drain(&ctx);
 
+        // Fechar a janela com o mapa alterado: pergunta antes (aba Mapa).
+        if ctx.input(|i| i.viewport().close_requested()) && !self.map.allow_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.tab = Tab::Map;
+        }
         // Fechar a janela com o servidor ligado: salva e desliga antes.
         if ctx.input(|i| i.viewport().close_requested())
+            && self.map.allow_close()
             && matches!(
                 self.phase,
                 Phase::Running(_) | Phase::Starting | Phase::Stopping
@@ -962,6 +986,12 @@ impl eframe::App for HostApp {
             Tab::Mods => {
                 if let Some(cmd) = self.mods.show(ui, &self.art) {
                     self.send(cmd);
+                }
+            }
+            Tab::Map => {
+                let running = self.is_running();
+                for cmd in self.map.show(ui, &self.art, running) {
+                    self.send(Command::Map(cmd));
                 }
             }
             Tab::Performance => self.performance_tab(ui),

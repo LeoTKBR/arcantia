@@ -5,6 +5,7 @@
 //! um evento [`Event::Admin`] (mensagem de sucesso ou erro para a interface).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ use hlmp_server::world::OnlinePlayer;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
+use crate::map_editor::{MapCommand, MapEvent, backend as map_backend};
 use crate::metrics::Sample;
 use crate::mods::{ModsView, save_enabled};
 
@@ -80,6 +82,8 @@ pub enum Command {
         id: String,
         enabled: bool,
     },
+    /// Editor do mapa (aba Mapa).
+    Map(MapCommand),
 }
 
 /// Resumo fixo de uma execução.
@@ -124,6 +128,8 @@ pub enum Event {
     Admin(Result<String, String>),
     Saved(usize),
     Stopped,
+    /// Resposta ao editor do mapa.
+    Map(MapEvent),
 }
 
 pub fn spawn(
@@ -138,7 +144,9 @@ pub fn spawn(
             let _ = ev_tx.send(e);
             ctx.request_repaint();
         };
-        let mut host: Option<Host> = None;
+        // Em `Arc` para a importação do mapa do jogo (até 60 s) rodar numa task própria.
+        let mut host: Option<Arc<Host>> = None;
+        let mut export: Option<tokio::task::JoinHandle<()>> = None;
         let mut refresh = tokio::time::interval(REFRESH);
         let mut last_sample = Instant::now();
         let mut ticks: u32 = 0;
@@ -159,7 +167,7 @@ pub fn spawn(
                                 network = None;
                                 mods = mods_view(Some(&h), &config_path).await;
                                 send(Event::Mods(Box::new(mods.clone())));
-                                host = Some(h);
+                                host = Some(Arc::new(h));
                             }
                             Err(e) => {
                                 error!("falha ao iniciar: {e:#}");
@@ -169,21 +177,79 @@ pub fn spawn(
                     }
                     Some(Command::Start) => {}
                     Some(Command::Stop) => {
+                        stop_export(&mut export).await;
                         if let Some(h) = host.take() {
-                            h.shutdown().await;
+                            shutdown(h).await;
                         }
                         send(Event::Stopped);
                         mods = mods_view(None, &config_path).await;
                         send(Event::Mods(Box::new(mods.clone())));
                     }
                     Some(cmd @ (Command::ReloadMods(_) | Command::SetModEnabled { .. })) => {
-                        let result = change_mods(host.as_ref(), &config_path, cmd).await;
+                        let result = change_mods(host.as_deref(), &config_path, cmd).await;
                         if let Err(e) = &result {
                             warn!("mods: {e:#}");
                         }
-                        mods = mods_view(host.as_ref(), &config_path).await;
+                        mods = mods_view(host.as_deref(), &config_path).await;
                         send(Event::Mods(Box::new(mods.clone())));
                         send(Event::ModsDone(result.map_err(|e| format!("{e:#}"))));
+                    }
+                    Some(Command::Map(cmd)) => {
+                        let h = host.as_deref();
+                        let event = match cmd {
+                            MapCommand::Load => Some(MapEvent::Loaded(Box::new(
+                                map_backend::load(h, &config_path).await,
+                            ))),
+                            MapCommand::Save { path, map, publish } => {
+                                let saved = map_backend::save(path, *map).await;
+                                let ok = saved.is_ok();
+                                send(Event::Map(MapEvent::Saved(saved)));
+                                match publish {
+                                    Some(all) if ok => Some(MapEvent::Published(
+                                        map_backend::publish(h, *all).await,
+                                    )),
+                                    _ => None,
+                                }
+                            }
+                            MapCommand::Publish(all) => {
+                                Some(MapEvent::Published(map_backend::publish(h, *all).await))
+                            }
+                            MapCommand::Live => match h {
+                                Some(h) => Some(MapEvent::Live(Box::new(h.server.live_view().await))),
+                                None => None,
+                            },
+                            MapCommand::Teleport { player_id, nickname, position, yaw } => {
+                                Some(MapEvent::Teleported(
+                                    map_backend::teleport(h, player_id, &nickname, position, yaw).await,
+                                ))
+                            }
+                            MapCommand::Export { player_id, radius } => {
+                                stop_export(&mut export).await;
+                                match &host {
+                                    Some(h) => {
+                                        let h = Arc::clone(h);
+                                        let (tx, ctx) = (ev_tx.clone(), ctx.clone());
+                                        export = Some(tokio::spawn(async move {
+                                            let result =
+                                                h.server.export_native_map(player_id, radius).await;
+                                            let _ = tx.send(Event::Map(MapEvent::Exported(result)));
+                                            ctx.request_repaint();
+                                        }));
+                                        None
+                                    }
+                                    None => Some(MapEvent::Exported(Err(
+                                        "o servidor não está rodando".into(),
+                                    ))),
+                                }
+                            }
+                            MapCommand::CancelExport => {
+                                stop_export(&mut export).await;
+                                None
+                            }
+                        };
+                        if let Some(event) = event {
+                            send(Event::Map(event));
+                        }
                     }
                     Some(cmd) => {
                         if let Some(h) = &host {
@@ -202,7 +268,7 @@ pub fn spawn(
                             send(Event::Network(Box::new(now.clone())));
                             network = Some(now);
                         }
-                        let now = mods_view(Some(h), &config_path).await;
+                        let now = mods_view(Some(&**h), &config_path).await;
                         if mods != now {
                             send(Event::Mods(Box::new(now.clone())));
                             mods = now;
@@ -230,11 +296,35 @@ pub fn spawn(
             }
         }
         // Interface fechou sem parar: desliga com segurança mesmo assim.
+        stop_export(&mut export).await;
         if let Some(h) = host {
-            h.shutdown().await;
+            shutdown(h).await;
         }
     });
     (cmd_tx, ev_rx)
+}
+
+/// Desiste da importação do mapa do jogo em andamento (a task larga a sua cópia do `Host`).
+async fn stop_export(export: &mut Option<tokio::task::JoinHandle<()>>) {
+    if let Some(task) = export.take() {
+        task.abort();
+        let _ = task.await;
+    }
+}
+
+/// Desliga o servidor. As tasks que seguravam o `Host` já foram encerradas; se alguma ainda
+/// segurar, espera um pouco antes de desistir (o `Host` precisa ser desligado inteiro).
+async fn shutdown(mut h: Arc<Host>) {
+    for _ in 0..50 {
+        match Arc::try_unwrap(h) {
+            Ok(host) => return host.shutdown().await,
+            Err(shared) => {
+                h = shared;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    }
+    error!("não foi possível desligar o servidor: ainda em uso por outra tarefa");
 }
 
 /// Executa uma ação de administração; devolve os eventos para a interface.
@@ -242,7 +332,11 @@ async fn admin(h: &Host, cmd: Command) -> Vec<Event> {
     let mut events = Vec::new();
     let mut reload = false;
     let result: anyhow::Result<String> = match cmd {
-        Command::Start | Command::Stop | Command::ReloadMods(_) | Command::SetModEnabled { .. } => {
+        Command::Start
+        | Command::Stop
+        | Command::ReloadMods(_)
+        | Command::SetModEnabled { .. }
+        | Command::Map(_) => {
             return events;
         }
         Command::SaveNow => {
