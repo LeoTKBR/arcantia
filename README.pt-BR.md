@@ -45,12 +45,12 @@ O Arcantia é um projeto de código aberto criado para transformar uma experiên
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="assets/ui/launcher-banner.png" alt="Arte original do launcher: um castelo sob a lua crescente" width="100%">
+      <img src="assets/readme/launcher.png" alt="Arte original do launcher: um castelo sob a lua crescente" width="100%">
       <h3>Experiência do jogador</h3>
       Crie sua conta e personagem, entre em um servidor da comunidade, explore ao lado de outros jogadores e progrida em um mundo compartilhado.
     </td>
     <td width="50%" valign="top">
-      <img src="assets/ui/server-banner.png" alt="Arte original do servidor: uma torre sob a lua luminosa" width="100%">
+      <img src="assets/readme/server.png" alt="Arte original do servidor: uma torre sob a lua luminosa" width="100%">
       <h3>Controle do servidor</h3>
       Hospede seu próprio mundo, personalize regras e conteúdos, gerencie jogadores e estenda o comportamento do servidor com JavaScript.
     </td>

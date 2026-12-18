@@ -45,12 +45,12 @@ Arcantia is an open-source project designed to turn an individually hosted game 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="assets/ui/launcher-banner.png" alt="Original launcher artwork: a castle beneath a crescent moon" width="100%">
+      <img src="assets/readme/launcher.png" alt="Original launcher artwork: a castle beneath a crescent moon" width="100%">
       <h3>Player experience</h3>
       Create an account and character, join a community server, explore alongside other players and progress through a shared world.
     </td>
     <td width="50%" valign="top">
-      <img src="assets/ui/server-banner.png" alt="Original server artwork: a tower beneath a glowing moon" width="100%">
+      <img src="assets/readme/server.png" alt="Original server artwork: a tower beneath a glowing moon" width="100%">
       <h3>Server ownership</h3>
       Host your own world, customize its rules and content, manage players and extend server behavior with JavaScript.
     </td>
