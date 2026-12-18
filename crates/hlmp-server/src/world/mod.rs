@@ -13,10 +13,14 @@
 //! criaturas/NPCs), [`economy`] (inventário, lojas, saque), [`clock`] (hora e clima),
 //! [`progression`] (XP/nível/PvP), [`chat`] (histórico e limite de envio), [`interest`] (quem vê
 //! o quê) e [`rng`]. [`mods`] liga o mundo aos scripts do dono, sem nunca esperar por eles.
+//! [`map`] aplica o mapa do servidor (objetos, portas, baús, teleportes, viagem rápida, zonas e os
+//! spawns do mapa).
 //!
 //! Escala: tudo que é por tick usa grades espaciais ([`interest::Grid`]) — a IA só procura
-//! jogadores perto de cada criatura e os eventos (dano, morte, feitiço) só vão para quem está a
-//! até `view_distance`. Mensagens de controle passam por uma caixa de saída ([`World::flush`])
+//! jogadores perto de cada criatura. Os eventos de combate vão para os envolvidos e para quem vê
+//! o ator pela área de interesse (no máximo `max_visible_players` por jogador, os mesmos que recebem
+//! os estados dele); só morte e reaparecimento vão para todos a até `view_distance` (ver
+//! [`World::player_watchers`]). Mensagens de controle passam por uma caixa de saída ([`World::flush`])
 //! que conta o que foi enviado e desconecta quem não dá conta da própria fila.
 
 pub mod chat;
@@ -29,6 +33,7 @@ pub mod map;
 pub mod mods;
 pub mod persistence;
 pub mod progression;
+pub mod replication;
 pub mod rng;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -36,9 +41,9 @@ use std::time::{Duration, Instant};
 
 use hlmp_protocol::{
     Actor, Character, CharacterLook, ChatEntry, DamageEvent, Dialogue, ENTITY_BATCH_MAX, EntityId,
-    EntitySnapshot, EntityState, Gender, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo,
-    PlayerSnapshot, PlayerState, RejectReason, SavedTransform, ServerDatagram, ServerMessage,
-    ServerStatus, ShopOffer, Snapshot, SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
+    EntitySnapshot, Gender, Inventory, PROTOCOL_VERSION, PlayerId, PlayerInfo, PlayerState,
+    RejectReason, SavedTransform, ServerDatagram, ServerMessage, ServerStatus, ShopOffer, Snapshot,
+    SpellInfo, SpellKind, Target, Vec3, Welcome, validate,
 };
 use quinn::Connection;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -60,10 +65,7 @@ use self::persistence::SavePolicy;
 use self::progression::Progress;
 use self::rng::Rng;
 
-/// Quantos jogadores cabem em um datagrama de snapshot (ver teste em `hlmp-protocol::codec`).
-const PLAYERS_PER_DATAGRAM: usize = 16;
-/// Quantas entidades cabem em um `ServerDatagram::Entities` (ver teste em `hlmp-protocol::codec`).
-pub const ENTITIES_PER_DATAGRAM: usize = 32;
+pub use self::replication::{ENTITIES_PER_DATAGRAM, PLAYERS_PER_DATAGRAM};
 
 /// Capacidade da fila de saída por jogador. Se encher, o cliente é lento demais e é removido.
 /// A folga cobre alguns segundos de rede travada mesmo com o chat global movimentado.
@@ -115,6 +117,8 @@ pub struct JoinRequest {
     pub progress: Progress,
     /// Inventário carregado do banco.
     pub inventory: Inventory,
+    /// Pontos de viagem rápida já descobertos (do banco).
+    pub waypoints: BTreeSet<String>,
     pub client_version: String,
     pub connection: Connection,
     pub outbound: mpsc::Sender<ServerMessage>,
@@ -233,6 +237,8 @@ pub enum WorldCmd {
         position: Vec3,
         yaw: f32,
         reason: String,
+        /// `Err` com o motivo em pt-BR quando o teleporte é recusado.
+        reply: oneshot::Sender<Result<(), String>>,
     },
     /// Um pedaço de [`hlmp_protocol::ClientMessage::MapExport`] (já validado no formato pela sessão).
     MapExportChunk {
@@ -318,6 +324,11 @@ pub enum PersistCmd {
     SaveInventory {
         account_id: AccountId,
         inventory: Inventory,
+    },
+    /// O jogador descobriu um ponto de viagem rápida do mapa.
+    DiscoverWaypoint {
+        account_id: AccountId,
+        waypoint: String,
     },
 }
 
@@ -435,6 +446,8 @@ struct Departed {
     life: Life,
     cooldowns: Cooldowns,
     death_position: Option<Vec3>,
+    /// Pontos de viagem descobertos (a gravação pode ainda estar na fila).
+    waypoints: BTreeSet<String>,
 }
 
 impl Player {
@@ -508,6 +521,8 @@ pub struct World {
     player_grid: Grid<PlayerId>,
     /// Mensagens de controle a enviar (ver [`World::flush`]).
     outbox: Vec<(PlayerId, ServerMessage)>,
+    /// Montagem dos datagramas de estado (área de interesse, parados 1×/s, orçamento).
+    replication: replication::Replicator,
     metrics: MetricsAcc,
     /// Mapa do servidor e o estado dele no mundo (ver [`map`]).
     map: map::MapWorld,
@@ -614,6 +629,7 @@ impl World {
             rng,
             player_grid: Grid::new(grid_cell),
             outbox: Vec::new(),
+            replication: replication::Replicator::default(),
             metrics: MetricsAcc::default(),
             map: map::MapWorld::default(),
             config,
@@ -704,7 +720,10 @@ impl World {
                 position,
                 yaw,
                 reason,
-            } => self.teleport_player(player_id, position, yaw, &reason),
+                reply,
+            } => {
+                let _ = reply.send(self.teleport_player(player_id, position, yaw, &reason));
+            }
             WorldCmd::MapExportChunk {
                 player_id,
                 request,
@@ -805,6 +824,11 @@ impl World {
                 req.character.look = Some(look.clone());
             }
             req.character.spawn = d.transform.or(req.character.spawn);
+            req.waypoints.extend(d.waypoints.iter().cloned());
+        }
+        // Personagem novo (sem posição gravada): começa no nascimento padrão do mapa, se houver.
+        if req.character.spawn.is_none() {
+            req.character.spawn = self.map.default_spawn();
         }
         let touched = departed.as_ref().is_some_and(|d| d.touched);
         let spawn = req.character.spawn;
@@ -885,6 +909,7 @@ impl World {
                 spawn,
             },
         );
+        self.map_join(player_id, req.account_id, req.waypoints);
         if defeated {
             // Voltou ainda derrotado: o cliente mostra a derrota e pede para reaparecer.
             self.send(
@@ -910,6 +935,7 @@ impl World {
         if let Some(view) = self.player_view(player_id) {
             self.emit(ModEvent::PlayerLeave(view));
         }
+        let waypoints = self.map_leave(player_id);
         if let Some(player) = self.players.remove(&player_id) {
             info!(player_id, nickname = %player.info.nickname, "jogador saiu");
             self.persist_player(&player, SaveReason::Logout);
@@ -929,6 +955,7 @@ impl World {
                     life: player.life,
                     cooldowns: player.cooldowns,
                     death_position: player.death_position,
+                    waypoints,
                 },
             );
             self.broadcast(ServerMessage::PlayerLeft { player_id }, None);
@@ -1030,6 +1057,7 @@ impl World {
     }
 
     fn update_state(&mut self, player_id: PlayerId, state: PlayerState) {
+        let now = self.now();
         let Some(player) = self.players.get_mut(&player_id) else {
             return;
         };
@@ -1039,6 +1067,12 @@ impl World {
         }
         if let Err(why) = validate::player_state(&state) {
             debug!(player_id, why, "estado descartado");
+            return;
+        }
+        // Logo depois de um teleporte, estados com a posição de antes ainda chegam: são ignorados
+        // até o cliente confirmar o destino (ver `map::travel`).
+        if !self.map.accept_state(player_id, state.position, now) {
+            debug!(player_id, "estado de antes do teleporte descartado");
             return;
         }
         player.state = Some(state);
@@ -1140,21 +1174,53 @@ impl World {
         }
     }
 
-    /// Jogadores a até `view_distance` de `pos` (posições do último tick), mais `also`, sem
-    /// repetir e sem `except`.
-    fn near(&self, pos: Vec3, also: &[PlayerId], except: Option<PlayerId>) -> Vec<PlayerId> {
+    /// Jogadores a até `view_distance` de algum ponto de `at` (posições do último tick), mais
+    /// `also`, sem repetir. Só para eventos raros que mudam o estado de um jogador e não podem
+    /// faltar a quem o encontrar depois (`Died`, `Respawned`): sem o teto da área de interesse.
+    fn near(&self, at: &[Vec3], also: &[PlayerId]) -> Vec<PlayerId> {
         let mut seen: HashSet<PlayerId> = HashSet::new();
         let mut out = Vec::new();
         let mut add = |id: PlayerId| {
-            if Some(id) != except && seen.insert(id) {
+            if seen.insert(id) {
                 out.push(id);
             }
         };
         for &id in also {
             add(id);
         }
-        self.player_grid
-            .for_each_within(pos, self.config.gameplay.view_distance, |id, _, _| add(id));
+        for &pos in at {
+            self.player_grid.for_each_within(
+                pos,
+                self.config.gameplay.view_distance,
+                |id, _, _| add(id),
+            );
+        }
+        out
+    }
+
+    /// Destinatários de um evento do jogador `actor` (dano, feitiço, cura): os envolvidos
+    /// (`also`) e quem vê `actor` pela área de interesse, isto é, quem recebeu os estados dele no
+    /// último tick (no máximo `max_visible_players` por observador). Sem repetir e sem `except`.
+    /// Quem está perto mas tem outros `max_visible_players` mais perto não vê `actor` e não
+    /// recebe o evento: o boneco dele nem está na tela.
+    fn player_watchers(
+        &self,
+        actor: PlayerId,
+        also: &[PlayerId],
+        except: Option<PlayerId>,
+    ) -> Vec<PlayerId> {
+        let mut out: Vec<PlayerId> = Vec::new();
+        for &id in also {
+            if Some(id) != except && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        // Cada observador aparece uma vez no inverso: só `also` (minúsculo) pode repetir.
+        out.extend(
+            self.replication
+                .watchers_of(actor)
+                .filter(|&id| Some(id) != except && !also.contains(&id)),
+        );
         out
     }
 
@@ -1245,13 +1311,14 @@ impl World {
         if self.tick.is_multiple_of(visibility_every) {
             self.update_visibility(now);
         }
+        self.map_tick(now);
         if self.tick.is_multiple_of(tick_rate * 10) {
             self.forget_departed(now);
             let chat = &self.config.chat;
             self.chat_guards.retain(|_, g| !g.idle(now, chat));
         }
         self.send_player_snapshots();
-        self.send_entity_states(self.tick.is_multiple_of(tick_rate));
+        self.send_entity_states();
         self.update_clock(now);
         self.flush();
 
@@ -1299,9 +1366,12 @@ impl World {
             let players = &self.players;
             let grid = &self.player_grid;
             let rng = &mut self.rng;
+            let map = &self.map;
+            let (tick, tick_rate) = (self.tick, self.config.tick_rate);
             let targetable = |pid: PlayerId| -> Option<Seen> {
                 let p = players.get(&pid)?;
-                if !p.life.damageable(now) {
+                // Numa zona segura do mapa ninguém é atacado.
+                if !p.life.damageable(now) || map.is_safe(pid) {
                     return None;
                 }
                 Some(Seen {
@@ -1323,12 +1393,16 @@ impl World {
                         entities::Ai::Idle
                             if e.profile.disposition == hlmp_protocol::Disposition::Hostile =>
                         {
-                            let nearest = grid
-                                .nearest(e.position, e.profile.aggro_radius, |pid| {
-                                    targetable(pid).is_some()
+                            // Procura alvo `DECISION_HZ` vezes por segundo (escalonado pelo id).
+                            let nearest = entities::scan_due(e.id, tick, tick_rate)
+                                .then(|| {
+                                    grid.nearest(e.position, e.profile.aggro_radius, |pid| {
+                                        targetable(pid).is_some()
+                                    })
                                 })
+                                .flatten()
                                 .map(|(player, position)| Seen { player, position });
-                            if nearest.is_none() && e.action == hlmp_protocol::EntityAction::Idle {
+                            if nearest.is_none() && e.at_rest() {
                                 continue;
                             }
                             Sight {
@@ -1347,7 +1421,7 @@ impl World {
             }
         }
         if simulate {
-            entities::spread_out(&mut self.entities, dt);
+            entities::spread_out(&mut self.entities);
         }
         for idx in vitals_changed {
             let e = &self.entities[idx];
@@ -1386,14 +1460,17 @@ impl World {
             if p.outbound.capacity() < OUTBOUND_HEADROOM {
                 continue;
             }
+            // Com margem: numa área lotada o conjunto não troca a cada recálculo.
             let wanted: Vec<EntityId> = if entity_grid.is_empty() {
                 Vec::new()
             } else {
-                entity_grid
-                    .nearest_within(pos, radius, cap)
+                let margin = interest::sticky_margin(cap);
+                let ranked: Vec<EntityId> = entity_grid
+                    .nearest_within(pos, radius, cap + margin)
                     .into_iter()
                     .map(|(id, _)| id)
-                    .collect()
+                    .collect();
+                interest::sticky_nearest(&ranked, |id| p.known.contains(&id), cap, margin)
             };
             let wanted_set: HashSet<EntityId> = wanted.iter().copied().collect();
             let gone: Vec<EntityId> = p
@@ -1427,71 +1504,65 @@ impl World {
         }
     }
 
+    /// Estados dos jogadores (ver [`replication`]): cada um recebe os vizinhos da área de
+    /// interesse; parados só uma vez por segundo.
     fn send_player_snapshots(&mut self) {
+        let g = &self.config.gameplay;
+        self.replication.begin_players(
+            self.tick,
+            u64::from(self.config.tick_rate.max(1)),
+            g.view_distance,
+            usize::from(g.max_visible_players),
+            self.players
+                .iter()
+                .map(|(&id, p)| (id, p.position(), p.state)),
+        );
         if self.players.len() < 2 {
             return;
         }
-        // Área de interesse: cada um recebe só os mais próximos (ver `interest`).
-        let ids: Vec<PlayerId> = self.players.keys().copied().collect();
-        let positions: Vec<Option<Vec3>> = self.players.values().map(Player::position).collect();
-        let g = &self.config.gameplay;
-        let visible = interest::visible(
-            &positions,
-            g.view_distance,
-            usize::from(g.max_visible_players),
-        );
-
-        for (observer, player) in self.players.values().enumerate() {
-            let others: Vec<PlayerSnapshot> = visible[observer]
-                .iter()
-                .filter_map(|&j| {
-                    let id = ids[j];
-                    self.players.get(&id)?.state.map(|state| PlayerSnapshot {
-                        player_id: id,
-                        state,
-                    })
-                })
-                .collect();
-            for chunk in others.chunks(PLAYERS_PER_DATAGRAM) {
+        let tick = self.tick;
+        for (observer, (&pid, player)) in self.players.iter().enumerate() {
+            self.replication.players_for(observer, |chunk| {
                 let dg = ServerDatagram::Snapshot(Snapshot {
-                    tick: self.tick,
+                    tick,
                     players: chunk.to_vec(),
                 });
                 match hlmp_net::client::send_datagram(&player.connection, &dg) {
                     Ok(()) => self.metrics.datagrams += 1,
-                    Err(e) => {
-                        debug!(player_id = ids[observer], error = %e, "falha ao enviar snapshot");
-                    }
+                    Err(e) => debug!(player_id = pid, error = %e, "falha ao enviar snapshot"),
                 }
-            }
+            });
         }
     }
 
-    /// Estados das entidades conhecidas: só as que mudaram, e todas uma vez por segundo
-    /// (datagramas podem se perder).
-    fn send_entity_states(&mut self, full: bool) {
+    /// Estados das entidades conhecidas: as que mudaram e cada uma uma vez por segundo
+    /// (escalonado), com no máximo `ENTITY_DATAGRAMS_PER_TICK` datagramas por jogador por tick
+    /// (ver [`replication`]).
+    fn send_entity_states(&mut self) {
+        let tick = self.tick;
+        let tick_rate = u64::from(self.config.tick_rate.max(1));
         let (ents, mod_ents) = (&self.entities, &self.mod_entities);
         for (&pid, p) in &self.players {
             if p.known.is_empty() {
                 continue;
             }
-            let states: Vec<EntityState> = p
+            let known = p
                 .known
                 .iter()
                 .filter_map(|&id| Some(&ents[entities::index_of(ents, mod_ents, id)?]))
-                .filter(|e| full || e.dirty)
-                .map(Entity::state)
-                .collect();
-            for chunk in states.chunks(ENTITIES_PER_DATAGRAM) {
-                let dg = ServerDatagram::Entities(EntitySnapshot {
-                    tick: self.tick,
-                    entities: chunk.to_vec(),
+                .map(|e| (e.state(), e.dirty));
+            let at = p.position().unwrap_or(Vec3::ZERO);
+            self.replication
+                .entities_for(tick, tick_rate, at, known, |chunk| {
+                    let dg = ServerDatagram::Entities(EntitySnapshot {
+                        tick,
+                        entities: chunk.to_vec(),
+                    });
+                    match hlmp_net::client::send_datagram(&p.connection, &dg) {
+                        Ok(()) => self.metrics.datagrams += 1,
+                        Err(e) => debug!(player_id = pid, error = %e, "falha ao enviar entidades"),
+                    }
                 });
-                match hlmp_net::client::send_datagram(&p.connection, &dg) {
-                    Ok(()) => self.metrics.datagrams += 1,
-                    Err(e) => debug!(player_id = pid, error = %e, "falha ao enviar entidades"),
-                }
-            }
         }
         for e in &mut self.entities {
             e.dirty = false;
@@ -1547,7 +1618,6 @@ impl World {
             .get(spell_id)
             .cloned()
             .ok_or(CastError::UnknownSpell)?;
-        let mode = self.config.gameplay.pvp_mode;
         let caster = self.players.get(&player_id).ok_or(CastError::CasterDead)?;
         if caster.life.is_dead() {
             return Err(CastError::CasterDead);
@@ -1580,7 +1650,12 @@ impl World {
                         return Err(CastError::TargetDead);
                     }
                 } else {
+                    // Zonas do mapa: vale o modo mais restritivo entre os lugares dos dois.
+                    let mode = self.pvp_mode_between(player_id, t);
                     combat::check_player_damage(mode, player_id, t, &victim.life, now)?;
+                    if self.safe_at(Some(pos)) {
+                        return Err(CastError::SafeZone);
+                    }
                 }
                 if !combat::in_range(origin, pos, spell.range) {
                     return Err(CastError::OutOfRange);
@@ -1619,7 +1694,12 @@ impl World {
                 caster.life.last_combat_at = now;
             }
         }
-        let to = self.near(origin, &[], Some(player_id));
+        // O alvo de outro jogador sempre vê o feitiço que vem nele.
+        let involved: &[PlayerId] = match resolved {
+            Resolved::Player(t) => &[t],
+            _ => &[],
+        };
+        let to = self.player_watchers(player_id, involved, Some(player_id));
         self.send_to_all(
             &to,
             &ServerMessage::SpellCast {
@@ -1655,8 +1735,8 @@ impl World {
         if p.life.heal(amount) <= 0.0 {
             return;
         }
-        let (vitals, pos) = (p.life.vitals, p.position().unwrap_or(Vec3::ZERO));
-        let to = self.near(pos, &[target, healer], None);
+        let vitals = p.life.vitals;
+        let to = self.player_watchers(target, &[target, healer], None);
         self.send_to_all(
             &to,
             &ServerMessage::VitalsChanged {
@@ -1676,9 +1756,13 @@ impl World {
         spell: Option<String>,
         now: f64,
     ) {
+        let safe = self.safe_at(self.players.get(&victim).and_then(Player::position));
         let Some(v) = self.players.get_mut(&victim) else {
             return;
         };
+        if safe {
+            return;
+        }
         let amount = combat::damage(base, 0.0, attacker_level, v.progress.level);
         let hit = v.life.take_damage(amount, now);
         if hit.applied <= 0.0 && !hit.died {
@@ -1695,7 +1779,9 @@ impl World {
         };
         let mut also = vec![victim];
         also.extend(source_player);
-        let to = self.near(pos, &also, None);
+        // Dano: só quem vê a vítima (cosmético e vida da placa de nome; ~90% das mensagens de
+        // controle num combate de multidão). Morte: todos por perto (ver `near`).
+        let to = self.player_watchers(victim, &also, None);
         self.send_to_all(
             &to,
             &ServerMessage::Damaged(DamageEvent {
@@ -1708,6 +1794,7 @@ impl World {
         );
         if hit.died {
             info!(victim, killer = ?source, "jogador derrotado");
+            let to = self.near(&[pos], &also);
             self.send_to_all(
                 &to,
                 &ServerMessage::Died {
@@ -1909,24 +1996,42 @@ impl World {
     fn respawn(&mut self, player_id: PlayerId, now: f64) {
         let g = &self.config.gameplay;
         let (point, protection) = (g.respawn_point, g.respawn_protection_secs);
+        let fell_at = self
+            .players
+            .get(&player_id)
+            .and_then(|p| p.death_position.or(p.position()));
+        // Mapa primeiro: o `respawn` da zona onde caiu, senão o nascimento padrão do mapa.
+        let map_point = self.map.respawn_point(fell_at);
         let Some(p) = self.players.get_mut(&player_id) else {
             return;
         };
         p.life.respawn(now, protection);
-        let position = point
-            .map(|[x, y, z]| Vec3::new(x, y, z))
+        let position = map_point
+            .map(|(pos, _)| pos)
+            .or(point.map(|[x, y, z]| Vec3::new(x, y, z)))
             .or(p.death_position)
             .or(p.position())
             .unwrap_or(Vec3::ZERO);
-        let yaw = p.state.map(|s| s.rotation.yaw).unwrap_or(0.0);
+        let yaw = map_point
+            .and_then(|(_, yaw)| yaw)
+            .or(p.state.map(|s| s.rotation.yaw))
+            .unwrap_or(0.0);
         if let Some(state) = &mut p.state {
             state.position = position;
+            state.rotation.yaw = yaw;
             state.velocity = Vec3::ZERO;
         }
+        self.map.start_grace(player_id, position, now);
         p.death_position = None;
         let vitals = p.life.vitals;
         info!(player_id, "jogador reapareceu");
-        let to = self.near(position, &[player_id], None);
+        // Também quem estava perto de onde ele caiu (recebeu o `Died`): senão o veria derrotado
+        // para sempre quando o reencontrasse.
+        let at: &[Vec3] = match fell_at {
+            Some(fell) if fell.distance(position) > 1.0 => &[position, fell],
+            _ => &[position],
+        };
+        let to = self.near(at, &[player_id]);
         self.send_to_all(
             &to,
             &ServerMessage::Respawned {
@@ -1939,7 +2044,7 @@ impl World {
     }
 
     fn player_killed(&mut self, killer: PlayerId, victim: PlayerId) {
-        let mode = self.config.gameplay.pvp_mode;
+        let mode = self.pvp_mode_between(killer, victim);
         if killer == victim || !mode.allows_player_damage() {
             warn!(
                 killer,

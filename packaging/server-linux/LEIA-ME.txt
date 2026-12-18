@@ -88,6 +88,14 @@ CONTEÚDO (pasta content/)
   arquivos .toml. Veja content/README.md e os exemplos. O servidor valida
   tudo ao iniciar e mostra o erro com o arquivo e o campo.
 
+MAPA (pasta mapa/)
+  O que o servidor coloca no mundo: portas (com chave ou nível), baús com
+  saque, teleportes, pontos de viagem rápida, zonas (área segura, PvP,
+  renascimento), criaturas/NPCs do mapa e onde personagens novos começam.
+  O editor do painel (aba Mapa) grava mapa/mundo.toml; os outros .toml da
+  pasta são camadas escritas à mão. Veja mapa/README.md e o exemplo. O
+  servidor valida tudo ao iniciar, como o conteúdo.
+
 MODS (pasta mods/)
   Scripts em JavaScript que criam comandos e reagem ao jogo. Copie a pasta do
   mod para mods/ (crie-a se não existir) e reinicie o servidor. Exemplos em
@@ -115,9 +123,13 @@ REDE
 
 ATUALIZAR
   Substitua hlmp-server e a pasta mysql/ pelos da nova versão.
-  Mantenha data/, mods/, server.toml e content/.
-  A pasta modelos/ traz o server.toml, o conteúdo e os mods de exemplo da
+  Mantenha data/, mods/, server.toml, content/ e mapa/.
+  A pasta modelos/ traz o server.toml, o conteúdo, o mapa e os mods de exemplo da
   versão nova.
 
 LICENÇAS
-  MySQL Community Server: GPLv2 (mysql/LICENSE). HLMP: veja LICENSE do projeto.
+  MySQL Community Server: GPLv2 (mysql/LICENSE).
+  HLMP: MIT ou Apache-2.0, à sua escolha (LICENSE-MIT, LICENSE-APACHE).
+  Termos de uso: TERMOS-DE-USO.md. Aviso legal: AVISO-LEGAL.md.
+  O HLMP não é o jogo e não tem afiliação com a Warner Bros. Games; requer uma
+  cópia legítima do Hogwarts Legacy.

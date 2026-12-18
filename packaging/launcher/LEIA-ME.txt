@@ -25,6 +25,12 @@ PROBLEMAS
   Antivírus: o launcher injeta hlmp_mod.dll no jogo; alguns antivírus
   alertam sobre isso. Adicione uma exceção para esta pasta se necessário.
 
+LICENÇAS
+  HLMP: MIT ou Apache-2.0, à sua escolha (LICENSE-MIT, LICENSE-APACHE).
+  Termos de uso: TERMOS-DE-USO.md. Aviso legal: AVISO-LEGAL.md.
+  O HLMP não é o jogo e não tem afiliação com a Warner Bros. Games; requer uma
+  cópia legítima do Hogwarts Legacy.
+
 AVISO
   Projeto de fãs, sem vínculo com os donos do jogo. O jogo é sempre aberto
   pela sua loja; o HLMP não contorna DRM nem mexe em serviços online oficiais.

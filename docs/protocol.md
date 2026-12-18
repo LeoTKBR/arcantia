@@ -1,6 +1,6 @@
-# Protocolo de rede (versão 5)
+# Protocolo de rede (versão 6)
 
-Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 5`). Este documento acompanha o código.
+Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 6`). Este documento acompanha o código.
 
 ## Dois canais, dois transportes
 
@@ -88,7 +88,9 @@ sequenceDiagram
             M->>S: SubmitLook { gender, look } (resultado do criador do jogo)
             S->>M: LookSaved / LookRejected
         end
+        S->>M: NativeRules + Waypoints (v6: regras do mapa e pontos de viagem deste jogador)
         S->>M: EntitiesSpawned (criaturas/NPCs próximos, em lotes)
+        S->>M: MapObjectsSpawned (v6: objetos do mapa próximos, em lotes)
         loop
             M-)S: ClientDatagram::State
             S-)M: ServerDatagram::Snapshot (jogadores próximos)
@@ -121,6 +123,9 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `Respawn` (v3) | pedido para reaparecer depois de derrotado (após `[gameplay] respawn_secs`) |
 | `Interact { entity }` (v3) | falar com um NPC próximo; resposta `Dialogue` |
 | `BuyItem { npc, item, quantity }` (v3) | comprar na loja de um NPC próximo (1 a 99 unidades); resposta `PurchaseCompleted` + `Inventory` ou `PurchaseRejected` |
+| `InteractObject { object }` (v6) | usar um objeto do mapa (porta, baú, ponto de viagem); o servidor confere distância, chave, nível e estado |
+| `TravelTo { waypoint }` (v6) | viagem rápida para um ponto já descoberto (`validate::content_id`); resposta `Teleported` ou `Notice` |
+| `MapExport { request, objects, done }` (v6) | resposta a `MapExportRequest`, em pedaços de até `MAP_EXPORT_CHUNK_MAX` = 256 `NativeObject` (`validate::native_object`); `done` no último |
 
 ### Servidor → cliente (controle)
 
@@ -147,6 +152,13 @@ O servidor descobre **quem é o jogador pelo token**. Apelido, casa, visual e po
 | `Dialogue(Dialogue)` (v3) | falas e ofertas da loja de um NPC |
 | `PurchaseCompleted { item, quantity, total_price }` / `PurchaseRejected { reason }` (v3) | resultado de `BuyItem` |
 | `WorldTime(WorldTime)` (v3) | hora do dia (0–24), duração do dia e clima; no `Welcome`, a cada minuto e na troca de clima |
+| `MapObjectsSpawned(Vec<MapObjectInfo>)` / `MapObjectsDespawned(Vec<MapObjectId>)` (v6) | objetos do mapa entrando/saindo da área de interesse ou do mapa, até `MAP_OBJECT_BATCH_MAX = 32` por mensagem |
+| `MapObjectChanged { object, state }` (v6) | porta abriu/fechou/trancou ou baú saqueado/cheio de novo; só para quem conhece o objeto |
+| `NativeRules(Vec<NativeRule>)` (v6) | regras sobre o que é nativo do jogo (lista completa, até 512); depois do `Welcome` e a cada publicação |
+| `Waypoints(Vec<WaypointInfo>)` (v6) | pontos de viagem com `discovered` deste jogador (lista completa, até 512); depois do `Welcome`, a cada publicação e a cada descoberta |
+| `Teleported { position, yaw, reason }` (v6) | o servidor mudou o jogador de lugar (teleporte do mapa, viagem rápida, painel, mod); o cliente obedece |
+| `ZoneChanged(Option<ZoneInfo>)` (v6) | entrou numa zona (`Some`) ou saiu de todas (`None`) |
+| `MapExportRequest { request, radius }` (v6) | o editor pede os objetos nativos em volta do jogador (raio em cm) |
 | `ChatHistory(Vec<ChatEntry>)` (v4) | logo depois da entrada: até `CHAT_HISTORY_MAX = 100` mensagens, da mais antiga para a mais nova. `ChatEntry { nickname, text, sent_at }` (segundos UNIX) não tem `PlayerId`: o autor pode nem estar online |
 
 ### Regras do servidor (`ServerRules`)
@@ -208,6 +220,35 @@ Comportamento do servidor (referência para o mod):
   datagrama quando mudam e, de todas as conhecidas, uma vez por segundo. `EntitiesSpawned` é enviado em
   lotes (até 4 por passada de visibilidade, 4 vezes por segundo) e só quando a fila de saída tem folga.
 
+### Mapa do servidor (v6)
+
+Tipos em `hlmp_protocol::world_map`; formato do mapa, regras e números em [map.md](map.md). Princípio: o **mapa do
+servidor é a fonte de verdade**; o mod materializa e obedece.
+
+- `MapObjectInfo { id, name, kind, transform, interactive }`. `MapObjectKind` = `Prop { archetype, collision }`,
+  `Door { archetype, state }`, `Chest { archetype, opened }`, `Teleport { radius, archetype }`,
+  `Waypoint { waypoint, archetype }`, `Label { text, color }`. `archetype` é um nome de classe do jogo, validado no
+  cliente (o servidor só confere o formato).
+- **Ids estáveis:** o mesmo `id` do TOML (por tipo) tem sempre o mesmo `MapObjectId` enquanto o servidor estiver
+  ligado. Numa nova publicação, o que mudou chega como `MapObjectsDespawned` seguido de `MapObjectsSpawned` com o
+  mesmo id: o mod deve destruir e recriar.
+- **Área de interesse:** entra a até `view_distance`, sai depois de `view_distance × 1,1` (histerese), no máximo
+  1.024 por jogador; até 4 lotes de 32 por passada (~4 Hz) e só com folga na fila de saída.
+- **Estado por jogador:** `Chest.opened` no `MapObjectsSpawned` já vem como o jogador deve ver (baú não
+  compartilhado aparece aberto só para quem saqueou); portas têm um estado só para todos (`DoorState`).
+- `NativeRule { class, center, radius, action }`: `class` com `*` opcional (`validate::class_pattern`); `radius = 0` =
+  o mapa todo; `action` = `Keep` | `Hide` | `Passable`. Vale a de menor raio; empate = a última. Aplicadas pelo mod
+  **antes** da regra padrão; nenhum ator nativo é destruído.
+- `InteractObject` longe (mais de 400 cm da posição que o **servidor** conhece) responde "Chegue mais perto.". Recusas
+  (porta trancada, nível, baú vazio, ponto não descoberto, viagem em combate) chegam como `Notice` em pt-BR.
+- **Teleporte:** `Teleported` só chega depois que o servidor já mudou a posição. Até o cliente mandar um estado a até
+  15 m do destino (ou por 5 s), estados longe do destino são ignorados (são datagramas de antes do teleporte); não
+  há correção nem expulsão. O mod deve teleportar o personagem local e seguir mandando estados normalmente.
+- **Importação:** `MapExportRequest` → `MapExport` em pedaços; o servidor só aceita os pedaços do jogador e do
+  `request` pedidos, soma no máximo `MAP_EXPORT_MAX` = 20.000 e desiste depois de 60 s ou se o jogador sair.
+- Tamanhos: lote de 32 objetos, 512 regras nativas e o pedaço de exportação cabem em `MAX_FRAME_SIZE` (teste
+  `map_messages_roundtrip_and_fit` em `codec.rs`).
+
 ### Datagramas
 
 - `ClientDatagram::State(PlayerState)`: `seq` crescente, posição, rotação e velocidade (cm, graus, cm/s),
@@ -228,6 +269,10 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 - O **estado a cada tick** (snapshots) é filtrado: cada jogador recebe só quem está a até
   `view_distance` cm, no máximo `max_visible_players`, com os mais próximos primeiro. O cálculo usa
   uma grade espacial (`world/interest.rs`). Isso mantém a banda por jogador constante com 1000 online.
+- Os **eventos de combate** seguem a mesma área: `SpellCast`, `Damaged` e `VitalsChanged` chegam aos
+  envolvidos e a quem recebe os estados do ator; `Died` e `Respawned` de jogador, a todos a até
+  `view_distance`. O cliente pode receber evento de um ator que não conhece (ignore o que não souber
+  mostrar).
 
 ## Arquivos locais launcher ↔ mod (`hlmp_protocol::handoff`)
 
@@ -244,7 +289,7 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
    versões diferentes (`VersionMismatch`) nos dois canais.
 3. Variantes novas sempre **no final** do enum. Campos novos em structs são mudança incompatível.
 4. Mantenha os testes de tamanho em `codec.rs` (16 jogadores ou 32 entidades por datagrama em menos de
-   1200 bytes; lote de 32 entidades bem abaixo de `MAX_FRAME_SIZE`).
+   1200 bytes; lote de 32 entidades e mensagens do mapa bem abaixo de `MAX_FRAME_SIZE`).
 
 ### Histórico
 
@@ -255,3 +300,4 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
 | 3 | combate (`CastSpell`, `Damaged`, `Died`, `Respawn`), criaturas e NPCs (`EntitiesSpawned`, `ServerDatagram::Entities`), inventário, saque e lojas (`Interact`, `Dialogue`, `BuyItem`), hora do dia e clima (`WorldTime`); `Welcome` com vida, nível, XP, inventário, feitiços e relógio |
 | 4 | histórico do chat (`ChatHistory`), rates e limite de níveis em `ServerRules` (sai `pvp_kill_xp`), `ExperienceGained.amount` em 64 bits |
 | 5 | `SubmitLook`/`LookSaved` levam o corpo (`Gender`) escolhido no criador do jogo, que substitui o marcado no launcher; `Welcome.game_unlocks`: travas do jogo que o servidor libera (menus, feitiços de uso geral, viagens) |
+| 6 | mapa do servidor: `InteractObject`, `TravelTo`, `MapExport` (cliente); `MapObjectsSpawned`/`Despawned`, `MapObjectChanged`, `NativeRules`, `Waypoints`, `Teleported`, `ZoneChanged`, `MapExportRequest` (servidor); tipos em `world_map` |

@@ -7,6 +7,11 @@
 //! - **neutra**: só persegue quem a atacou;
 //! - **amigável** e **NPC**: nunca atacam;
 //! - várias atrás do mesmo jogador se espalham em volta dele ([`spread_out`]);
+//! - movimento por *steering*: aceleração e giro limitados ([`ACCEL_SECS`], [`TURN_RATE`]),
+//!   frenagem na chegada, margem entre parar perto do alvo e voltar a andar ([`CHASE_STOP`],
+//!   [`CHASE_RESUME`]) e entre "andando" e "parada" ([`MOVING_ON`], [`MOVING_OFF`]): nada de
+//!   giro instantâneo nem pisca andar↔parar no cliente;
+//! - paradas procuram alvo [`DECISION_HZ`] vezes por segundo ([`scan_due`]), não a cada tick;
 //! - passou do `leash_radius` (distância da casa) ⇒ desiste, volta para casa e se cura;
 //! - ataca com a habilidade pronta de maior dano ao alcance, senão com o golpe básico
 //!   (`damage`), respeitando as recargas;
@@ -49,6 +54,34 @@ pub const MELEE_RANGE: f32 = 250.0;
 pub const ARRIVE_CM: f32 = 50.0;
 /// Espaço entre criaturas que perseguem o mesmo jogador, em fração da soma dos alcances delas.
 const PACK_SPACING: f32 = 0.35;
+/// Peso da separação do bando na velocidade desejada (fração da velocidade máxima).
+const SEPARATION_GAIN: f32 = 0.6;
+/// Procuras de alvo por segundo das criaturas paradas (consulta à grade de jogadores).
+pub const DECISION_HZ: u64 = 4;
+/// Tempo (s) para ir de parada à velocidade máxima, e para frear.
+pub const ACCEL_SECS: f32 = 0.3;
+/// Giro máximo (graus/s): 18° por tick a 20 Hz.
+pub const TURN_RATE: f32 = 360.0;
+/// Velocidade (cm/s) a partir da qual a criatura passa a "andar" ...
+pub const MOVING_ON: f32 = 40.0;
+/// ... e abaixo da qual volta a "parada" (a margem evita o pisca).
+pub const MOVING_OFF: f32 = 15.0;
+/// Tempo mínimo (s) num estado andando/parada antes de trocar, a não ser que a velocidade deixe
+/// claro (parou de vez, ou passou de `2 × MOVING_ON`).
+const MIN_DWELL_SECS: f64 = 0.25;
+/// Abaixo disto (cm/s), sem querer andar, a criatura para de vez.
+const STOPPED_CM_S: f32 = 5.0;
+/// A perseguição para a esta fração do alcance do golpe...
+pub const CHASE_STOP: f32 = 0.7;
+/// ... e só volta a andar quando o alvo passa desta fração.
+pub const CHASE_RESUME: f32 = 0.95;
+/// Por quanto tempo (s) a ação `Attack` fica visível se a criatura não sair andando.
+const ATTACK_SHOW_SECS: f64 = 0.5;
+/// Peso de cada medição na velocidade estimada do alvo (as posições chegam a 30 Hz e o tick é
+/// de 20 Hz: a medição crua oscila).
+const TARGET_SMOOTHING: f32 = 0.3;
+/// Acima disto (cm/s) o alvo teleportou: não é velocidade para acompanhar.
+const MAX_TARGET_SPEED: f32 = 3_000.0;
 /// Criaturas no mesmo jogador que ainda se afastam umas das outras (limita o custo).
 const MAX_PACK: usize = 32;
 /// Distância máxima (cm) para falar/comprar com um NPC.
@@ -195,6 +228,22 @@ pub struct Entity {
     pub last_hit_by: Option<PlayerId>,
     /// Estado (posição/ação) mudou: vai no próximo datagrama.
     pub dirty: bool,
+    /// Velocidade atual (cm/s), com aceleração limitada.
+    pub velocity: Vec3,
+    /// Chegou perto do alvo e parou (só volta a andar além de [`CHASE_RESUME`]).
+    engaged: bool,
+    /// Empurrão da separação do bando (módulo até 1), calculado por [`spread_out`].
+    separation: Vec3,
+    /// Até quando (s) a ação `Attack` fica visível.
+    attack_until: f64,
+    /// Andando (para a animação; o ataque não muda isto) e desde quando (s), ver
+    /// [`MIN_DWELL_SECS`].
+    walking: bool,
+    moving_since: f64,
+    /// Velocidade que ela quer ter agora (cm/s): parar só conta quando ela também quer parar.
+    wants: f32,
+    /// Alvo seguido: última posição vista e a velocidade estimada dele (cm/s).
+    pursuit: Option<(PlayerId, Vec3, Vec3)>,
     /// Estoque restante dos itens com estoque limitado (loja).
     pub stock: BTreeMap<String, u32>,
 }
@@ -229,6 +278,14 @@ impl Entity {
             cooldowns: Cooldowns::default(),
             last_hit_by: None,
             dirty: true,
+            velocity: Vec3::ZERO,
+            engaged: false,
+            separation: Vec3::ZERO,
+            attack_until: 0.0,
+            walking: false,
+            moving_since: 0.0,
+            wants: 0.0,
+            pursuit: None,
             stock,
         }
     }
@@ -336,32 +393,171 @@ impl Entity {
         }
     }
 
-    fn face(&mut self, to: Vec3) {
-        let (dx, dy) = (to.x - self.position.x, to.y - self.position.y);
-        if dx.abs() + dy.abs() > 1.0 {
-            let yaw = dy.atan2(dx).to_degrees();
-            if (yaw - self.yaw).abs() > 0.5 {
-                self.yaw = yaw;
-                self.dirty = true;
-            }
+    /// Parada de verdade (ação `Idle` e sem velocidade residual): a IA pode pular este tick.
+    pub fn at_rest(&self) -> bool {
+        self.action == EntityAction::Idle && self.velocity == Vec3::ZERO
+    }
+
+    /// Gira no máximo `max_deg` graus em direção a `yaw`, pelo menor arco.
+    fn turn_towards(&mut self, yaw: f32, max_deg: f32) {
+        let delta = angle_delta(self.yaw, yaw);
+        if delta.abs() > 0.5 {
+            self.yaw = normalize_yaw(self.yaw + delta.clamp(-max_deg, max_deg));
+            self.dirty = true;
         }
     }
 
-    /// Anda até `goal` no máximo `step` cm, parando a `stop_at` cm dele. Retorna se chegou.
-    fn step_towards(&mut self, goal: Vec3, step: f32, stop_at: f32) -> bool {
-        self.face(goal);
-        let dist = self.position.distance(goal);
-        let to_go = dist - stop_at;
-        if to_go <= 0.0 {
-            return true;
+    /// Leva a velocidade até `desired` com aceleração limitada ([`ACCEL_SECS`]), anda, e vira
+    /// (no máximo [`TURN_RATE`]) para onde está indo ou, parada, para `face`.
+    fn steer(&mut self, desired: Vec3, dt: f32, face: Option<Vec3>) {
+        let speed = self.profile.speed.max(1.0);
+        let desired = clamp_length(desired, speed);
+        self.wants = length(desired);
+        let dv = clamp_length(sub(desired, self.velocity), speed / ACCEL_SECS * dt);
+        self.velocity = add(self.velocity, dv);
+        if desired == Vec3::ZERO && length(self.velocity) < STOPPED_CM_S {
+            self.velocity = Vec3::ZERO;
         }
-        let t = (step.max(0.0) / dist).min(to_go / dist);
-        if t > 0.0 {
-            self.position = self.position.lerp(goal, t);
+        let step = scale(self.velocity, dt);
+        if length(step) > 0.01 {
+            self.position = add(self.position, step);
             self.dirty = true;
         }
-        step >= to_go
+        let (vx, vy) = (self.velocity.x, self.velocity.y);
+        let heading = if vx.hypot(vy) > MOVING_OFF {
+            Some(vy.atan2(vx).to_degrees())
+        } else {
+            face.and_then(|to| {
+                let (dx, dy) = (to.x - self.position.x, to.y - self.position.y);
+                (dx.abs() + dy.abs() > 1.0).then(|| dy.atan2(dx).to_degrees())
+            })
+        };
+        if let Some(heading) = heading {
+            self.turn_towards(heading, TURN_RATE * dt);
+        }
     }
+
+    /// Ação que mostra o movimento atual, com margem entre começar ([`MOVING_ON`]) e parar
+    /// ([`MOVING_OFF`]) de andar: sem pisca andar↔parar. O ataque fica visível por
+    /// [`ATTACK_SHOW_SECS`] se ela não sair andando.
+    fn motion_action(&mut self, now: f64) {
+        let speed = length(self.velocity);
+        let settled = now - self.moving_since >= MIN_DWELL_SECS;
+        let walk = if self.walking {
+            // Só para quando quase parou e também quer parar (não numa curva ou reacelerando).
+            !(speed <= MOVING_OFF && self.wants < MOVING_ON && (settled || speed <= STOPPED_CM_S))
+        } else {
+            speed >= 2.0 * MOVING_ON || (settled && speed >= MOVING_ON && self.wants >= MOVING_ON)
+        };
+        if walk != self.walking {
+            self.walking = walk;
+            self.moving_since = now;
+        }
+        let action = if self.ai == Ai::Return {
+            EntityAction::Return
+        } else if walk {
+            EntityAction::Move
+        } else if self.action == EntityAction::Attack && now < self.attack_until {
+            EntityAction::Attack
+        } else {
+            EntityAction::Idle
+        };
+        self.set_action(action);
+    }
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z)
+}
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+fn scale(a: Vec3, k: f32) -> Vec3 {
+    Vec3::new(a.x * k, a.y * k, a.z * k)
+}
+
+fn length(a: Vec3) -> f32 {
+    a.distance(Vec3::ZERO)
+}
+
+/// `v` com módulo no máximo `max`.
+fn clamp_length(v: Vec3, max: f32) -> Vec3 {
+    let len = length(v);
+    if len > max && len > 0.0 {
+        scale(v, max / len)
+    } else {
+        v
+    }
+}
+
+/// Diferença `b - a` pelo menor arco, em [-180, 180).
+fn angle_delta(a: f32, b: f32) -> f32 {
+    (b - a + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// Ângulo em [-180, 180).
+fn normalize_yaw(yaw: f32) -> f32 {
+    (yaw + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// Velocidade desejada para ir até `goal` e parar a `stop_at` cm dele: velocidade máxima até a
+/// distância de frenagem, depois a que ainda deixa parar no ponto.
+fn arrive(e: &Entity, goal: Vec3, stop_at: f32) -> Vec3 {
+    let to = sub(goal, e.position);
+    let dist = length(to);
+    let to_go = dist - stop_at;
+    if to_go <= 0.0 || dist < 1e-3 {
+        return Vec3::ZERO;
+    }
+    let speed = e.profile.speed.max(0.0);
+    let brake = speed / ACCEL_SECS;
+    scale(to, speed.min((2.0 * brake * to_go).sqrt()) / dist)
+}
+
+/// Velocidade estimada do alvo (suavizada; salto impossível = teleporte, zera), separada em
+/// (parte que o afasta da criatura, parte de lado). É o ritmo que a criatura precisa manter para
+/// não ficar para trás; a parte que vem na direção dela não a faz recuar.
+fn pursue(e: &mut Entity, target: Seen, dt: f32) -> (Vec3, Vec3) {
+    let velocity = match e.pursuit {
+        Some((player, last, v)) if player == target.player && dt > 0.0 => {
+            let raw = scale(sub(target.position, last), 1.0 / dt);
+            if length(raw) > MAX_TARGET_SPEED {
+                Vec3::ZERO
+            } else {
+                add(v, scale(sub(raw, v), TARGET_SMOOTHING))
+            }
+        }
+        _ => Vec3::ZERO,
+    };
+    e.pursuit = Some((target.player, target.position, velocity));
+    let to = sub(target.position, e.position);
+    let dist = length(to);
+    if dist < 1.0 {
+        return (Vec3::ZERO, Vec3::ZERO);
+    }
+    let dir = scale(to, 1.0 / dist);
+    let along = velocity.x * dir.x + velocity.y * dir.y + velocity.z * dir.z;
+    let side = sub(velocity, scale(dir, along));
+    // Passinhos do alvo não fazem a criatura parada sair andando (sem degrau: só a parte acima
+    // do limiar).
+    let soften = |v: Vec3| {
+        let len = length(v);
+        if len > MOVING_ON {
+            scale(v, (len - MOVING_ON) / len)
+        } else {
+            Vec3::ZERO
+        }
+    };
+    (soften(scale(dir, along.max(0.0))), soften(side))
+}
+
+/// Esta entidade procura alvo neste tick? A procura (consulta à grade de jogadores) das paradas
+/// acontece [`DECISION_HZ`] vezes por segundo, escalonada pelo id.
+pub fn scan_due(id: EntityId, tick: u64, tick_rate: u16) -> bool {
+    let every = (u64::from(tick_rate) / DECISION_HZ).max(1);
+    (tick + u64::from(id)).is_multiple_of(every)
 }
 
 /// Jogador como a IA o enxerga.
@@ -408,6 +604,9 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
             e.health = e.profile.max_health;
             e.position = e.home;
             e.yaw = e.home_yaw;
+            e.velocity = Vec3::ZERO;
+            e.engaged = false;
+            e.walking = false;
             e.ai = Ai::Idle;
             e.action = EntityAction::Idle;
             e.last_hit_by = None;
@@ -420,7 +619,6 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
     if !e.profile.fights() {
         return None;
     }
-    let step = e.profile.speed * dt;
     if e.ai != Ai::Return && e.position.distance(e.home) > e.profile.leash_radius {
         e.ai = Ai::Return;
     }
@@ -431,18 +629,20 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
                 && seen.position.distance(e.position) <= e.profile.aggro_radius
             {
                 e.ai = Ai::Chase(seen.player);
-                e.face(seen.position);
-                e.set_action(EntityAction::Move);
-            } else {
-                e.set_action(EntityAction::Idle);
+                e.engaged = false;
             }
+            e.steer(Vec3::ZERO, dt, None);
+            e.motion_action(now);
             None
         }
         Ai::Return => {
-            e.set_action(EntityAction::Return);
-            if e.step_towards(e.home, step, 0.0) || e.position.distance(e.home) <= ARRIVE_CM {
+            let desired = arrive(e, e.home, 0.0);
+            e.steer(desired, dt, None);
+            if e.position.distance(e.home) <= ARRIVE_CM {
                 e.position = e.home;
                 e.yaw = e.home_yaw;
+                e.velocity = Vec3::ZERO;
+                e.walking = false;
                 e.ai = Ai::Idle;
                 e.set_action(EntityAction::Idle);
                 e.dirty = true;
@@ -451,6 +651,7 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
                 e.health = e.profile.max_health;
                 return healed.then_some(AiEvent::Healed);
             }
+            e.set_action(EntityAction::Return);
             None
         }
         Ai::Chase(player) => {
@@ -460,35 +661,57 @@ pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) -> 
                 } else {
                     Ai::Idle
                 };
-                e.set_action(EntityAction::Idle);
+                e.engaged = false;
+                e.pursuit = None;
+                e.steer(Vec3::ZERO, dt, None);
+                e.motion_action(now);
                 return None;
             };
-            e.face(target.position);
             let dist = e.position.distance(target.position);
+            // Margem: para a `CHASE_STOP` do alcance e só volta a andar além de `CHASE_RESUME`
+            // (o alvo dando um passo não faz a criatura andar e parar a cada tick).
+            let melee = e.profile.melee_range();
+            if dist <= melee * CHASE_STOP {
+                e.engaged = true;
+            } else if dist > melee * CHASE_RESUME {
+                e.engaged = false;
+            }
+            // Acompanha o ritmo do alvo (sem isso ela para, o alvo abre distância e ela arranca
+            // de novo); quem vem na direção dela não a faz recuar.
+            let (away, side) = pursue(e, target, dt);
+            let approach = if e.engaged {
+                // Ao lado do alvo: anda junto (de lado e atrás de quem se afasta).
+                add(away, side)
+            } else {
+                add(away, arrive(e, target.position, melee * CHASE_STOP))
+            };
+            let desired = add(
+                approach,
+                scale(e.separation, e.profile.speed * SEPARATION_GAIN),
+            );
+            e.steer(desired, dt, Some(target.position));
             if let Some(attack) = choose_attack(e, dist, now, rng) {
+                e.attack_until = now + ATTACK_SHOW_SECS;
                 e.set_action(EntityAction::Attack);
                 return Some(AiEvent::Attack(Attack {
                     player: target.player,
                     ..attack
                 }));
             }
-            let melee = e.profile.melee_range();
-            if dist > melee * 0.8 {
-                e.step_towards(target.position, step, melee * 0.8);
-                e.set_action(EntityAction::Move);
-            } else {
-                e.set_action(EntityAction::Idle);
-            }
+            e.motion_action(now);
             None
         }
     }
 }
 
-/// Afasta as criaturas em perseguição que estão uma em cima da outra, para elas cercarem o
-/// jogador em vez de ocuparem o mesmo ponto. Sem efeito nas demais.
-pub fn spread_out(entities: &mut [Entity], dt: f32) {
+/// Separação do bando: criaturas atrás do mesmo jogador que estão perto demais ganham um
+/// empurrão ([`Entity::separation`], módulo até 1) que a IA soma à velocidade desejada no tick
+/// seguinte. Elas cercam o jogador em vez de ocupar o mesmo ponto, e o empurrão passa pelo mesmo
+/// limite de aceleração do resto do movimento (sem trancos). Sem efeito nas demais.
+pub fn spread_out(entities: &mut [Entity]) {
     let mut by_target: HashMap<PlayerId, Vec<usize>> = HashMap::new();
-    for (i, e) in entities.iter().enumerate() {
+    for (i, e) in entities.iter_mut().enumerate() {
+        e.separation = Vec3::ZERO;
         if let Ai::Chase(player) = e.ai
             && e.alive()
         {
@@ -496,39 +719,33 @@ pub fn spread_out(entities: &mut [Entity], dt: f32) {
         }
     }
     for group in by_target.values_mut() {
-        // Quem tem id menor fica no lugar; cada um olha só os vizinhos de um grupo limitado.
+        // Cada um olha só os vizinhos de um grupo limitado (custo ≤ MAX_PACK²).
         group.truncate(MAX_PACK);
-        for n in 1..group.len() {
-            let (e, mut away) = (&entities[group[n]], (0.0f32, 0.0f32));
-            for &other in &group[..n] {
-                let other = &entities[other];
-                let room = (e.profile.melee_range() + other.profile.melee_range()) * PACK_SPACING;
-                let (dx, dy) = (
-                    e.position.x - other.position.x,
-                    e.position.y - other.position.y,
-                );
+        for a in 0..group.len() {
+            for b in a + 1..group.len() {
+                let (i, j) = (group[a], group[b]);
+                let (ei, ej) = (&entities[i], &entities[j]);
+                let room = (ei.profile.melee_range() + ej.profile.melee_range()) * PACK_SPACING;
+                let (dx, dy) = (ei.position.x - ej.position.x, ei.position.y - ej.position.y);
                 let dist = dx.hypot(dy);
                 if dist >= room {
                     continue;
                 }
-                // No mesmo ponto não há direção: cada id sai para um lado.
+                // No mesmo ponto não há direção: o par se separa num ângulo tirado do id.
                 let (ux, uy) = if dist > 1.0 {
                     (dx / dist, dy / dist)
                 } else {
-                    let angle = e.id as f32 * 2.4;
+                    let angle = ei.id.min(ej.id) as f32 * 2.4;
                     (angle.cos(), angle.sin())
                 };
-                away.0 += ux * (room - dist);
-                away.1 += uy * (room - dist);
+                let push = Vec3::new(ux, uy, 0.0);
+                let w = (room - dist) / room;
+                entities[i].separation = add(entities[i].separation, scale(push, w));
+                entities[j].separation = sub(entities[j].separation, scale(push, w));
             }
-            let length = away.0.hypot(away.1);
-            let step = (e.profile.speed * dt * 0.5).min(length);
-            if step > 0.5 {
-                let e = &mut entities[group[n]];
-                e.position.x += away.0 / length * step;
-                e.position.y += away.1 / length * step;
-                e.dirty = true;
-            }
+        }
+        for &i in group.iter() {
+            entities[i].separation = clamp_length(entities[i].separation, 1.0);
         }
     }
 }
@@ -720,14 +937,17 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // Habilidade em recarga e longe do golpe básico: anda até o alvo.
-        let before = e.position;
+        // Habilidade em recarga e longe do golpe básico: anda até o alvo, acelerando até a
+        // velocidade máxima (1000 cm/s = 50 cm por tick).
+        let x0 = e.position.x;
         assert_eq!(think(&mut e, 0.2, 0.05, chase, &mut rng), None);
         assert_eq!(e.action, EntityAction::Move);
+        let first = e.position.x - x0;
+        think(&mut e, 0.25, 0.05, chase, &mut rng);
+        let second = e.position.x - x0 - first;
         assert!(
-            (e.position.x - before.x - 50.0).abs() < 1e-3,
-            "{:?}",
-            e.position
+            first > 0.0 && second > first && second <= 50.0 + 1e-3,
+            "{first} {second}"
         );
         // Colado no alvo: golpe básico.
         let close = Sight {
@@ -745,8 +965,299 @@ mod tests {
         assert!(think(&mut e, 2.4, 0.05, close, &mut rng).is_some());
     }
 
+    /// A IA de antes do steering (os caminhos que a simulação usa: parada, perseguição e bando),
+    /// só para o relatório antes × depois.
+    mod legacy {
+        use super::super::*;
+
+        fn face(e: &mut Entity, to: Vec3) {
+            let (dx, dy) = (to.x - e.position.x, to.y - e.position.y);
+            if dx.abs() + dy.abs() > 1.0 {
+                let yaw = dy.atan2(dx).to_degrees();
+                if (yaw - e.yaw).abs() > 0.5 {
+                    e.yaw = yaw;
+                    e.dirty = true;
+                }
+            }
+        }
+
+        fn step_towards(e: &mut Entity, goal: Vec3, step: f32, stop_at: f32) -> bool {
+            face(e, goal);
+            let dist = e.position.distance(goal);
+            let to_go = dist - stop_at;
+            if to_go <= 0.0 {
+                return true;
+            }
+            let t = (step.max(0.0) / dist).min(to_go / dist);
+            if t > 0.0 {
+                e.position = e.position.lerp(goal, t);
+                e.dirty = true;
+            }
+            step >= to_go
+        }
+
+        pub fn think(e: &mut Entity, now: f64, dt: f32, sight: Sight, rng: &mut Rng) {
+            let step = e.profile.speed * dt;
+            if e.ai != Ai::Return && e.position.distance(e.home) > e.profile.leash_radius {
+                e.ai = Ai::Return;
+            }
+            match e.ai {
+                Ai::Idle => {
+                    if let Some(seen) = sight.nearest
+                        && seen.position.distance(e.position) <= e.profile.aggro_radius
+                    {
+                        e.ai = Ai::Chase(seen.player);
+                        face(e, seen.position);
+                        e.set_action(EntityAction::Move);
+                    } else {
+                        e.set_action(EntityAction::Idle);
+                    }
+                }
+                Ai::Return => {
+                    e.set_action(EntityAction::Return);
+                    if step_towards(e, e.home, step, 0.0) {
+                        e.ai = Ai::Idle;
+                        e.set_action(EntityAction::Idle);
+                    }
+                }
+                Ai::Chase(_) => {
+                    let Some(target) = sight.target else {
+                        return;
+                    };
+                    face(e, target.position);
+                    let dist = e.position.distance(target.position);
+                    if choose_attack(e, dist, now, rng).is_some() {
+                        e.set_action(EntityAction::Attack);
+                        return;
+                    }
+                    let melee = e.profile.melee_range();
+                    if dist > melee * 0.8 {
+                        step_towards(e, target.position, step, melee * 0.8);
+                        e.set_action(EntityAction::Move);
+                    } else {
+                        e.set_action(EntityAction::Idle);
+                    }
+                }
+            }
+        }
+
+        pub fn spread_out(entities: &mut [Entity], dt: f32) {
+            let mut group: Vec<usize> = (0..entities.len())
+                .filter(|&i| matches!(entities[i].ai, Ai::Chase(_)))
+                .collect();
+            group.truncate(MAX_PACK);
+            for n in 1..group.len() {
+                let (e, mut away) = (&entities[group[n]], (0.0f32, 0.0f32));
+                for &other in &group[..n] {
+                    let other = &entities[other];
+                    let room =
+                        (e.profile.melee_range() + other.profile.melee_range()) * PACK_SPACING;
+                    let (dx, dy) = (
+                        e.position.x - other.position.x,
+                        e.position.y - other.position.y,
+                    );
+                    let dist = dx.hypot(dy);
+                    if dist >= room {
+                        continue;
+                    }
+                    let (ux, uy) = if dist > 1.0 {
+                        (dx / dist, dy / dist)
+                    } else {
+                        let angle = e.id as f32 * 2.4;
+                        (angle.cos(), angle.sin())
+                    };
+                    away.0 += ux * (room - dist);
+                    away.1 += uy * (room - dist);
+                }
+                let length = away.0.hypot(away.1);
+                let step = (e.profile.speed * dt * 0.5).min(length);
+                if step > 0.5 {
+                    let e = &mut entities[group[n]];
+                    e.position.x += away.0 / length * step;
+                    e.position.y += away.1 / length * step;
+                    e.dirty = true;
+                }
+            }
+        }
+    }
+
+    /// Movimento das criaturas medido numa perseguição simulada (20 Hz): giros bruscos, troca
+    /// andar/parar, idas e vindas e aceleração. `cargo test -p hlmp-server ai_motion -- --nocapture`
+    /// imprime a tabela registrada em `docs/desempenho.md`.
+    #[derive(Debug, Default, Clone, Copy)]
+    struct Motion {
+        /// Ticks com giro maior que 30° (por minuto, por criatura).
+        sharp_turns: f64,
+        /// Maior giro num tick (graus).
+        max_turn: f64,
+        /// Trocas entre andar e parar (por minuto, por criatura), inclusive as legítimas (o alvo
+        /// parou ou saiu andando).
+        switches: f64,
+        /// Pisca: trocas em que o estado anterior durou menos de 0,25 s (5 ticks).
+        flicker: f64,
+        /// Passos no sentido contrário ao anterior (por minuto, por criatura).
+        reversals: f64,
+        /// Aceleração RMS (cm/s²).
+        accel_rms: f64,
+    }
+
+    fn simulate(old: bool, pack: usize, speed: f32, player_at: impl Fn(f64) -> Vec3) -> Motion {
+        const DT: f32 = 0.05;
+        const SECS: f64 = 60.0;
+        let mut def = creature(Attitude::Hostile);
+        def.speed = speed;
+        def.aggro_radius = 3000.0;
+        def.leash_radius = 100_000.0;
+        let profile = Arc::new(Profile::creature(&def));
+        let mut es: Vec<Entity> = (0..pack)
+            .map(|i| {
+                let a = i as f32 * 1.1;
+                let home = Vec3::new(1500.0 * a.cos(), 1500.0 * a.sin(), 0.0);
+                Entity::new(i as EntityId + 1, profile.clone(), "s", home, 0.0, 30.0)
+            })
+            .collect();
+        let mut rng = Rng::new(9);
+        let mut history: Vec<Vec<(Vec3, f32, EntityAction)>> = vec![Vec::new(); pack];
+        let ticks = (SECS / f64::from(DT)) as usize;
+        for tick in 0..ticks {
+            let now = tick as f64 * f64::from(DT);
+            let player = Seen {
+                player: 7,
+                position: player_at(now),
+            };
+            for e in es.iter_mut() {
+                let sight = match e.ai {
+                    Ai::Chase(_) => Sight {
+                        target: Some(player),
+                        nearest: None,
+                    },
+                    _ => Sight {
+                        target: None,
+                        nearest: Some(player),
+                    },
+                };
+                if old {
+                    legacy::think(e, now, DT, sight, &mut rng);
+                } else {
+                    think(e, now, DT, sight, &mut rng);
+                }
+            }
+            if old {
+                legacy::spread_out(&mut es, DT);
+            } else {
+                spread_out(&mut es);
+            }
+            for (i, e) in es.iter().enumerate() {
+                history[i].push((e.position, e.yaw, e.action));
+            }
+        }
+        let minutes = SECS / 60.0 * pack as f64;
+        let mut m = Motion::default();
+        let mut accel = Vec::new();
+        for h in &history {
+            // Andar/parar (o ataque não muda o estado): troca depois de menos de 0,25 s = pisca.
+            let (mut walking, mut run, mut first) = (None, 0usize, true);
+            for &(_, _, action) in h {
+                let now = if action == EntityAction::Attack {
+                    walking.unwrap_or(false)
+                } else {
+                    action == EntityAction::Move
+                };
+                match walking {
+                    Some(before) if before != now => {
+                        m.switches += 1.0;
+                        if run < 5 && !first {
+                            m.flicker += 1.0;
+                        }
+                        (run, first) = (1, false);
+                    }
+                    _ => run += 1,
+                }
+                walking = Some(now);
+            }
+            for w in h.windows(3) {
+                let ((p0, y0, _), (p1, y1, _), (p2, _, _)) = (w[0], w[1], w[2]);
+                let turn = f64::from(((y1 - y0 + 180.0).rem_euclid(360.0) - 180.0).abs());
+                m.max_turn = m.max_turn.max(turn);
+                if turn > 30.0 {
+                    m.sharp_turns += 1.0;
+                }
+                let (d0, d1) = ((p1.x - p0.x, p1.y - p0.y), (p2.x - p1.x, p2.y - p1.y));
+                let (l0, l1) = (d0.0.hypot(d0.1), d1.0.hypot(d1.1));
+                if l0 > 1.0 && l1 > 1.0 && d0.0 * d1.0 + d0.1 * d1.1 < 0.0 {
+                    m.reversals += 1.0;
+                }
+                let ax = (d1.0 - d0.0) / (DT * DT);
+                let ay = (d1.1 - d0.1) / (DT * DT);
+                accel.push(f64::from(ax.hypot(ay)));
+            }
+        }
+        m.sharp_turns /= minutes;
+        m.switches /= minutes;
+        m.flicker /= minutes;
+        m.reversals /= minutes;
+        m.accel_rms = (accel.iter().map(|a| a * a).sum::<f64>() / accel.len().max(1) as f64).sqrt();
+        m
+    }
+
     #[test]
-    fn a_pack_spreads_around_the_target() {
+    fn ai_motion_report() {
+        let circle = |t: f64| {
+            let a = (t * 0.5) as f32; // 400 cm/s num círculo de 8 m
+            Vec3::new(800.0 * a.cos(), 800.0 * a.sin(), 0.0)
+        };
+        // Para 3 s, anda 3 s a 250 cm/s, e volta.
+        let stop_go = |t: f64| {
+            let phase = t % 12.0;
+            let x = if phase < 3.0 {
+                0.0
+            } else if phase < 6.0 {
+                (phase - 3.0) * 250.0
+            } else if phase < 9.0 {
+                750.0
+            } else {
+                750.0 - (phase - 9.0) * 250.0
+            };
+            Vec3::new(x as f32, 0.0, 0.0)
+        };
+        println!(
+            "\ncaso | versão | giros > 30°/min | maior giro (°/tick) | anda↔para/min | piscas (< 0,25 s)/min | idas e vindas/min | aceleração RMS (cm/s²)"
+        );
+        /// Nome, tamanho do bando, velocidade (cm/s) e caminho do alvo.
+        type Case<'a> = (&'a str, usize, f32, &'a dyn Fn(f64) -> Vec3);
+        let cases: [Case<'_>; 3] = [
+            ("1 criatura rápida, alvo em círculo", 1, 520.0, &circle),
+            ("6 criaturas, alvo para e anda", 6, 280.0, &stop_go),
+            ("6 criaturas, alvo em círculo", 6, 280.0, &circle),
+        ];
+        for (name, pack, speed, path) in cases {
+            let before = simulate(true, pack, speed, path);
+            let after = simulate(false, pack, speed, path);
+            for (label, m) in [("antes", before), ("depois", after)] {
+                println!(
+                    "{name} | {label} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.0}",
+                    m.sharp_turns, m.max_turn, m.switches, m.flicker, m.reversals, m.accel_rms
+                );
+            }
+            // O que a mudança garante: giro limitado, sem pisca e aceleração bem menor.
+            assert!(
+                after.max_turn <= f64::from(TURN_RATE) * 0.05 + 0.5,
+                "{name}: {after:?}"
+            );
+            assert!(
+                after.flicker <= before.flicker,
+                "{name}: {after:?} × {before:?}"
+            );
+            assert!(
+                after.accel_rms < before.accel_rms,
+                "{name}: {after:?} × {before:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pack_spreads_around_the_target_and_settles() {
+        // Quatro criaturas saem do mesmo ponto atrás de um jogador parado a 10 m.
         let mut pack: Vec<Entity> = (1..=4)
             .map(|id| {
                 let mut e = entity(Attitude::Hostile);
@@ -754,20 +1265,43 @@ mod tests {
                 e
             })
             .collect();
-        let mut idle = entity(Attitude::Hostile);
+        let mut idle = entity(Attitude::Neutral);
         idle.id = 9;
         pack.push(idle);
-        for _ in 0..100 {
-            spread_out(&mut pack, 0.05);
+        let mut rng = Rng::new(10);
+        let target = Sight {
+            target: seen(1000.0),
+            nearest: None,
+        };
+        let mut moves = Vec::new();
+        for tick in 0..200 {
+            let now = f64::from(tick) * 0.05;
+            for e in pack.iter_mut() {
+                let sight = if e.id == 9 { Sight::default() } else { target };
+                think(e, now, 0.05, sight, &mut rng);
+            }
+            spread_out(&mut pack);
+            if tick >= 140 {
+                moves.extend(pack[..4].iter().map(|e| e.velocity));
+            }
         }
+        let player = Vec3::new(1000.0, 0.0, 0.0);
         for a in 0..4 {
+            let reach = pack[a].position.distance(player);
+            assert!(reach <= MELEE_RANGE, "{a} fora do alcance: {reach} cm");
             for b in 0..a {
                 let gap = pack[a].position.distance(pack[b].position);
                 assert!(gap > MELEE_RANGE * 0.6, "{a} e {b} a {gap} cm");
             }
         }
-        assert_eq!(pack[0].position, Vec3::ZERO, "a primeira fica no lugar");
-        assert_eq!(pack[4].position, Vec3::ZERO, "parada não é empurrada");
+        // Nos últimos 3 s o bando já se acomodou: ninguém fica andando de um lado para o outro.
+        let still = moves.iter().all(|v| v.distance(Vec3::ZERO) < MOVING_ON);
+        assert!(still, "{moves:?}");
+        assert_eq!(
+            pack[4].position,
+            Vec3::ZERO,
+            "quem não persegue não é empurrado"
+        );
     }
 
     #[test]

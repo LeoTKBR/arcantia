@@ -84,11 +84,42 @@ jogo · ⏳ pendente. Atualize ao concluir etapas. O que foi provado no jogo, e 
 - ✅ Certificado ML-DSA-65 opcional (`tls_signature = "ml-dsa-65"`) (ADR 0012) (#35)
 - ✅ Mods do servidor em JavaScript: API `hlmp`, permissões, limites, armazenamento (migração 0013), leitor de
   `package.json`, aba no painel ([mods.md](mods.md), ADR 0015)
+- ✅ Mods: teleporte (`player.teleport`, `hlmp.map.teleport`, permissão `map`), pelo mesmo caminho do teleporte
+  do mapa (testado em `tests/mods.rs`); 🧪 a chegada do personagem no jogo vem do mapa v6 (abaixo)
+- ✅ Manual de quem cria para o próprio servidor: [`INSTRUCTIONS.md`](../INSTRUCTIONS.md) (configuração, conteúdo,
+  mapa, mods, o que o servidor muda no cliente), com exemplos carregados num servidor real
+- ✅ Licença MIT ou Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), termos de uso e aviso legal (`TERMOS-DE-USO.md`,
+  `AVISO-LEGAL.md`, versões em inglês `TERMS-OF-USE.md` e `LEGAL-NOTICE.md`), copiados para os pacotes pelo
+  `build.bat` e pelo `build.sh`
+
+## Fase 7 — Mapa do servidor (protocolo v6) 🧪
+
+O servidor é a fonte de verdade do que é *sistema* no mundo ([map.md](map.md)). Servidor, protocolo e editor estão
+testados sem o jogo; **nada do lado do mod foi validado no jogo real** ainda.
+
+- ✅ Pasta `mapa/` em camadas (`map_dir`), validação ao iniciar e ao publicar, ids estáveis, publicação sem
+  reiniciar (`ServerHandle::apply_map`), migração 0014 + `MemoryDb` (`tests/map.rs`)
+- ✅ Objetos (cenário, portas, baús, textos) com área de interesse própria e histerese
+- ✅ Portas (abrir, fechar sozinha, trancar), baús (saque por conta, compartilhado ou não), teleportes (com janela
+  de graça), viagem rápida (pontos descobertos no plano), zonas (nome, PvP, área segura, renascer), spawns do mapa
+  e ponto de nascimento — regras no servidor, testadas com clientes reais
+- ✅ Regras sobre o que é nativo do jogo (`[[native]]`: manter, esconder ou deixar atravessável), enviadas a cada
+  jogador ao entrar e a cada publicação
+- ✅ API de mods `hlmp.map.*` e seis eventos (portas, baús, teleporte, zonas, viagem rápida)
+- 🧪 Editor do mapa na aba **Mapa** do painel (testes da lógica e da tela sem janela; falta usar de verdade com
+  mouse e teclado, publicar e importar com um jogador no jogo)
+- 🧪 Importação do mapa do jogo pelo editor (`export_native_map` → `MapExport` do mod), testada ponta a ponta com o
+  runtime do mod e um jogo falso (`hlmp-mod/tests/map_e2e.rs`); a varredura de verdade não foi validada no jogo
+- 🧪 Mod: `sync/map.rs` (puro, testado) e `ue_bridge/map.rs` (objetos, portas, regras nativas), HUD da zona, dica de
+  interação e menu de viagem (`F8`); compila, mas não foi validado no jogo
+- ⏳ Validar no jogo: o `archetype` aparece com a colisão certa, a porta abre para dois jogadores, o baú aparece
+  aberto só para quem saqueou, o teleporte não "puxa de volta", o `F8` lista os pontos, a zona aparece no HUD
+- ⏳ Origem → alcance → destino nos teleportes e na viagem rápida (`arrival`, `arrival_yaw`): em andamento
 
 ## Próximos passos (sem issue ainda)
 
 - ⏳ Conferir no jogo os itens 🧪 acima, de preferência com duas pessoas
-- ⏳ Mods: teleporte (mensagem nova no protocolo), scripts no cliente, papel de moderador pelo painel
+- ⏳ Mods: scripts no cliente, papel de moderador pelo painel
 - ⏳ Comandos de administração também pelo console (`hlmp-server` sem painel)
 - ⏳ Lista pública de servidores no launcher (opcional, sem telemetria)
 - ⏳ Linha de visão/terreno no servidor (hoje alcance só por distância; criaturas andam em linha reta)

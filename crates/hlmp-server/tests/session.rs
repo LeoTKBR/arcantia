@@ -15,14 +15,24 @@ async fn server(config: ServerConfig) -> TestServer {
     TestServer::start(config).await.unwrap()
 }
 
+/// Próxima mensagem, pulando as listas do mapa que todo jogador recebe ao entrar (`NativeRules` e
+/// `Waypoints`, mesmo vazias): estes testes não são sobre o mapa (ver `tests/map.rs`).
 async fn recv(session: &mut ClientSession) -> ServerMessage {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        session.control.recv::<ServerMessage>(),
-    )
-    .await
-    .expect("tempo esgotado esperando mensagem")
-    .unwrap()
+    loop {
+        let msg = tokio::time::timeout(
+            Duration::from_secs(5),
+            session.control.recv::<ServerMessage>(),
+        )
+        .await
+        .expect("tempo esgotado esperando mensagem")
+        .unwrap();
+        if !matches!(
+            msg,
+            ServerMessage::NativeRules(_) | ServerMessage::Waypoints(_)
+        ) {
+            return msg;
+        }
+    }
 }
 
 fn submit(look: CharacterLook) -> ClientMessage {

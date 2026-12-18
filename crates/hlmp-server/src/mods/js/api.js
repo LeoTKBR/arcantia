@@ -134,6 +134,12 @@
     "playerDied",
     "entityDied",
     "levelUp",
+    "doorChanged",
+    "chestOpened",
+    "teleported",
+    "zoneEntered",
+    "zoneLeft",
+    "waypointDiscovered",
     "tickMinute",
     "modStop",
   ]);
@@ -201,8 +207,9 @@
     addGold(amount, reason = "") {
       return this.#change("addGold", { amount, reason: String(reason) });
     }
-    teleport() {
-      throw new Error("teleport ainda não existe: o protocolo não tem mensagem para mover um jogador");
+    /** Leva o jogador a `x, y, z` (cm), virado para `yaw` (graus). Exige a permissão `map`. */
+    teleport(x, y, z, yaw = 0) {
+      return this.#change("map.teleport", { position: vec(x, y, z), yaw: Number(yaw) });
     }
 
     toJSON() { return { $player: this.#view }; }
@@ -250,6 +257,9 @@
   }
 
   const idOf = (v) => (v !== null && typeof v === "object" ? v.id : v);
+
+  /** `{ x, y, z }` (cm). Um valor que não é número vira `null` no JSON e o servidor recusa. */
+  const vec = (x, y, z) => ({ x: Number(x), y: Number(y), z: Number(z) });
 
   const entityOrNull = (view) => (view ? new Entity(view) : null);
 
@@ -378,6 +388,18 @@
         entityOrNull(host("spawnEntity", { def, position, yaw, respawn })),
       entity: (id) => entityOrNull(host("entity", { entity: idOf(id) })),
       removeEntity: (id) => host("removeEntity", { entity: idOf(id) }),
+    },
+
+    map: {
+      /** Leva o jogador a `x, y, z` (cm), virado para `yaw` (graus). `false` se ele já saiu. */
+      teleport: (player, x, y, z, yaw = 0) =>
+        host("map.teleport", { player: idOf(player), position: vec(x, y, z), yaw: Number(yaw) }),
+      /** `"open"`, `"closed"` (tira a tranca) ou `"locked"`. */
+      setDoor: (object, state) => host("map.setDoor", { object: idOf(object), state: String(state) }),
+      /** `[{ id, key, type, name, position, door }]` */
+      objects: () => host("map.objects"),
+      /** `{ id, name, pvp, safe }` ou `null`. */
+      zoneOf: (player) => host("map.zoneOf", { player: idOf(player) }),
     },
 
     storage: {

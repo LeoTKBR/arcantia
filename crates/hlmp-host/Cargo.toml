@@ -16,7 +16,11 @@ hlmp-protocol.workspace = true
 hlmp-server.workspace = true
 hlmp-ui.workspace = true
 anyhow.workspace = true
+directories.workspace = true
 eframe.workspace = true
+# Imagem de fundo do editor do mapa (PNG do workspace + JPG).
+image = { workspace = true, features = ["jpeg"] }
+serde.workspace = true
 tokio.workspace = true
 toml.workspace = true
 toml_edit.workspace = true

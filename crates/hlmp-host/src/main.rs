@@ -9,6 +9,7 @@ mod app;
 mod chat;
 mod controller;
 mod logbuf;
+mod map_editor;
 mod metrics;
 mod moderation;
 mod mods;

@@ -16,8 +16,9 @@
 #    ./build.sh --out <pasta>           pasta de saída (padrão: builds)
 #
 #  Saída:
-#    builds/server-linux/   hlmp-server + server.toml + content/ + mysql/ + scripts
-#                           -> data/, mods/, server.toml e content/ já existentes são PRESERVADOS
+#    builds/server-linux/   hlmp-server + server.toml + content/ + mapa/ + mysql/ + scripts
+#                           + LICENSE-MIT, LICENSE-APACHE, TERMOS-DE-USO.md, AVISO-LEGAL.md
+#                           -> data/, mods/, server.toml, content/ e mapa/ já existentes são PRESERVADOS
 #    builds/hlmp-server-<versão>-linux-x86_64.tar.gz   pacote limpo, sem dados
 #
 #  MySQL Community Server 8.4 (tarball oficial "Linux - Generic, glibc 2.28, minimal"):
@@ -336,10 +337,16 @@ PKG="$ROOT/packaging/server-linux"
 cp -p "$RELEASE/hlmp-server" "$S/" || fail
 cp "$PKG/iniciar-servidor.sh" "$PKG/hlmp-server.service" "$S/" || fail
 fill "$PKG/LEIA-ME.txt" "$S/LEIA-ME.txt" || fail
+# Licenças, termos de uso e aviso legal do projeto (não são do dono: sempre os desta versão).
+for f in AVISO-LEGAL.md TERMOS-DE-USO.md LICENSE-MIT LICENSE-APACHE; do
+    cp "$ROOT/$f" "$S/" || fail
+done
 cp "$ROOT/config/server.example.toml" "$S/server.toml" || fail
 cp "$ROOT/config/server.example.toml" "$S/modelos/server.toml" || fail
 cp -R "$ROOT/config/content" "$S/content" || fail
 cp -R "$ROOT/config/content" "$S/modelos/content" || fail
+cp -R "$ROOT/config/mapa" "$S/mapa" || fail
+cp -R "$ROOT/config/mapa" "$S/modelos/mapa" || fail
 # Só como modelo: a pasta mods/ é do dono e nunca é criada nem alterada aqui.
 cp -R "$ROOT/config/mods" "$S/modelos/mods" || fail
 # Permissões previsíveis (o checkout pode vir de um sistema de arquivos sem bits Unix).
@@ -383,6 +390,12 @@ for item in "$S"/* ; do
         content)
             if [ -e "$PKG_DIR/content" ]; then
                 info "   content/ existente mantido (exemplos novos em modelos/content)"
+                continue
+            fi ;;
+        mapa)
+            # O mapa é do dono (o editor do painel grava mapa/mundo.toml): só é criado se não existir.
+            if [ -e "$PKG_DIR/mapa" ]; then
+                info "   mapa/ existente mantido (exemplo novo em modelos/mapa)"
                 continue
             fi ;;
     esac

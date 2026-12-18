@@ -94,6 +94,9 @@ classes = [
     # --- Hora do dia e clima do servidor ---
     "GameScheduler.Scheduler",      # Get, GetSimulatedHourBP/MinuteBP, AdvanceTimeTo, StopTime
     "Weather.WeatherMasterComponent", # GetValidWeatherPresets, SetOverrideWeather
+
+    # --- Mapa do servidor ---
+    "Phoenix.Door",                 # SetState/CloseDoor: portas do mapa do servidor (aberta, fechada, trancada)
 ]
 
 structs = [
@@ -116,4 +119,5 @@ enums = [
     "Phoenix.ESaveBlockReason",     # parâmetro de SaveManager.AddBlockRequest
     "Engine.EAutoPossessAI",        # bonecos sem controlador de IA (Pawn.AutoPossessAI)
     "Engine.ESpawnActorCollisionHandlingMethod", # spawn dos bonecos (AlwaysSpawn)
+    "Phoenix.EDoorState",           # parâmetro de Door.SetState (portas do mapa do servidor)
 ]

@@ -17,10 +17,11 @@ rem    build.bat --out <pasta>           pasta de saída (padrão: builds)
 rem    build.bat --help
 rem
 rem  Saída (builds\):
-rem    launcher\   hlmp-launcher.exe + hlmp_mod.dll + LEIA-ME.txt   (jogadores)
+rem    launcher\   hlmp-launcher.exe + hlmp_mod.dll + LEIA-ME.txt + licenças/termos   (jogadores)
 rem    server\     hlmp-host.exe (painel) + hlmp-server.exe (console)
-rem                + server.toml + content\ + mysql\ + scripts + LEIA-ME.txt (dono)
-rem                -> data\, mods\, server.toml e content\ já existentes são PRESERVADOS
+rem                + server.toml + content\ + mapa\ + mysql\ + scripts + LEIA-ME.txt
+rem                + LICENSE-MIT, LICENSE-APACHE, TERMOS-DE-USO.md, AVISO-LEGAL.md (dono)
+rem                -> data\, mods\, server.toml, content\ e mapa\ já existentes são PRESERVADOS
 rem                   (o dono pode rodar o servidor direto daqui e recompilar)
 rem    tools\      hlmp-bot.exe, sdk-gen.exe (desenvolvimento)
 rem    symbols\    .pdb (análise de travamentos)
@@ -180,10 +181,18 @@ call :copy "%RELEASE%\hlmp-server.exe" "%STAGE%\server" || goto :fail
 call :copy "%ROOT%packaging\server\iniciar-servidor-console.bat" "%STAGE%\server" || goto :fail
 call :copy "%ROOT%packaging\server\liberar-firewall.bat"         "%STAGE%\server" || goto :fail
 call :fill "%ROOT%packaging\server\LEIA-ME.txt" "%STAGE%\server\LEIA-ME.txt" || goto :fail
+rem Licenças, termos de uso e aviso legal do projeto: arquivos do projeto (não do dono), sempre os
+rem desta versão, no topo dos dois pacotes.
+for %%f in (AVISO-LEGAL.md TERMOS-DE-USO.md LICENSE-MIT LICENSE-APACHE) do (
+    call :copy "%ROOT%%%f" "%STAGE%\launcher" || goto :fail
+    call :copy "%ROOT%%%f" "%STAGE%\server" || goto :fail
+)
 copy /y "%ROOT%config\server.example.toml" "%STAGE%\server\server.toml" >nul || goto :fail
 copy /y "%ROOT%config\server.example.toml" "%STAGE%\server\modelos\server.toml" >nul || goto :fail
 call :mirror "%ROOT%config\content" "%STAGE%\server\content" || goto :fail
 call :mirror "%ROOT%config\content" "%STAGE%\server\modelos\content" || goto :fail
+call :mirror "%ROOT%config\mapa" "%STAGE%\server\mapa" || goto :fail
+call :mirror "%ROOT%config\mapa" "%STAGE%\server\modelos\mapa" || goto :fail
 rem Só como modelo: a pasta mods\ é do dono e nunca é criada nem alterada aqui.
 call :mirror "%ROOT%config\mods" "%STAGE%\server\modelos\mods" || goto :fail
 if "%WITH_MYSQL%"=="1" call :mirror "%MYSQL_RUNTIME%" "%STAGE%\server\mysql" || goto :fail
@@ -223,8 +232,13 @@ if exist "%BUILDS%\server\server.toml" (
 )
 set "KEEP_DIR=/XD "%STAGE%\server\mysql""
 if exist "%BUILDS%\server\content" (
-    set "KEEP_DIR=/XD "%STAGE%\server\mysql" "%STAGE%\server\content""
+    set "KEEP_DIR=%KEEP_DIR% "%STAGE%\server\content""
     echo    content\ existente mantido ^(exemplos novos em server\modelos\content^)
+)
+rem O mapa é do dono (o editor do painel grava mapa\mundo.toml): só é criado se não existir.
+if exist "%BUILDS%\server\mapa" (
+    set "KEEP_DIR=%KEEP_DIR% "%STAGE%\server\mapa""
+    echo    mapa\ existente mantido ^(exemplo novo em server\modelos\mapa^)
 )
 robocopy "%STAGE%\server" "%BUILDS%\server" /E %KEEP% %KEEP_DIR% /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (

@@ -11,7 +11,8 @@ use hlmp_protocol::{
     EntityAction, EntityId, EntityInfo, EntitySnapshot, EntityState, Vec3, Vitals,
 };
 
-use super::interp::InterpBuffer;
+use super::interp::{Interpolate, Sample, Track};
+use super::playout::{Playout, PlayoutStats};
 
 /// Limite de entidades guardadas (proteção contra um servidor que nunca manda `Despawned`).
 pub const MAX_ENTITIES: usize = 1024;
@@ -19,13 +20,13 @@ pub const MAX_ENTITIES: usize = 1024;
 #[derive(Debug)]
 pub struct RemoteEntity {
     pub info: EntityInfo,
-    pub buffer: InterpBuffer<EntityState>,
+    pub track: Track<EntityState>,
 }
 
 impl RemoteEntity {
     /// Posição mais recente conhecida.
     pub fn position(&self) -> Vec3 {
-        self.buffer
+        self.track
             .latest()
             .map(|s| s.position)
             .unwrap_or(self.info.position)
@@ -34,7 +35,7 @@ impl RemoteEntity {
     pub fn is_dead(&self) -> bool {
         self.info.vitals.is_dead()
             || self
-                .buffer
+                .track
                 .latest()
                 .is_some_and(|s| s.action == EntityAction::Dead)
     }
@@ -43,25 +44,32 @@ impl RemoteEntity {
 #[derive(Debug)]
 pub struct RemoteEntities {
     entities: BTreeMap<EntityId, RemoteEntity>,
-    delay: Duration,
+    playout: Playout,
 }
 
 impl RemoteEntities {
+    /// `interpolation_delay`: atraso inicial, até o jitter da rede ser medido.
     pub fn new(interpolation_delay: Duration) -> Self {
         Self {
             entities: BTreeMap::new(),
-            delay: interpolation_delay,
+            playout: Playout::new(interpolation_delay),
         }
     }
 
+    /// Ticks por segundo do servidor (do `Welcome`).
+    pub fn set_tick_rate(&mut self, tick_rate: u16) {
+        self.playout.set_tick_rate(tick_rate);
+    }
+
     /// Entidade entrou na área de interesse. Devolve `false` se o limite foi atingido.
-    pub fn spawn(&mut self, info: EntityInfo, now: Instant) -> bool {
+    pub fn spawn(&mut self, info: EntityInfo, _now: Instant) -> bool {
         if self.entities.len() >= MAX_ENTITIES && !self.entities.contains_key(&info.entity) {
             return false;
         }
-        let mut buffer = InterpBuffer::default();
-        buffer.push(
-            now,
+        let mut track = Track::default();
+        // Estado provisório no instante que está na tela: o primeiro datagrama o substitui.
+        track.reset_to(
+            self.playout.current().unwrap_or(0.0),
             0,
             EntityState {
                 entity: info.entity,
@@ -75,7 +83,7 @@ impl RemoteEntities {
             },
         );
         self.entities
-            .insert(info.entity, RemoteEntity { info, buffer });
+            .insert(info.entity, RemoteEntity { info, track });
         true
     }
 
@@ -119,19 +127,50 @@ impl RemoteEntities {
     }
 
     pub fn apply_snapshot(&mut self, snapshot: &EntitySnapshot, now: Instant) {
+        if self.playout.on_packet(snapshot.tick, now) {
+            // Outro servidor (ou reiniciado): recomeça cada entidade do último estado.
+            for e in self.entities.values_mut() {
+                if let Some(last) = e.track.latest().copied() {
+                    e.track.reset_to(0.0, 0, last);
+                }
+            }
+        }
+        let time = self.playout.tick_time(snapshot.tick);
+        let tick_secs = self.playout.tick_secs();
+        let render = self.playout.current();
         for state in &snapshot.entities {
             if let Some(e) = self.entities.get_mut(&state.entity) {
+                if state.moving() {
+                    // Parada até o tick anterior (paradas não vão a cada tick).
+                    e.track.hold_rest(time - tick_secs, snapshot.tick);
+                }
                 // Ordem = tick do servidor (+1 para vir depois do estado inicial do spawn).
-                e.buffer.push(now, snapshot.tick.saturating_add(1), *state);
+                e.track
+                    .push(time, snapshot.tick.saturating_add(1), *state, render);
             }
         }
     }
 
-    pub fn sample(&self, now: Instant) -> impl Iterator<Item = (EntityId, EntityState)> + '_ {
-        let render_time = now.checked_sub(self.delay).unwrap_or(now);
-        self.entities
-            .iter()
-            .filter_map(move |(id, e)| e.buffer.sample(render_time).map(|s| (*id, s)))
+    /// Estados a mostrar em `now`. Chame uma vez por quadro (o relógio avança aqui).
+    pub fn sample(&mut self, now: Instant) -> impl Iterator<Item = (EntityId, EntityState)> + '_ {
+        self.sample_motion(now).map(|(id, s)| (id, s.state))
+    }
+
+    /// Como [`Self::sample`], com a velocidade da curva (para a animação).
+    pub fn sample_motion(
+        &mut self,
+        now: Instant,
+    ) -> impl Iterator<Item = (EntityId, Sample<EntityState>)> + '_ {
+        let render = self.playout.render_time(now);
+        self.entities.iter_mut().filter_map(move |(id, e)| {
+            let t = render.or_else(|| e.track.buffer().latest_time().map(|(t, _)| t))?;
+            e.track.sample(t).map(|s| (*id, s))
+        })
+    }
+
+    /// Atraso e jitter medidos.
+    pub fn stats(&self) -> PlayoutStats {
+        self.playout.stats()
     }
 
     /// NPC interativo vivo mais próximo de `from`, a até `max_distance` cm.
@@ -194,9 +233,8 @@ mod tests {
         };
         es.apply_snapshot(&snap, t0 + Duration::from_millis(100));
         assert_eq!(es.get(1).unwrap().position(), Vec3::new(50.0, 0.0, 0.0));
-        let sampled: Vec<_> = es.sample(t0 + Duration::from_millis(50)).collect();
+        let sampled: Vec<_> = es.sample(t0 + Duration::from_millis(100)).collect();
         assert_eq!(sampled.len(), 1);
-        assert!((sampled[0].1.position.x - 25.0).abs() < 0.5);
         assert!(es.despawn(1).is_some());
         assert!(es.is_empty());
     }

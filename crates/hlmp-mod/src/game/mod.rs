@@ -8,8 +8,8 @@
 pub mod ue_bridge;
 
 use hlmp_protocol::{
-    Actor, Character, EntityId, EntityInfo, EntityState, PlayerId, PlayerInfo, PlayerState, Target,
-    Vec3, Vitals, Weather,
+    Actor, Character, EntityId, EntityInfo, EntityState, MapObjectKind, NativeRule,
+    NativeRuleAction, PlayerId, PlayerInfo, PlayerState, Target, Vec3, Vitals, Weather,
 };
 use tracing::info;
 
@@ -19,6 +19,7 @@ use crate::hud::InputEvent;
 use crate::hud::draw::HudFrame;
 pub use crate::runtime::bootstrap::{CreatedCharacter, WorldPhase};
 pub use crate::sync::loadout::{GameLock, Loadout};
+pub use crate::sync::map::{MapActor, MapSpawnRequest, MapSpawnResult, NativeCandidate};
 pub use crate::sync::spells::{CastTarget, LocalCast};
 
 /// Efeito visual de um feitiço lançado por outro jogador ou entidade.
@@ -193,6 +194,47 @@ pub trait GameBridge {
         Ok(false)
     }
 
+    // ----- v6: mapa do servidor -----
+
+    /// Pede a criação dos atores de objetos do mapa (classe `archetype`, transformação completa).
+    /// As respostas chegam por [`GameBridge::poll_map_spawns`], com o mesmo `ticket`.
+    fn spawn_map_objects(&mut self, requests: &[MapSpawnRequest]) {
+        let _ = requests;
+    }
+
+    /// Criações de atores do mapa concluídas desde a última chamada (`actor = None`: a classe
+    /// não existe; o HUD mostra um marcador de reserva).
+    fn poll_map_spawns(&mut self) -> Vec<MapSpawnResult> {
+        Vec::new()
+    }
+
+    /// Destrói um ator criado por [`GameBridge::spawn_map_objects`]. Nunca destrói um ator nativo.
+    fn destroy_map_actor(&mut self, actor: MapActor) {
+        let _ = actor;
+    }
+
+    /// Aplica o estado do objeto (porta aberta/fechada/trancada, baú) ao ator já criado.
+    fn apply_map_state(&mut self, actor: MapActor, kind: &MapObjectKind) {
+        let _ = (actor, kind);
+    }
+
+    /// Regras do servidor sobre o que é nativo do jogo (lista completa; substitui a anterior).
+    fn set_native_rules(&mut self, rules: &[NativeRule]) {
+        let _ = rules;
+    }
+
+    /// Começa a varredura dos atores nativos a até `radius` cm do jogador (exportação para o
+    /// editor). `false` = esta ponte não sabe varrer (a exportação responde vazia).
+    fn begin_native_scan(&mut self, radius: f32) -> bool {
+        let _ = radius;
+        false
+    }
+
+    /// Resultado da varredura, quando terminar.
+    fn poll_native_scan(&mut self) -> Option<Vec<NativeCandidate>> {
+        None
+    }
+
     // ----- HUD e teclado -----
 
     /// Entrega o quadro do HUD para a camada gráfica.
@@ -320,6 +362,24 @@ pub fn native_action(class_name: &str, position: Vec3, vendor_stations: &[Vec3])
         NativeAction::Passable
     } else {
         NativeAction::Hide
+    }
+}
+
+/// Decisão final para um ator nativo: a regra do servidor, se houver, vem **antes** da regra
+/// padrão do mod. `Keep` impede a regra padrão de esconder; `Hide` esconde um personagem como a
+/// população do modo história ([`NativeAction::Hide`]) e tira de cena qualquer outro ator, com os
+/// filhos ([`NativeAction::Clear`]); `Passable` deixa visível e sem bloquear a passagem.
+pub fn native_decision(
+    rule: Option<NativeRuleAction>,
+    default: NativeAction,
+    is_character: bool,
+) -> NativeAction {
+    match rule {
+        None => default,
+        Some(NativeRuleAction::Keep) => NativeAction::Keep,
+        Some(NativeRuleAction::Passable) => NativeAction::Passable,
+        Some(NativeRuleAction::Hide) if is_character => NativeAction::Hide,
+        Some(NativeRuleAction::Hide) => NativeAction::Clear,
     }
 }
 
@@ -460,6 +520,36 @@ mod tests {
         ] {
             assert!(keeps_native_character(kept), "{kept}");
         }
+    }
+
+    #[test]
+    fn server_rules_come_before_the_default() {
+        use NativeRuleAction as R;
+        assert_eq!(
+            native_decision(Some(R::Keep), NativeAction::Hide, true),
+            NativeAction::Keep,
+            "Keep impede a regra padrão"
+        );
+        assert_eq!(
+            native_decision(Some(R::Keep), NativeAction::Clear, false),
+            NativeAction::Keep
+        );
+        assert_eq!(
+            native_decision(Some(R::Hide), NativeAction::Keep, true),
+            NativeAction::Hide
+        );
+        assert_eq!(
+            native_decision(Some(R::Hide), NativeAction::Keep, false),
+            NativeAction::Clear
+        );
+        assert_eq!(
+            native_decision(Some(R::Passable), NativeAction::Hide, true),
+            NativeAction::Passable
+        );
+        assert_eq!(
+            native_decision(None, NativeAction::Clear, false),
+            NativeAction::Clear
+        );
     }
 
     #[test]

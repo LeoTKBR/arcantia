@@ -2096,10 +2096,13 @@ name = "hlmp-host"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "directories",
  "eframe",
  "hlmp-protocol",
  "hlmp-server",
  "hlmp-ui",
+ "image",
+ "serde",
  "tokio",
  "toml",
  "toml_edit",
@@ -2141,6 +2144,7 @@ dependencies = [
  "hlmp-sdk",
  "hlmp-server",
  "minhook",
+ "regex",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2461,6 +2465,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -19,10 +19,11 @@ pub enum Permission {
     Npcs,
     PlayersKick,
     Storage,
+    Map,
 }
 
 impl Permission {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Chat,
         Self::ChatFilter,
         Self::Commands,
@@ -31,6 +32,7 @@ impl Permission {
         Self::Npcs,
         Self::PlayersKick,
         Self::Storage,
+        Self::Map,
     ];
 
     /// Como aparece no `mod.toml` e no `server.toml`.
@@ -44,6 +46,7 @@ impl Permission {
             Self::Npcs => "npcs",
             Self::PlayersKick => "players.kick",
             Self::Storage => "storage",
+            Self::Map => "map",
         }
     }
 
@@ -58,6 +61,7 @@ impl Permission {
             Self::Npcs => "criar e remover criaturas e NPCs",
             Self::PlayersKick => "expulsar jogadores",
             Self::Storage => "guardar dados no banco",
+            Self::Map => "teleportar jogadores e abrir, fechar ou trancar portas do mapa",
         }
     }
 }
