@@ -402,3 +402,30 @@ No jogo real (skill `game-testing`, servidor de teste com banco em memória e `m
 própria): a classe do `archetype` existe e aparece? a colisão está certa? a porta abre e fecha para dois jogadores? o
 baú mostra aberto só para quem saqueou? o teleporte não "puxa de volta"? o menu de viagem (F8) lista os pontos? a zona
 aparece no HUD? Até isso ser feito, o que depende do jogo fica como "compila, mas não foi validado no jogo".
+
+### Validado no jogo real (18/12/2026, mapa de `config/mapa`, um jogador)
+
+| O que | Resultado |
+|---|---|
+| Objetos (`BP_Crates_B_C`, `BP_M_TreasureChest_C`, `BP_Door_Template_C`) | aparecem com colisão; `map list` mostra os quatro vivos |
+| Porta trancada | o HUD mostra "F4 Destrancar porta: Porta do depósito"; o F4 vai ao servidor e volta "Trancada: precisa de Osso de Troll." |
+| Baú | F4 sorteia no servidor ("Recebido: 2× Poção Revigorante, 25 ouro"); o ouro do HUD sobe |
+| Zona | "Você entrou em Praça do Encontro. Área segura." e "Você saiu de Praça do Encontro." |
+| Teleporte por área | entrar na origem leva a Hogsmeade ("Para Hogsmeade"), com o ponto de viagem descoberto |
+| Teleporte por mod (`player.teleport`) | o jogo move o personagem; o evento `teleported` chega ao mod |
+| Rótulos e textos | "Para Hogsmeade", "Praça do Encontro" e a placa aparecem no mundo |
+| Viagem rápida (F8) | o menu lista os pontos descobertos |
+| `export <raio>` | lista os atores nativos em volta |
+
+Ainda não validado: porta aberta/fechada para dois jogadores, regras nativas (`hide`/`passable`) de um mapa real,
+reconexão no meio do mapa (com banco em memória, reiniciar o servidor apaga a sessão e o mod recusa voltar, o que é
+esperado).
+
+**Problema conhecido: o "F" nativo do baú.** Um baú criado com um archetype de baú do jogo (`BP_M_TreasureChest_C`)
+ainda mostra o aviso do próprio jogo ("Chest · F SEARCH"), e o F nativo abre o baú com o saque **do jogo** (um item
+da tabela nativa vai para o inventário local do jogo; o inventário do servidor não muda). O caminho no jogo, visto com
+`trace`: botão de interagir → `BTS_Biped_TopLevel.OpenChest` → `BTT_Biped_OpenChest` → `BP_M_TreasureChest_C.OpenChest`
+→ `ShowLootUI`. Tentativas que **não** resolvem: `InteractiveObjectComponent.SetEnabled(false)` e `Deactivate` do
+`CognitionStimuliSourceComponent`. A testar: remover o `LootDrop` do ator do mapa (é nosso, não nativo) ou barrar
+`BTS_Biped_TopLevel.OpenChest` no gancho do `ProcessEvent` quando o alvo é um objeto do mapa. Até lá, prefira um
+`archetype` sem interação própria para baús (por exemplo, um `prop` de cenário com a interação do F4).

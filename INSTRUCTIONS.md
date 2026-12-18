@@ -1746,7 +1746,8 @@ Planejamento geral: [docs/roadmap.md](docs/roadmap.md).
 | Linha de visão e terreno (criaturas que contornam obstáculos) | Alcance só por distância, criaturas em linha reta | Roadmap |
 | Animação de baú nativo; destruir atores nativos | Baú muda a dica; nativos só escondidos | Função do jogo no mod; destruir nativos não está planejado |
 | Lista pública de servidores no launcher | Endereço passado pelo dono | Roadmap (opcional, sem telemetria) |
-| Ter certeza de que o mapa v6 funciona no jogo | Compila e tem testes; sem teste no jogo real | Validação no jogo ([9.5](#95-testar-no-jogo-real)) |
+| Tirar o "F" nativo de um baú do jogo usado no mapa | O F4 do servidor funciona; o F do jogo ainda abre o baú com o saque nativo (só no inventário local do jogo) | Função do jogo no mod ([8.5](#85-função-nova-do-jogo-no-mod)); detalhes em [docs/map.md](docs/map.md#validado-no-jogo-real-18122026-mapa-de-configmapa-um-jogador) |
+| Ter certeza de que o mapa v6 funciona com dois jogadores e regras nativas de um mapa real | Objetos, porta, baú, zona, teleporte por área e por mod, rótulos, F8 e `export` validados no jogo com um jogador | Validação no jogo ([9.5](#95-testar-no-jogo-real)) |
 
 ---
 
