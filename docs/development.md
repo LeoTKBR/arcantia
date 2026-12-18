@@ -40,15 +40,19 @@ Compila tudo em release e monta os pacotes **separados** em `builds\`:
 
 | Saída | Conteúdo |
 |---|---|
-| `builds\launcher\` | `hlmp-launcher.exe` + `hlmp_mod.dll` + `LEIA-ME.txt` (jogadores) |
-| `builds\server\` | `hlmp-host.exe` (painel), `hlmp-server.exe` (console), `server.toml`, `content\`, `mysql\`, `iniciar-servidor-console.bat`, `liberar-firewall.bat`, `LEIA-ME.txt`, `modelos\` |
+| `builds\launcher\` | `hlmp-launcher.exe` + `hlmp_mod.dll` + `LEIA-ME.txt` + licenças e termos (jogadores) |
+| `builds\server\` | `hlmp-host.exe` (painel), `hlmp-server.exe` (console), `server.toml`, `content\`, `mapa\`, `mysql\`, `iniciar-servidor-console.bat`, `liberar-firewall.bat`, `LEIA-ME.txt`, licenças e termos, `modelos\` (inclusive `modelos\mods`) |
 | `builds\tools\` | `hlmp-bot.exe`, `sdk-gen.exe` |
 | `builds\symbols\` | `.pdb` para analisar travamentos |
 | `builds\hlmp-launcher-<versão>-windows.zip` | pacote limpo do launcher |
 | `builds\hlmp-server-<versão>-windows.zip` | pacote limpo do servidor (sem `data\`) |
 
-- **Os dados do dono são preservados:** se `builds\server` já tiver `data\`, `server.toml` ou `content\`,
-  eles não são sobrescritos. Os modelos da versão nova vão para `builds\server\modelos\`.
+- **Os dados do dono são preservados:** se `builds\server` já tiver `data\`, `server.toml`, `content\` ou
+  `mapa\`, eles não são sobrescritos; `mods\` nunca é criada nem alterada pelo build (os exemplos de mod vão só
+  para `modelos\mods`). Os modelos da versão nova vão para `builds\server\modelos\`.
+- **Licenças e termos:** `LICENSE-MIT`, `LICENSE-APACHE`, `TERMOS-DE-USO.md` e `AVISO-LEGAL.md` (da raiz do
+  repositório) vão para a raiz de `builds\launcher`, `builds\server` e dos dois zips. São arquivos do projeto,
+  não do dono: são substituídos a cada build.
 - **MySQL:** baixado uma vez para `.cache\mysql` (cerca de 270 MB), **conferido por SHA-256** (valor fixo no
   script, tirado de um arquivo cujo MD5 confere com o publicado pela Oracle), extraído numa pasta temporária
   (uma extração interrompida não é reaproveitada) e reduzido para cerca de 100 MB em `.cache\mysql\runtime`.
@@ -108,8 +112,9 @@ sh ./build.sh --no-mysql     # sem MySQL (o dono usa database.mode = "external")
 sh ./build.sh --mysql-only   # só baixa/confere/enxuga o MySQL em .cache/mysql-linux
 ```
 
-- Mesmas regras do `build.bat`: `server.toml`, `content/` e `data/` de `builds/server-linux` são
-  preservados; modelos novos vão para `modelos/`; opções `--no-tar`, `--no-build`, `--mysql-cache`, `--out`;
+- Mesmas regras do `build.bat`: `server.toml`, `content/`, `mapa/` e `data/` de `builds/server-linux` são
+  preservados e `mods/` nunca é criada nem alterada; modelos novos vão para `modelos/` (inclusive
+  `modelos/mods`); as licenças e os termos vão para a raiz da pasta e do tarball; opções `--no-tar`, `--no-build`, `--mysql-cache`, `--out`;
   variáveis `HLMP_MYSQL_TARBALL`, `HLMP_MYSQL_CACHE`, `HLMP_MYSQL_MIRROR`, `HLMP_MIN_FREE_MB`.
 - **MySQL:** tarball oficial *Linux - Generic (glibc 2.28) x86_64, Minimal Install* (`.tar.xz`, cerca de 80
   MB), conferido por SHA-256 e reduzido a `bin/{mysqld,mysql,mysqladmin,mysqldump}`, `lib/private`
@@ -148,7 +153,7 @@ Só locais e objetivos: rode os dos crates que você alterou e dos que dependem 
 | Banco real | os mesmos testes de `db::tests` com `HLMP_TEST_MYSQL_URL=mysql://...` | não |
 | E2E mod sem jogo | `crates/hlmp-mod/tests/sync_e2e.rs` (servidor + mods com `GameBridge` falso) | não |
 | Interface | `cargo run -p hlmp-host` / `hlmp-launcher` (manual) | não |
-| No jogo | [passo a passo](mod-runtime.md#como-testar), com servidor de teste em memória | **sim** |
+| No jogo | [passo a passo](mod-runtime.md#como-testar), com servidor de teste em memória ([tools/dev-game](../tools/dev-game/README.md)) | **sim** |
 
 ## Arquivos locais
 
@@ -171,6 +176,14 @@ wrapper, nunca lida diretamente (veja `.claude/skills/env-secrets/SKILL.md`).
 
 ## Trabalhando com agentes (Claude Code)
 
-- As regras estão em `CLAUDE.md` (raiz), `crates/hlmp-mod/CLAUDE.md` e `sdk/CLAUDE.md`.
+- As regras estão em `CLAUDE.md` (raiz), nos `CLAUDE.md` de `crates/hlmp-server`, `crates/hlmp-host`,
+  `crates/hlmp-protocol` e `crates/hlmp-mod`, e em `sdk/CLAUDE.md`. Guia de fluxos e erros conhecidos:
+  [ia.md](ia.md).
+- Receitas por tarefa ficam em `.claude/skills/` e as travas automáticas em `.claude/hooks/` (com testes:
+  `node .claude/hooks/test-hooks.mjs`).
+- Testes no jogo real: scripts em `tools/dev-game/` (servidor de teste, saves, console de desenvolvimento).
+- Vários agentes ao mesmo tempo: todos na raiz do repositório (nunca em worktree), cada um com a sua área, pasta de
+  compilação (`CARGO_TARGET_DIR=E:/hlmp-targets/ag-<area>`) e porta de teste; só o coordenador faz commit. Regras e
+  quadro em `.claude/coordenacao/`; receita do coordenador na skill `parallel-agents` ([ia.md](ia.md#6-agentes-em-paralelo)).
 - Peça tarefas pelo roadmap (`docs/roadmap.md`). O trabalho vai direto na `main`, sem issues nem pull requests.
 - Decisões de arquitetura novas viram um ADR em `docs/adr/` (copie o formato dos existentes).
