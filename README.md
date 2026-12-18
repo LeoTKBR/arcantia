@@ -112,3 +112,14 @@ docs/              arquitetura, protocolo, runtime do mod, SDK, roadmap, ADRs
 - [Painel do servidor](docs/painel.md) · [Mods do servidor](docs/mods.md)
 - [Decisões (ADRs)](docs/adr/) · [Migrações do banco](crates/hlmp-server/migrations/README.md)
 - Regras para agentes de IA: [CLAUDE.md](CLAUDE.md)
+
+## Licença e termos
+
+O HLMP **não é o jogo** nem o cliente do jogo: é um mod com ferramentas para criar e gerenciar servidores
+multiplayer, e só funciona com uma cópia legítima do Hogwarts Legacy que você já tem. É **gratuito** e de
+**código aberto**: qualquer pessoa pode baixar, usar, fazer fork, modificar e construir em cima do projeto. Não
+tem afiliação com a Warner Bros. Games, a Avalanche Software, a Wizarding World nem as lojas.
+
+- [Termos de uso](TERMOS-DE-USO.md) · [Aviso legal](AVISO-LEGAL.md)
+- Licença dupla, à sua escolha: [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE). Contribuições entram sob as
+  mesmas duas licenças.
