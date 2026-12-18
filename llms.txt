@@ -1,0 +1,37 @@
+# Arcantia
+
+> An independent, open-source multiplayer mod
+> for Hogwarts Legacy, written in Rust.
+
+Arcantia enables players to connect to shared
+multiplayer worlds hosted on dedicated,
+self-hosted community servers.
+
+## Components
+
+- Arcantia Launcher
+- Arcantia Dedicated Server
+- Arcantia Game Mod
+
+## Technical Overview
+
+- Rust
+- Unreal Engine integration
+- Server-authoritative architecture
+- QUIC networking
+- MySQL persistence
+- JavaScript server-side scripting
+
+## Resources
+
+- [Repository](https://github.com/LeoTKBR/arcantia)
+- [Documentation](https://github.com/LeoTKBR/arcantia/tree/main/docs)
+- [Downloads](https://github.com/LeoTKBR/arcantia/releases)
+- [Issues](https://github.com/LeoTKBR/arcantia/issues)
+
+## License
+
+MIT OR Apache-2.0.
+
+Arcantia is an unofficial fan project and
+requires a legally installed copy of Hogwarts Legacy.
