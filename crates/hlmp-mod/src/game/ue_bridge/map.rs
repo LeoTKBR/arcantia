@@ -717,8 +717,7 @@ pub(crate) mod dev {
 
     use super::calls::{self, object_name};
     use super::{
-        ClassRef, KnownClasses, OWNED, Owned, Source, is_ours, scan_native, spawn_actor_now,
-        with_owned,
+        ClassRef, KnownClasses, Owned, Source, is_ours, scan_native, spawn_actor_now, with_owned,
     };
     use crate::sync::map::is_exportable;
     use crate::ue::memory::read_checked;
@@ -831,19 +830,18 @@ pub(crate) mod dev {
     }
 
     fn list() -> String {
+        // Copia e solta a trava antes de `is_ours`, que pega a mesma trava (o `Mutex` não é
+        // reentrante: chamar com ela presa travava o console e, com ele, o runtime inteiro).
+        let entries: Vec<(ObjectPtr, String, Source)> = with_owned(|owned| {
+            owned
+                .iter()
+                .map(|(actor, o)| (*actor, o.class.clone(), o.source))
+                .collect()
+        })
+        .unwrap_or_default();
         let mut out = String::new();
-        if let Ok(guard) = OWNED.lock()
-            && let Some(owned) = guard.as_ref()
-        {
-            for (actor, o) in owned {
-                let _ = writeln!(
-                    out,
-                    "{actor:x} {} {:?} vivo={}",
-                    o.class,
-                    o.source,
-                    is_ours(*actor)
-                );
-            }
+        for (actor, class, source) in entries {
+            let _ = writeln!(out, "{actor:x} {class} {source:?} vivo={}", is_ours(actor));
         }
         if out.is_empty() {
             out.push_str("nenhum ator do mapa");
