@@ -10,7 +10,7 @@ bloquear trabalho legítimo de ninguém, e o arquivo pela metade de um agente nu
 | Hook | Evento | Ferramentas | O que faz |
 |---|---|---|---|
 | `protect-env.mjs` | PreToolUse | Read, Edit, Write, Grep, Bash, PowerShell... | **Bloqueia** qualquer acesso a `.env` e à pasta de chaves, despejo de variáveis de ambiente e expansão de `*_TOKEN`/`*_SECRET`/`*_API_KEY`/`*_PASSWORD` ([skill env-secrets](../skills/env-secrets/SKILL.md)) |
-| `guard.mjs` | PreToolUse | Edit, MultiEdit, Write, NotebookEdit, Bash, PowerShell, Agent, Task, EnterWorktree | **Bloqueia**: editar migração já versionada; escrever em `sdk/headers*/**`, `sdk/dumps/**`, `crates/hlmp-sdk/src/generated.rs`; criar workflows em `.github/workflows`; matar processos pelo nome; `gh pr create`/`gh issue create`; `git push` forçado ou para branch que não seja `main`; git que apaga trabalho de outros agentes; agente em worktree |
+| `guard.mjs` | PreToolUse | Edit, MultiEdit, Write, NotebookEdit, Bash, PowerShell, Agent, Task, EnterWorktree | **Bloqueia**: editar migração já versionada; escrever em `sdk/headers*/**`, `sdk/dumps/**`, `crates/arcantia-sdk/src/generated.rs`; criar workflows em `.github/workflows`; matar processos pelo nome; `gh pr create`/`gh issue create`; `git push` forçado ou para branch que não seja `main`; git que apaga trabalho de outros agentes; agente em worktree |
 | `remind.mjs` | PostToolUse | Edit, MultiEdit, Write | **Lembra** (uma vez por agente por regra) o que acompanha a mudança em arquivos-chave e anota os `.rs` editados para o `check-done` |
 | `check-done.mjs` | Stop | — | Se algum `.rs` que **esta sessão** editou está sem `rustfmt`, devolve a vez **uma vez** com o comando e a definição de pronto |
 | `state.mjs` | — | — | Não é hook: estado por sessão e por agente usado pelo `remind` e pelo `check-done` |
@@ -19,10 +19,10 @@ bloquear trabalho legítimo de ninguém, e o arquivo pela metade de um agente nu
 
 ### `guard.mjs`
 
-- **Migrações:** `crates/hlmp-server/migrations/*.sql` que já existe no disco **e** está no git (`git ls-files`) não
+- **Migrações:** `crates/arcantia-server/migrations/*.sql` que já existe no disco **e** está no git (`git ls-files`) não
   se edita. Arquivo novo (próximo número) é livre, inclusive editá-lo antes do primeiro commit. O `README.md` da pasta é
   livre.
-- **Somente leitura:** `sdk/headers*/**`, `sdk/dumps/**`, `crates/hlmp-sdk/src/generated.rs` (também estão no `deny` do
+- **Somente leitura:** `sdk/headers*/**`, `sdk/dumps/**`, `crates/arcantia-sdk/src/generated.rs` (também estão no `deny` do
   `settings.json`). `sdk/bindings.toml` é livre.
 - **Processos:** bloqueia `taskkill /IM` e `/FI` (também `-im`, `//IM` do Git Bash e via `cmd /c`), `Stop-Process -Name`
   / `-ProcessName` (e `spps`, `kill -Name` no PowerShell, inclusive dentro de `powershell -Command "..."`),
@@ -58,19 +58,19 @@ bloquear trabalho legítimo de ninguém, e o arquivo pela metade de um agente nu
 
 | Arquivo editado | Lembrete |
 |---|---|
-| `crates/hlmp-protocol/src/messages.rs`, `world_map.rs` | variante nova só no fim; `PROTOCOL_VERSION`; `docs/protocol.md`; roundtrip/tamanho em `codec.rs`; braço no `runtime` do mod |
+| `crates/arcantia-protocol/src/messages.rs`, `world_map.rs` | variante nova só no fim; `PROTOCOL_VERSION`; `docs/protocol.md`; roundtrip/tamanho em `codec.rs`; braço no `runtime` do mod |
 | `sdk/bindings.toml` | `cargo sdk-gen` e commit do `generated.rs` |
-| `crates/hlmp-mod/src/ue/**`, `crates/hlmp-mod/src/game/ue_bridge/**` | `// SAFETY:`, game thread (≤ 1 ms), `REQUIRED_FUNCTIONS`, nunca destruir atores nativos, validar no jogo real |
-| `config/server.example.toml` | validação em `config.rs` + painel `hlmp-host/src/settings.rs` |
-| `crates/hlmp-server/src/mods/js/api.js` | `manager.rs` + `ModAction` + `docs/mods.md` |
-| `crates/hlmp-server/migrations/*.sql` (novo) | SQL estático, FK com cascata, `MemoryDb`, README das migrações |
-| `crates/hlmp-server/src/mods/js/api.js`, `config/content/**`, `crates/hlmp-server/src/content/**`, `crates/hlmp-server/src/map/model.rs`, `crates/hlmp-protocol/src/messages.rs` | atualizar o [`INSTRUCTIONS.md`](../../INSTRUCTIONS.md) se mudou o que o dono pode criar: seção do sistema com exemplo que valida, "Quero fazer X" e "Ainda não é possível" (regra `instructions`; em `api.js` e `messages.rs` vem na mesma mensagem do outro lembrete) |
+| `crates/arcantia-mod/src/ue/**`, `crates/arcantia-mod/src/game/ue_bridge/**` | `// SAFETY:`, game thread (≤ 1 ms), `REQUIRED_FUNCTIONS`, nunca destruir atores nativos, validar no jogo real |
+| `config/server.example.toml` | validação em `config.rs` + painel `arcantia-host/src/settings.rs` |
+| `crates/arcantia-server/src/mods/js/api.js` | `manager.rs` + `ModAction` + `docs/mods.md` |
+| `crates/arcantia-server/migrations/*.sql` (novo) | SQL estático, FK com cascata, `MemoryDb`, README das migrações |
+| `crates/arcantia-server/src/mods/js/api.js`, `config/content/**`, `crates/arcantia-server/src/content/**`, `crates/arcantia-server/src/map/model.rs`, `crates/arcantia-protocol/src/messages.rs` | atualizar o [`INSTRUCTIONS.md`](../../INSTRUCTIONS.md) se mudou o que o dono pode criar: seção do sistema com exemplo que valida, "Quero fazer X" e "Ainda não é possível" (regra `instructions`; em `api.js` e `messages.rs` vem na mesma mensagem do outro lembrete) |
 
 Cada `.rs` editado (Edit/Write) também é anotado no estado do agente, para o `check-done`.
 
 ### Estado (`state.mjs`)
 
-Um arquivo por sessão em `%TEMP%\claude-hlmp-hooks\<sessão>.json` (ou em `HLMP_HOOKS_STATE_DIR`):
+Um arquivo por sessão em `%TEMP%\claude-arcantia-hooks\<sessão>.json` (ou em `ARCANTIA_HOOKS_STATE_DIR`):
 `{ "seen": { "<agente>": { "<regra>": true } }, "rs": { "<agente>": ["...arquivo.rs"] } }`. `<agente>` é o
 `agent_id` que o Claude Code manda quando o hook dispara dentro de um subagente (`""` = sessão principal). Isso
 importa porque os subagentes lançados pelo coordenador têm o **mesmo** `session_id` dele: sem o `agent_id`, um agente
@@ -99,15 +99,15 @@ node .claude/hooks/test-hooks.mjs
 
 Roda 145 casos (entrada JSON → código de saída e, quando importa, o texto) contra os quatro hooks, com repositórios git
 temporários para o `git push` sem destino e para o hook de Stop. O estado dos hooks vai para uma pasta temporária
-própria (`HLMP_HOOKS_STATE_DIR`), e tudo é apagado no fim, mesmo se um caso falhar (o teste confere a limpeza): nada
-fica em `%TEMP%\claude-hlmp-hooks`. Nenhum segredo é lido: os casos do `protect-env` só citam caminhos.
+própria (`ARCANTIA_HOOKS_STATE_DIR`), e tudo é apagado no fim, mesmo se um caso falhar (o teste confere a limpeza): nada
+fica em `%TEMP%\claude-arcantia-hooks`. Nenhum segredo é lido: os casos do `protect-env` só citam caminhos.
 Resultado em 2026-12-17: **145/145 ok**. Exemplos:
 
 | Entrada | Saída |
 |---|---|
-| `Edit crates/hlmp-server/migrations/0001_contas.sql` | bloqueado (já no git) |
-| `Write crates/hlmp-server/migrations/0999_nova.sql` | liberado |
-| `Edit sdk/headers-1613387/Engine_classes.h` · `Edit crates/hlmp-sdk/src/generated.rs` | bloqueado |
+| `Edit crates/arcantia-server/migrations/0001_contas.sql` | bloqueado (já no git) |
+| `Write crates/arcantia-server/migrations/0999_nova.sql` | liberado |
+| `Edit sdk/headers-1613387/Engine_classes.h` · `Edit crates/arcantia-sdk/src/generated.rs` | bloqueado |
 | `Write .github/workflows/ci.yml` · `mkdir -p .github/workflows` | bloqueado |
 | `taskkill /IM HogwartsLegacy.exe /F` · `cmd //c taskkill //IM x //F` · `Stop-Process -Name x` · `Get-Process x \| Stop-Process` · `pkill -f x` · `killall x` | bloqueado |
 | `taskkill /PID 1234 /F` · `Stop-Process -Id 1234` · `Get-Process -Id 1234 \| Stop-Process` · `kill 1234` | liberado |
@@ -120,7 +120,7 @@ Resultado em 2026-12-17: **145/145 ok**. Exemplos:
 | `git worktree list` · `git stash list` · `git checkout main` · `git restore --staged x` · `git reset --soft HEAD~1` · `git clean -n` · `git diff -- x` | liberado |
 | `git commit -m "git stash e git reset --hard ..."` · commit por heredoc, `$(cat <<'EOF')` ou here-string citando esses comandos | liberado |
 | `Agent` com `isolation: "worktree"` · `Task` idem · `EnterWorktree` | bloqueado |
-| `Agent` sem `isolation` · `CARGO_TARGET_DIR=E:/hlmp-targets/ag-tools CARGO_BUILD_JOBS=2 cargo build ...` | liberado |
+| `Agent` sem `isolation` · `CARGO_TARGET_DIR=E:/arcantia-targets/ag-tools CARGO_BUILD_JOBS=2 cargo build ...` | liberado |
 | PostToolUse `sdk/bindings.toml` (1ª vez do agente) | `additionalContext` com "rode `cargo sdk-gen`..." |
 | PostToolUse do mesmo arquivo (2ª vez do mesmo agente) · outro subagente na mesma sessão | nada · o lembrete dele |
 | Stop: sessão A editou `lib.rs` sem formatação | código 2 + "rustfmt --edition 2024 .../lib.rs" |

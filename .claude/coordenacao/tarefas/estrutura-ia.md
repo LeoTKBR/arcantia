@@ -20,6 +20,6 @@ trabalhando na raiz e compartilhando dados, informações e estruturas.
    `git checkout -- <arq>`, `git restore`, `git reset --hard` e `git clean` (apagam trabalho de outros agentes);
    o `Stop`/`check-done` não pode travar subagentes a cada parada (lembrar sem bloquear, ou só no coordenador);
    testes atualizados em `test-hooks.mjs` e no README dos hooks.
-3. Limpar o estado dos testes dos hooks (`%TEMP%\claude-hlmp-hooks\`, `demo1.json`) e fazer o teste limpar o que cria.
+3. Limpar o estado dos testes dos hooks (`%TEMP%\claude-arcantia-hooks\`, `demo1.json`) e fazer o teste limpar o que cria.
 4. Testar `tools/dev-game/test-server.ps1 start/stop` com servidor real na porta 17980 (encerrar só pelo PID).
 5. Conferir que `build.bat`/`build.sh` preservam `mapa\` (área do servidor-mapa: só conferir e anotar no quadro).

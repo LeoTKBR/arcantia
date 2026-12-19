@@ -1,12 +1,12 @@
 ---
 name: protocol-change
-description: Regras para mudar o protocolo de rede (crates/hlmp-protocol): postcard por índice de variante, PROTOCOL_VERSION, docs/protocol.md, testes de roundtrip e de tamanho, validação compartilhada e revalidação no servidor. Use ao editar messages.rs, world_map.rs, gameplay.rs, character.rs, accounts.rs, handoff.rs, rules.rs, codec.rs ou validate.rs, ao criar uma mensagem/variante/campo novo entre servidor, mod e launcher, ou ao ver VersionMismatch.
+description: Regras para mudar o protocolo de rede (crates/arcantia-protocol): postcard por índice de variante, PROTOCOL_VERSION, docs/protocol.md, testes de roundtrip e de tamanho, validação compartilhada e revalidação no servidor. Use ao editar messages.rs, world_map.rs, gameplay.rs, character.rs, accounts.rs, handoff.rs, rules.rs, codec.rs ou validate.rs, ao criar uma mensagem/variante/campo novo entre servidor, mod e launcher, ou ao ver VersionMismatch.
 ---
 
-# Mudança no protocolo (`crates/hlmp-protocol`)
+# Mudança no protocolo (`crates/arcantia-protocol`)
 
 Fonte da verdade do formato: o código. Documento que o acompanha: [docs/protocol.md](../../../docs/protocol.md).
-O crate é **puro** (sem IO, sem tokio, sem `hlmp-sdk`) e usa `thiserror`.
+O crate é **puro** (sem IO, sem tokio, sem `arcantia-sdk`) e usa `thiserror`.
 
 ## O que é incompatível
 
@@ -24,7 +24,7 @@ comentário). Servidor, mod e launcher da mesma versão andam juntos.
 
 ## Passo a passo
 
-1. Tipos novos **próprios** (`Vec3`, `Rot3`, `House`, `Transform`...); nunca tipos do `hlmp-sdk`. Use `#[serde(rename_all
+1. Tipos novos **próprios** (`Vec3`, `Rot3`, `House`, `Transform`...); nunca tipos do `arcantia-sdk`. Use `#[serde(rename_all
    = "snake_case")]` em enums que também aparecem em TOML.
 2. Variante nova **no fim** de `ClientMessage`/`ServerMessage`/`ClientDatagram`/`ServerDatagram`, com comentário
    `// --- vN ---` e doc em pt-BR dizendo quando é enviada e quem confere.
@@ -38,9 +38,9 @@ comentário). Servidor, mod e launcher da mesma versão andam juntos.
    - tamanho: datagrama **< 1200 bytes** no pior caso (`snapshot_with_many_players_fits_in_datagram`: 16 jogadores;
      `entity_snapshot_fits_in_datagram`: 32 entidades); lote de controle bem abaixo de `MAX_FRAME_SIZE` (256 KiB).
 7. `docs/protocol.md`: título "(versão N)", tabelas de mensagens, regras e a linha do **Histórico**.
-8. Todos os lados compilam: braço novo no `match` de `crates/hlmp-mod/src/runtime/mod.rs` (`ServerMessage`), em
-   `crates/hlmp-server/src/net/session.rs` (`ClientMessage`), no `tools/hlmp-bot` e no launcher se usarem.
-9. Testes dos dependentes: `cargo test -p hlmp-protocol -p hlmp-net -p hlmp-server -p hlmp-mod` e
+8. Todos os lados compilam: braço novo no `match` de `crates/arcantia-mod/src/runtime/mod.rs` (`ServerMessage`), em
+   `crates/arcantia-server/src/net/session.rs` (`ClientMessage`), no `tools/arcantia-bot` e no launcher se usarem.
+9. Testes dos dependentes: `cargo test -p arcantia-protocol -p arcantia-net -p arcantia-server -p arcantia-mod` e
    `cargo build --workspace` (launcher, bot, host).
 
 ## Canal

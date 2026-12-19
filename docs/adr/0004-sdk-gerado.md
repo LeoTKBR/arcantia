@@ -24,5 +24,5 @@ lentas de compilar e cheias de tipos que nunca usaremos.
 
 - Diffs de `generated.rs` mostram exatamente quais offsets mudaram após um patch do jogo.
 - Para usar um tipo novo é preciso adicioná-lo a `bindings.toml` (barreira intencional e documentada).
-- Offsets continuam presos à versão do dump; resolução por reflexão em runtime (`hlmp_sdk::ue::reflection`) é a
+- Offsets continuam presos à versão do dump; resolução por reflexão em runtime (`arcantia_sdk::ue::reflection`) é a
   evolução natural se patches ficarem frequentes.

@@ -1,7 +1,7 @@
 # Arcantia: manual de quem cria para o próprio servidor
 
 > **English.** This guide is written in Brazilian Portuguese. It is the complete, hands-on manual for server owners
-> and developers who want to build their own content on top of Arcantia (HLMP), the Hogwarts Legacy multiplayer
+> and developers who want to build their own content on top of Arcantia (ARCANTIA), the Hogwarts Legacy multiplayer
 > project: server configuration, custom creatures/NPCs/items/spells, the server map editor, JavaScript server mods
 > (including mods that build on other mods), what the server can change in the game client, and how to extend the
 > Rust code in a fork. Everything listed here exists in the current version; what does not exist yet is listed in
@@ -13,7 +13,7 @@ permissão, tecla e caminho foi conferido no código. O que ainda não existe es
 [seção 11](#11-ainda-não-é-possível-e-como-seria-feito).
 
 > **Dois "mods" diferentes.** Neste projeto, a palavra aparece com dois sentidos:
-> - o **mod do cliente** é a DLL (`hlmp_mod.dll`) que o launcher injeta no jogo de cada jogador;
+> - o **mod do cliente** é a DLL (`arcantia_mod.dll`) que o launcher injeta no jogo de cada jogador;
 > - os **mods do servidor** são scripts JavaScript que o dono instala na pasta `mods/` do servidor.
 >
 > Quando este guia disser só "mod", o contexto deixa claro. Na seção 6, é sempre o mod do servidor.
@@ -44,9 +44,9 @@ O Hogwarts Legacy é um jogo de um jogador só: ele não tem rede. O Arcantia ac
 
 | Peça | O que faz |
 |---|---|
-| **Servidor** (`hlmp-server`, ou o painel `hlmp-host` no Windows) | É a **autoridade** e a **fonte de verdade**. Guarda contas, personagens, posição, XP, inventário e ouro. Decide dano, abate, saque, compra, porta aberta e teleporte |
-| **Launcher** (`hlmp-launcher`) | O jogador escolhe o servidor, entra na conta e abre o jogo com o mod |
-| **Mod do cliente** (`hlmp_mod.dll`) | Dentro do jogo, **aplica** o que o servidor manda (bonecos dos outros jogadores, criaturas, objetos do mapa, hora, teleportes) e **relata** o que o jogador fez (posição, feitiço lançado, "usei este objeto") |
+| **Servidor** (`arcantia-server`, ou o painel `arcantia-host` no Windows) | É a **autoridade** e a **fonte de verdade**. Guarda contas, personagens, posição, XP, inventário e ouro. Decide dano, abate, saque, compra, porta aberta e teleporte |
+| **Launcher** (`arcantia-launcher`) | O jogador escolhe o servidor, entra na conta e abre o jogo com o mod |
+| **Mod do cliente** (`arcantia_mod.dll`) | Dentro do jogo, **aplica** o que o servidor manda (bonecos dos outros jogadores, criaturas, objetos do mapa, hora, teleportes) e **relata** o que o jogador fez (posição, feitiço lançado, "usei este objeto") |
 
 A regra de ouro: **o servidor decide, o cliente só executa e relata.** O servidor revalida tudo o que chega do
 cliente (posição, distância, nível, recarga, permissão). Por isso, tudo o que você cria vive **no servidor**. Os
@@ -84,10 +84,10 @@ função nova do jogo no cliente.
 | Escolher onde personagens novos nascem | 1 | `mapa/` (`[[player_spawn]]`) | [5.9](#59-nascimento-player_spawn) |
 | Criar um comando `/algo` | 2 | `mods/` | [6.8](#68-comandos-de-chat) |
 | Dar um prêmio quando alguém derrota uma criatura | 2 | `mods/` (evento `entityDied`) | [6.11](#611-exemplos-completos-passo-a-passo) |
-| Abrir um portão só à noite | 2 | `mods/` (`tickMinute` + `hlmp.map.setDoor`) | [6.11](#611-exemplos-completos-passo-a-passo) |
+| Abrir um portão só à noite | 2 | `mods/` (`tickMinute` + `arcantia.map.setDoor`) | [6.11](#611-exemplos-completos-passo-a-passo) |
 | Filtrar palavrões no chat | 2 | `mods/` (evento `chat` + permissão `chat.filter`) | [6.5](#65-eventos) |
 | Comandos de moderador (`/expulsar`) | 2 | `mods/` (`permission: "moderator"` + `players.kick`) | [6.8](#68-comandos-de-chat) |
-| Um sistema de pontos que outros mods usam | 2 | `mods/` (`hlmp.exports` + `dependencies`) | [6.10](#610-mods-de-mods-mods-que-usam-outros-mods) |
+| Um sistema de pontos que outros mods usam | 2 | `mods/` (`arcantia.exports` + `dependencies`) | [6.10](#610-mods-de-mods-mods-que-usam-outros-mods) |
 | Um tipo novo de objeto no mapa, mensagem nova ao cliente, função nova do jogo | 3 | fork | [8](#8-estendendo-em-código-fork) |
 
 ---
@@ -96,13 +96,13 @@ função nova do jogo no cliente.
 
 ### 2.1 O pacote do servidor
 
-O pacote do Windows (`hlmp-server-<versão>-windows.zip`, gerado em `builds\server` pelo `build.bat`) tem:
+O pacote do Windows (`arcantia-server-<versão>-windows.zip`, gerado em `builds\server` pelo `build.bat`) tem:
 
 | Arquivo ou pasta | O que é | Quem mexe |
 |---|---|---|
-| `hlmp-host.exe` | Painel gráfico: inicia e para o servidor, jogadores, moderação, chat, mods, **editor do mapa**, desempenho, configurações e registro | — |
-| `hlmp-server.exe` | O mesmo servidor, sem janela (console) | — |
-| `iniciar-servidor-console.bat` | Chama `hlmp-server.exe --config server.toml` | — |
+| `arcantia-host.exe` | Painel gráfico: inicia e para o servidor, jogadores, moderação, chat, mods, **editor do mapa**, desempenho, configurações e registro | — |
+| `arcantia-server.exe` | O mesmo servidor, sem janela (console) | — |
+| `iniciar-servidor-console.bat` | Chama `arcantia-server.exe --config server.toml` | — |
 | `liberar-firewall.bat` | Libera as portas no Firewall do Windows | — |
 | `server.toml` | **Sua** configuração | você |
 | `content\` | **Seu** conteúdo: criaturas, NPCs, itens, feitiços, spawns | você |
@@ -113,8 +113,8 @@ O pacote do Windows (`hlmp-server-<versão>-windows.zip`, gerado em `builds\serv
 | `modelos\` | Cópia **sempre nova** de `server.toml`, `content\`, `mapa\` e `mods\` de exemplo, para comparar | — |
 | `LEIA-ME.txt`, `LICENSE-MIT`, `LICENSE-APACHE`, `TERMOS-DE-USO.md`, `AVISO-LEGAL.md` | Instruções, licenças e termos | — |
 
-No Linux, `sh ./build.sh` gera `builds/server-linux` (e um `.tar.gz`) com `hlmp-server`, `iniciar-servidor.sh`,
-`hlmp-server.service` e as mesmas pastas `content/`, `mapa/`, `modelos/` e `server.toml`.
+No Linux, `sh ./build.sh` gera `builds/server-linux` (e um `.tar.gz`) com `arcantia-server`, `iniciar-servidor.sh`,
+`arcantia-server.service` e as mesmas pastas `content/`, `mapa/`, `modelos/` e `server.toml`.
 
 **O que o build nunca sobrescreve.** Ao atualizar o pacote por cima de um servidor existente, o `build.bat` mantém
 `data\`, `server.toml`, `content\` e `mapa\` (se já existirem) e nunca cria nem altera `mods\`. Os exemplos novos vão
@@ -124,7 +124,7 @@ só para `modelos\`. Executáveis, scripts, LEIA-ME e licenças são trocados a 
 ### 2.2 Subir pela primeira vez
 
 1. Extraia o pacote numa pasta própria.
-2. Windows: abra `hlmp-host.exe` e clique em **INICIAR SERVIDOR**. Linux: siga o `LEIA-ME.txt` do pacote.
+2. Windows: abra `arcantia-host.exe` e clique em **INICIAR SERVIDOR**. Linux: siga o `LEIA-ME.txt` do pacote.
 3. A porta padrão é **7777** (UDP para o jogo e TCP para as contas; a porta 7778 TCP é a reserva das contas). O
    servidor tenta abrir a porta no roteador sozinho (UPnP, NAT-PMP ou PCP). O cartão **Como entrar**, na aba Painel,
    mostra o endereço e o que fazer se não der.
@@ -157,7 +157,7 @@ só para `modelos\`. Executáveis, scripts, LEIA-ME e licenças são trocados a 
 ## 3. Configuração (`server.toml`)
 
 O modelo comentado, com todas as opções, é o [`config/server.example.toml`](config/server.example.toml). O
-servidor também o imprime: `hlmp-server --print-default-config`.
+servidor também o imprime: `arcantia-server --print-default-config`.
 
 **Regras gerais:**
 
@@ -173,7 +173,7 @@ servidor também o imprime: `hlmp-server --print-default-config`.
 
 | Chave | Padrão | O que faz |
 |---|---|---|
-| `name` | `"Servidor HLMP"` | Nome na lista do launcher (não pode ser vazio) |
+| `name` | `"Servidor ARCANTIA"` | Nome na lista do launcher (não pode ser vazio) |
 | `motd` | `"Bem-vindo a Hogwarts!"` | Mensagem ao entrar |
 | `bind` | `"0.0.0.0:7777"` | Endereço e porta do jogo |
 | `accounts_port` | porta do jogo + 1 | Porta TCP de reserva do portal de contas |
@@ -306,11 +306,11 @@ Referência completa dos campos: [`config/content/README.md`](config/content/REA
   (trolls, lobos, aranhas, duendes e outros). Só as classes dos arquivos de exemplo foram testadas no jogo.
 - **Procurar outras** (precisa do repositório):
   ```bash
-  cargo run -p sdk-gen -- find "BP_Wolf" --limit 200
+  cargo run -p arcantia-sdk-gen -- find "BP_Wolf" --limit 200
   cargo sdk-inspect Biped_Player
   ```
 - **Classe que não existe:** o servidor sobe normalmente, mas a criatura não aparece para os jogadores. O registro do
-  mod do cliente (`%LOCALAPPDATA%\hlmp\data\logs`) diz qual classe faltou.
+  mod do cliente (`%LOCALAPPDATA%\arcantia\data\logs`) diz qual classe faltou.
 - O servidor **não** confere se a classe existe: ele não conhece a memória do jogo. Quem confere é o cliente.
 
 ### 4.3 Criaturas (`[[creature]]`)
@@ -589,7 +589,7 @@ ou o console de desenvolvimento ([9.4](#94-console-de-desenvolvimento-do-mod)).
 - O jogador usa a porta com **F4**, a até 4 m. Quem está perto pode **fechar** uma porta aberta.
 - Fechada e destrancada: abre se o nível bastar.
 - **Trancada** com `key_item`: abre se o jogador tiver o item (que não é gasto) e o nível. Sem chave, mas com
-  `level_required`: basta o nível. Sem chave nem nível: só um **mod** abre (`hlmp.map.setDoor`).
+  `level_required`: basta o nível. Sem chave nem nível: só um **mod** abre (`arcantia.map.setDoor`).
 - Abrir **não destranca**: ao fechar (por alguém ou pelo `auto_close_secs`), a porta volta trancada.
 - O estado é o mesmo para todos, fica em memória e volta ao do arquivo ao reiniciar.
 
@@ -657,7 +657,7 @@ origem, qual é o alcance (ou que não há) e qual é o destino.
 | Renascer ([5.7](#57-zonas-zone) e [3.2](#32-gameplay-combate-progressão-e-vida)) | a zona onde o jogador caiu (a de maior prioridade) | `radius` (círculo) ou `size` (caixa) da zona | 1. `respawn` da zona (o `yaw` é o que o jogador tinha); 2. o `[[player_spawn]]` padrão (com o `yaw` dele); 3. `[gameplay] respawn_point`; 4. onde caiu | ao reaparecer depois de derrotado | "Você reapareceu" | **não** (use `playerDied`) |
 | Nascimento (`[[player_spawn]]`, [5.9](#59-nascimento-player_spawn)) | — | — | `position` + `yaw` do ponto padrão | personagem **novo** (sem posição salva), ao entrar | — | não |
 | Painel (aba Mapa → Ao vivo → **Teleportar ▾**, ou clique direito → **Teleportar jogador para cá**) | onde o jogador está | — | o centro da vista ou o ponto clicado (com a altura atual do jogador), a **origem** da entrada selecionada ou o **destino** dela | na hora | "editor do mapa" | sim |
-| Mod (`player.teleport`, `hlmp.map.teleport`, permissão `map`) | onde o jogador está (`player.position`) | — (o servidor não confere; o mod pode conferir o seu, [exemplo abaixo](#teleporte-por-mod-um-portal-por-comando)) | o `x, y, z` e o `yaw` que o mod passa | na hora | "Teleporte do servidor" | sim |
+| Mod (`player.teleport`, `arcantia.map.teleport`, permissão `map`) | onde o jogador está (`player.position`) | — (o servidor não confere; o mod pode conferir o seu, [exemplo abaixo](#teleporte-por-mod-um-portal-por-comando)) | o `x, y, z` e o `yaw` que o mod passa | na hora | "Teleporte do servidor" | sim |
 
 O servidor **recusa o mapa** (ao iniciar ou ao publicar; o painel mostra em **Problemas**) quando um destino:
 
@@ -755,9 +755,9 @@ destino_yaw = 180.0                        # e para onde fica virado
 
 ```js
 // mods/portal/server/main.js
-const { origem, alcance_cm, destino, destino_yaw } = hlmp.config;
+const { origem, alcance_cm, destino, destino_yaw } = arcantia.config;
 
-hlmp.command("portal", { help: "leva a Hogsmeade, perto do portal da praça" }, (player) => {
+arcantia.command("portal", { help: "leva a Hogsmeade, perto do portal da praça" }, (player) => {
   const aqui = player.position; // a origem do teleporte de um mod: onde o jogador está agora
   if (!player.alive || !aqui) {
     player.sendMessage("Agora não dá para usar o portal.");
@@ -945,7 +945,7 @@ note = "armaduras da praça ficam"
 
 Documentação completa: [docs/painel.md](docs/painel.md#mapa).
 
-1. Abra o painel (`hlmp-host.exe`) → aba **Mapa**. Você vê o mapa somado (suas camadas esmaecidas + `mundo.toml`),
+1. Abra o painel (`arcantia-host.exe`) → aba **Mapa**. Você vê o mapa somado (suas camadas esmaecidas + `mundo.toml`),
    visto de cima, em metros.
 2. **Criar ▾** (ou clique direito → **Criar aqui**) cria qualquer tipo, com id livre.
 3. O **Inspetor** tem todos os campos. As listas usam os itens, criaturas e NPCs do seu `content/`. No teleporte e na
@@ -1010,7 +1010,7 @@ mods/
 | `main` | não | Lista de scripts, executados em ordem. Padrão `["server/main.js"]`. Só `.js` ou `.cjs` (TypeScript: compile antes) |
 | `dependencies` | não | Ids de mods que precisam carregar antes ([6.10](#610-mods-de-mods-mods-que-usam-outros-mods)) |
 | `permissions` | não | O que o mod pode fazer ([6.4](#64-permissões)) |
-| `[config]` | não | Tabela livre; chega ao script como `hlmp.config` (só leitura) |
+| `[config]` | não | Tabela livre; chega ao script como `arcantia.config` (só leitura) |
 
 Campo desconhecido no `mod.toml` é erro. Na carga, o servidor lê para a memória os `.js`, `.cjs` e `.json` da pasta
 (até 1000 arquivos e 8 MB; ignora `node_modules` e nomes que começam com `.`). Depois disso o mod não lê mais o disco.
@@ -1041,7 +1041,7 @@ Dentro do mod, `require("./util")` carrega outro arquivo do **próprio** mod (te
 
 Estados na aba Mods: **rodando**, **pronto** (servidor parado), **desligado**, **com erro** (não carregou: manifesto,
 sintaxe ou dependência) e **suspenso** (errou `max_errors` eventos seguidos; **Recarregar** tenta de novo). Um mod com
-erro não derruba o servidor nem os outros. Erros e `hlmp.log` vão para `data/logs`, com o id do mod.
+erro não derruba o servidor nem os outros. Erros e `arcantia.log` vão para `data/logs`, com o id do mod.
 
 ### 6.3 Ciclo de vida
 
@@ -1054,7 +1054,7 @@ erro não derruba o servidor nem os outros. Erros e `hlmp.log` vão para `data/l
    comandos, os timers e as criaturas que o mod criou. Recarregar um mod para também os que dependem dele, e recarrega
    todos. Um mod suspenso **não** recebe `modStop`.
 
-`hlmp.storage` sobrevive a recargas e reinícios. Variáveis comuns do script, não.
+`arcantia.storage` sobrevive a recargas e reinícios. Variáveis comuns do script, não.
 
 ### 6.4 Permissões
 
@@ -1062,15 +1062,15 @@ Ler é livre. Mudar algo exige a permissão declarada em `permissions`.
 
 | Permissão | Libera |
 |---|---|
-| `chat` | `player.sendMessage`, `hlmp.world.broadcast` |
+| `chat` | `player.sendMessage`, `arcantia.world.broadcast` |
 | `chat.filter` | Cancelar ou trocar mensagens do chat; cancelar comandos (evento `command`) |
-| `commands` | `hlmp.command` |
-| `world` | `hlmp.world.setTime`, `hlmp.world.setWeather` |
+| `commands` | `arcantia.command` |
+| `world` | `arcantia.world.setTime`, `arcantia.world.setWeather` |
 | `items` | `player.giveItem`, `player.takeItem`, `player.addGold` |
-| `npcs` | `hlmp.world.spawnEntity`, `hlmp.world.removeEntity`, `entity.remove()` (remover: só as criaturas do próprio mod) |
+| `npcs` | `arcantia.world.spawnEntity`, `arcantia.world.removeEntity`, `entity.remove()` (remover: só as criaturas do próprio mod) |
 | `players.kick` | `player.kick` |
-| `storage` | `hlmp.storage.*` |
-| `map` | `hlmp.map.teleport`, `player.teleport`, `hlmp.map.setDoor` |
+| `storage` | `arcantia.storage.*` |
+| `map` | `arcantia.map.teleport`, `player.teleport`, `arcantia.map.setDoor` |
 
 Como o dono controla:
 
@@ -1081,7 +1081,7 @@ Como o dono controla:
 
 ### 6.5 Eventos
 
-Assine com `hlmp.on(nome, fn)`, `hlmp.once(nome, fn)` e cancele com `hlmp.off(nome, fn)`. Nome desconhecido lança
+Assine com `arcantia.on(nome, fn)`, `arcantia.once(nome, fn)` e cancele com `arcantia.off(nome, fn)`. Nome desconhecido lança
 erro com a lista dos que existem.
 
 | Evento | Argumentos | Observações |
@@ -1099,7 +1099,7 @@ erro com a lista dos que existem.
 | `zoneEntered` | `(player, zone)` | `zone = { id, name, pvp, safe }` |
 | `zoneLeft` | `(player, zone)` | |
 | `waypointDiscovered` | `(player, waypoint)` | `waypoint = { id, name }` |
-| `tickMinute` | `(time)` | A cada 60 s reais; `time` igual a `hlmp.world.time` |
+| `tickMinute` | `(time)` | A cada 60 s reais; `time` igual a `arcantia.world.time` |
 | `modStop` | `()` | O mod vai parar |
 | `"<id>:<nome>"` | o que o outro mod mandou | Eventos de outros mods ([6.10](#610-mods-de-mods-mods-que-usam-outros-mods)) |
 
@@ -1107,24 +1107,24 @@ Exemplo de filtro de chat (permissões `chat.filter`):
 
 ```js
 const proibidas = ["palavrao1", "palavrao2"];
-hlmp.on("chat", (player, text) => {
+arcantia.on("chat", (player, text) => {
   let limpo = text;
   for (const p of proibidas) limpo = limpo.replaceAll(p, "***");
   if (limpo !== text) return limpo;   // troca a mensagem
 });
 ```
 
-### 6.6 A API `hlmp`, por grupo
+### 6.6 A API `arcantia`, por grupo
 
-**Identidade:** `hlmp.id`, `hlmp.version`, `hlmp.config` (do `mod.toml`).
+**Identidade:** `arcantia.id`, `arcantia.version`, `arcantia.config` (do `mod.toml`).
 
 **Jogadores** (ler é livre):
 
 | Chamada | Devolve |
 |---|---|
-| `hlmp.players.list()` | `Player[]` dos online |
-| `hlmp.players.get(id ou player)` | `Player` ou `null` |
-| `hlmp.players.find(apelido)` | `Player` ou `null` (sem diferenciar maiúsculas) |
+| `arcantia.players.list()` | `Player[]` dos online |
+| `arcantia.players.get(id ou player)` | `Player` ou `null` |
+| `arcantia.players.find(apelido)` | `Player` ou `null` (sem diferenciar maiúsculas) |
 
 **`Player`:**
 
@@ -1149,13 +1149,13 @@ hlmp.on("chat", (player, text) => {
 
 | Chamada | Permissão | O que faz |
 |---|---|---|
-| `hlmp.world.time` | — | `{ hour, minute, second, weather, dayLengthSecs, players }` |
-| `hlmp.world.setTime(hora, minuto = 0)` | `world` | Muda a hora do jogo para todos |
-| `hlmp.world.setWeather(clima)` | `world` | `"clear"`, `"cloudy"`, `"rain"`, `"storm"`, `"fog"` ou `"snow"` |
-| `hlmp.world.broadcast(texto)` | `chat` | Aviso a todos; devolve quantos receberam |
-| `hlmp.world.spawnEntity(def, {x, y, z}, { yaw, respawn })` | `npcs` | Cria uma criatura ou NPC de `content/`. Devolve `Entity`. Até 500 somando todos os mods |
-| `hlmp.world.entity(id)` | — | `Entity` ou `null` |
-| `hlmp.world.removeEntity(id)` | `npcs` | Remove uma criatura criada pelo **próprio** mod (de outro mod dá erro: peça a ele uma função exposta com `hlmp.exports`) |
+| `arcantia.world.time` | — | `{ hour, minute, second, weather, dayLengthSecs, players }` |
+| `arcantia.world.setTime(hora, minuto = 0)` | `world` | Muda a hora do jogo para todos |
+| `arcantia.world.setWeather(clima)` | `world` | `"clear"`, `"cloudy"`, `"rain"`, `"storm"`, `"fog"` ou `"snow"` |
+| `arcantia.world.broadcast(texto)` | `chat` | Aviso a todos; devolve quantos receberam |
+| `arcantia.world.spawnEntity(def, {x, y, z}, { yaw, respawn })` | `npcs` | Cria uma criatura ou NPC de `content/`. Devolve `Entity`. Até 500 somando todos os mods |
+| `arcantia.world.entity(id)` | — | `Entity` ou `null` |
+| `arcantia.world.removeEntity(id)` | `npcs` | Remove uma criatura criada pelo **próprio** mod (de outro mod dá erro: peça a ele uma função exposta com `arcantia.exports`) |
 
 **`Entity`:** `id`, `def`, `kind` (`"creature"` ou `"npc"`), `name`, `level`, `exists`, `health`, `maxHealth`,
 `alive`, `position` e `remove()` (só para as criaturas do próprio mod, como `removeEntity`). As criaturas que um mod
@@ -1165,19 +1165,19 @@ criou somem quando ele para **ou é suspenso**.
 
 | Chamada | Permissão | O que faz |
 |---|---|---|
-| `hlmp.map.objects()` | — | `[{ id, key, type, name, position, door }]`. `key` é o `id` do TOML; `door` só nas portas |
-| `hlmp.map.zoneOf(player)` | — | `{ id, name, pvp, safe }` ou `null` |
-| `hlmp.map.teleport(player, x, y, z, yaw = 0)` | `map` | O mesmo que `player.teleport` (motivo "Teleporte do servidor"). Origem = onde o jogador está; sem alcance (o mod confere o seu); destino = `x, y, z` ([exemplo](#teleporte-por-mod-um-portal-por-comando)) |
-| `hlmp.map.setDoor(objeto ou id, estado)` | `map` | `"open"`, `"closed"` (fecha **e tira a tranca**) ou `"locked"`. Não confere chave nem nível |
+| `arcantia.map.objects()` | — | `[{ id, key, type, name, position, door }]`. `key` é o `id` do TOML; `door` só nas portas |
+| `arcantia.map.zoneOf(player)` | — | `{ id, name, pvp, safe }` ou `null` |
+| `arcantia.map.teleport(player, x, y, z, yaw = 0)` | `map` | O mesmo que `player.teleport` (motivo "Teleporte do servidor"). Origem = onde o jogador está; sem alcance (o mod confere o seu); destino = `x, y, z` ([exemplo](#teleporte-por-mod-um-portal-por-comando)) |
+| `arcantia.map.setDoor(objeto ou id, estado)` | `map` | `"open"`, `"closed"` (fecha **e tira a tranca**) ou `"locked"`. Não confere chave nem nível |
 
-**Guardar dados** (permissão `storage`): `hlmp.storage.get(chave, padrão)`, `set(chave, valor)`, `delete(chave)` e
+**Guardar dados** (permissão `storage`): `arcantia.storage.get(chave, padrão)`, `set(chave, valor)`, `delete(chave)` e
 `keys(prefixo = "")`. O valor é qualquer JSON. Cada mod só vê as próprias chaves. Fica no banco (tabela
 `mod_storage`), gravado até 1 s depois. Limites: 1000 chaves, chave de até 128 caracteres, 16 KiB por valor. Não guarde
 dados pessoais: desinstalar o mod ou apagar uma conta não limpa esses dados.
 
-**Outros mods:** `hlmp.emit`, `hlmp.exports` e `hlmp.mod` ([6.10](#610-mods-de-mods-mods-que-usam-outros-mods)).
+**Outros mods:** `arcantia.emit`, `arcantia.exports` e `arcantia.mod` ([6.10](#610-mods-de-mods-mods-que-usam-outros-mods)).
 
-**Registro e timers:** `hlmp.log(...)`, `hlmp.log.info/warn/error`, `console.log/info/debug/warn/error`;
+**Registro e timers:** `arcantia.log(...)`, `arcantia.log.info/warn/error`, `console.log/info/debug/warn/error`;
 `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` (mínimo de 50 ms, até 256 timers).
 
 ### 6.7 Limites
@@ -1198,7 +1198,7 @@ Um `async` que falhe dentro de um ouvinte, comando ou timer vai para o registro.
 ### 6.8 Comandos de chat
 
 ```js
-hlmp.command("nome", { help: "uma linha de ajuda", permission: "moderator" }, (player, args, raw) => { ... });
+arcantia.command("nome", { help: "uma linha de ajuda", permission: "moderator" }, (player, args, raw) => { ... });
 ```
 
 - Precisa da permissão `commands`. O nome vira minúsculo (letras, números, `-` e `_`, até 32).
@@ -1227,9 +1227,9 @@ Mesmo assim, um mod pode se apoiar em outro, de quatro formas que existem hoje:
 | Recurso | Como | Para quê |
 |---|---|---|
 | **Dependências** | `dependencies = ["base"]` no `mod.toml` | `base` carrega antes; se ele parar, o seu para antes; se ele não carregar, o seu também não, e o painel diz o motivo (`depende de "base", que não está instalado`). Ciclos são recusados |
-| **Exports** | No mod base: `hlmp.exports("nome", função ou valor)`. No outro: `hlmp.mod("base").nome(...)` | Chamar funções de outro mod de forma **síncrona**. `hlmp.mod(id)` devolve `null` se o mod não está ativo |
-| **Eventos entre mods** | No mod base: `hlmp.emit("nome", ...args)`. No outro: `hlmp.on("base:nome", fn)` | Avisar quem quiser ouvir, sem saber quem é. Entregue depois do evento atual |
-| **Interceptar comandos** | `hlmp.on("command", ...)` devolvendo `false` (exige `chat.filter`) | Assumir um comando de outro mod sem editar o código dele |
+| **Exports** | No mod base: `arcantia.exports("nome", função ou valor)`. No outro: `arcantia.mod("base").nome(...)` | Chamar funções de outro mod de forma **síncrona**. `arcantia.mod(id)` devolve `null` se o mod não está ativo |
+| **Eventos entre mods** | No mod base: `arcantia.emit("nome", ...args)`. No outro: `arcantia.on("base:nome", fn)` | Avisar quem quiser ouvir, sem saber quem é. Entregue depois do evento atual |
+| **Interceptar comandos** | `arcantia.on("command", ...)` devolvendo `false` (exige `chat.filter`) | Assumir um comando de outro mod sem editar o código dele |
 
 Regras dos exports:
 
@@ -1237,7 +1237,7 @@ Regras dos exports:
 - A função publicada roda **no mod que a publicou** (com as permissões e o storage dele) e não pode ser `async`.
 - Um valor que não é função vira uma propriedade que consulta o outro mod a cada leitura.
 - Chamada circular e mais de 8 chamadas aninhadas são recusadas.
-- `hlmp.mod(id)` é uma fotografia dos nomes publicados **naquele momento**. Com `dependencies`, tudo o que o base
+- `arcantia.mod(id)` é uma fotografia dos nomes publicados **naquele momento**. Com `dependencies`, tudo o que o base
   publicou no topo do script já existe quando o seu mod carrega.
 
 **Como "estender" um mod de outra pessoa:** declare-o em `dependencies`, ouça os eventos `"id:nome"` dele, chame os
@@ -1264,18 +1264,18 @@ permissions = ["storage"]
 const chave = (player) => `pontos:${player.accountId}`;
 
 function saldo(player) {
-  return hlmp.storage.get(chave(player), 0);
+  return arcantia.storage.get(chave(player), 0);
 }
 
 function somar(player, quantia) {
   const total = Math.max(0, saldo(player) + Number(quantia));
-  hlmp.storage.set(chave(player), total);
-  hlmp.emit("mudou", player, total);     // os outros ouvem "carteira:mudou"
+  arcantia.storage.set(chave(player), total);
+  arcantia.emit("mudou", player, total);     // os outros ouvem "carteira:mudou"
   return total;
 }
 
-hlmp.exports("saldo", saldo);
-hlmp.exports("somar", somar);
+arcantia.exports("saldo", saldo);
+arcantia.exports("somar", somar);
 ```
 
 `mods/caca-pontos/mod.toml` (usa a biblioteca):
@@ -1298,19 +1298,19 @@ troll_da_montanha = 50
 ```js
 "use strict";
 
-const carteira = hlmp.mod("carteira");   // carregou antes, por causa de dependencies
+const carteira = arcantia.mod("carteira");   // carregou antes, por causa de dependencies
 
-hlmp.on("entityDied", (entity, killer) => {
+arcantia.on("entityDied", (entity, killer) => {
   if (!killer) return;
-  const pontos = hlmp.config.pontos[entity.def] ?? 0;
+  const pontos = arcantia.config.pontos[entity.def] ?? 0;
   if (pontos > 0) carteira.somar(killer, pontos);
 });
 
-hlmp.on("carteira:mudou", (player, total) => {
+arcantia.on("carteira:mudou", (player, total) => {
   player.sendMessage(`Seus pontos: ${total}`);
 });
 
-hlmp.command("pontos", { help: "quantos pontos você tem" }, (player) => {
+arcantia.command("pontos", { help: "quantos pontos você tem" }, (player) => {
   player.sendMessage(`Você tem ${carteira.saldo(player)} pontos.`);
 });
 ```
@@ -1337,10 +1337,10 @@ troca pontos por itens, por exemplo) pode depender da mesma `carteira` sem conhe
    ```js
    "use strict";
 
-   hlmp.command("onde", { help: "sua posição em cm e a zona" }, (player) => {
+   arcantia.command("onde", { help: "sua posição em cm e a zona" }, (player) => {
      const pos = player.position;
      if (!pos) return player.sendMessage("Ainda não sei onde você está.");
-     const zona = hlmp.map.zoneOf(player);
+     const zona = arcantia.map.zoneOf(player);
      const xyz = [pos.x, pos.y, pos.z].map((v) => v.toFixed(0)).join(", ");
      player.sendMessage(`[${xyz}]` + (zona ? ` · ${zona.name}` : ""));
    });
@@ -1363,11 +1363,11 @@ permissions = ["chat", "items"]
 // mods/premio-do-troll/server/main.js
 "use strict";
 
-hlmp.on("entityDied", (entity, killer) => {
+arcantia.on("entityDied", (entity, killer) => {
   if (!killer || entity.def !== "troll_da_montanha") return;
   const coube = killer.giveItem("pocao_edurus", 1, "caçador de trolls");
   killer.addGold(100, "caçador de trolls");
-  hlmp.world.broadcast(`${killer.nickname} derrotou ${entity.name}!`);
+  arcantia.world.broadcast(`${killer.nickname} derrotou ${entity.name}!`);
   if (coube === 0) killer.sendMessage("Seu inventário está cheio: a poção se perdeu.");
 });
 ```
@@ -1395,31 +1395,31 @@ fecha = 22
 // mods/arena/server/main.js
 "use strict";
 
-const { entrada, abre, fecha } = hlmp.config;
-const portao = () => hlmp.map.objects().find((o) => o.key === "portao_da_arena");
+const { entrada, abre, fecha } = arcantia.config;
+const portao = () => arcantia.map.objects().find((o) => o.key === "portao_da_arena");
 
 // Portão aberto só no horário, e trancado no resto do dia.
-hlmp.on("tickMinute", (time) => {
+arcantia.on("tickMinute", (time) => {
   const p = portao();
   if (!p) return;
   const quer = time.hour >= abre && time.hour < fecha ? "open" : "locked";
-  if (p.door !== quer) hlmp.map.setDoor(p.id, quer);
+  if (p.door !== quer) arcantia.map.setDoor(p.id, quer);
 });
 
-hlmp.on("zoneEntered", (player, zone) => {
+arcantia.on("zoneEntered", (player, zone) => {
   if (zone.id === "arena_de_duelos") player.sendMessage("Duelos liberados aqui. Boa sorte!");
 });
 
-hlmp.command("arena", { help: "vai até a entrada da arena" }, (player) => {
+arcantia.command("arena", { help: "vai até a entrada da arena" }, (player) => {
   if (!player.alive) return player.sendMessage("Espere reaparecer.");
   player.teleport(entrada[0], entrada[1], entrada[2], 90);
 });
 
-hlmp.command("portao", { help: "abre ou tranca o portão", permission: "moderator" }, (player, args) => {
+arcantia.command("portao", { help: "abre ou tranca o portão", permission: "moderator" }, (player, args) => {
   const p = portao();
   if (!p) return player.sendMessage("Não há portão no mapa.");
   const estado = args[0] === "abrir" ? "open" : "locked";
-  hlmp.map.setDoor(p.id, estado);
+  arcantia.map.setDoor(p.id, estado);
   player.sendMessage(`Portão: ${estado}.`);
 });
 ```
@@ -1430,10 +1430,10 @@ Para ser moderador do `/portao`, ponha o seu apelido em `[mods] admins` (adminis
 
 Com `[mods] compat = true`, o servidor também lê pastas com um `package.json` que tenha o bloco `mafiahub`
 (`sharedScripts`, `serverScripts`/`server`, `resourceDependencies`, `exports`). É uma camada **escrita do zero** que
-traduz os nomes mais usados por scripts de servidor simples para a API `hlmp`: `Events` (`playerConnected`,
+traduz os nomes mais usados por scripts de servidor simples para a API `arcantia`: `Events` (`playerConnected`,
 `playerDisconnected`, `playerDied`, `npcDied`, `chatMessage`, `chatCommand`, `resourceStart`, `resourceStop`),
 `PlayerManager`, `World`, `Chat`, `Exports`, `Imports`, `ExecutionEnvironment`, `console` e timers. Nesses mods **não
-existe** o global `hlmp`, e qualquer nome não coberto lança "não suportado pela camada de compatibilidade".
+existe** o global `arcantia`, e qualquer nome não coberto lança "não suportado pela camada de compatibilidade".
 
 Esses recursos não declaram permissões: eles **não têm nenhuma** até você escrever, por exemplo,
 `exemplo-compativel = ["chat"]` em `[mods.permissions]`. Vem desligado por causa de licença: ler um formato não dá
@@ -1465,7 +1465,7 @@ simples. Você aciona tudo isso pelo conteúdo, pelo mapa, pelos mods ou pelo pa
 | Importação do mapa do jogo | `MapExportRequest` | Editor do painel |
 | Aparência do personagem | `LookSaved`, `LookRejected` | Criação do personagem |
 
-**HUD e teclas do jogador** (em `%LOCALAPPDATA%\hlmp\data\mod.toml`, seção `[keys]`): **Enter** chat, **F2** lista de
+**HUD e teclas do jogador** (em `%LOCALAPPDATA%\arcantia\data\mod.toml`, seção `[keys]`): **Enter** chat, **F2** lista de
 jogadores, **F3** inventário, **F4** interagir (NPC, porta, baú, ponto de viagem), **F6** reaparecer, **F8** viagem
 rápida. Tudo o que o servidor mostra (avisos, chat, inventário, loja, zona) é desenhado pelo HUD do Arcantia por cima
 do jogo.
@@ -1493,7 +1493,7 @@ passo a passo completo; elas servem tanto para pessoas quanto para agentes de IA
 **Regras que valem para tudo:**
 
 - O servidor revalida tudo o que vem do cliente e nunca confia em posição, velocidade, apelido ou texto.
-- Estado de jogo só no ator `World` (`crates/hlmp-server/src/world/`), alterado por comandos (`WorldCmd`). Nada de
+- Estado de jogo só no ator `World` (`crates/arcantia-server/src/world/`), alterado por comandos (`WorldCmd`). Nada de
   `Mutex` nem de banco dentro do ator: banco vai por `PersistCmd` → `persist_loop`.
 - Tudo o que é por tick ou por jogador passa pela área de interesse e respeita as filas (skill `performance`).
 - Lógica que não toca o jogo é pura e testada.
@@ -1503,39 +1503,39 @@ passo a passo completo; elas servem tanto para pessoas quanto para agentes de IA
 
 Skill `server-content`.
 
-1. Modelo em `crates/hlmp-server/src/content/model.rs` (`#[serde(default)]` para campos opcionais; mantenha
+1. Modelo em `crates/arcantia-server/src/content/model.rs` (`#[serde(default)]` para campos opcionais; mantenha
    `deny_unknown_fields`).
 2. Validação em `content/validate.rs`, com testes de aceitação e de rejeição em `content/tests.rs` (mensagens em pt-BR
    com arquivo, entrada e campo).
 3. Uso no mundo (`world/entities.rs`, `combat.rs`, `economy.rs`, `progression.rs`). Se o cliente precisa saber, siga
    [8.4](#84-mensagem-nova-servidorcliente).
 4. Exemplo em `config/content/` e tabela em `config/content/README.md`.
-5. `cargo test -p hlmp-server`.
+5. `cargo test -p arcantia-server`.
 
 ### 8.2 Tipo novo de objeto no mapa (ex.: uma alavanca)
 
 Skill `map-system`.
 
-1. Protocolo: variante **no fim** de `MapObjectKind` (e de `MapObjectState`) em `crates/hlmp-protocol/src/world_map.rs`;
+1. Protocolo: variante **no fim** de `MapObjectKind` (e de `MapObjectState`) em `crates/arcantia-protocol/src/world_map.rs`;
    `PROTOCOL_VERSION` + 1.
-2. TOML: variante em `ObjectType` em `crates/hlmp-server/src/map/model.rs` (+ uma `*Def` própria, se tiver campos).
-3. Validação em `validate_map` (`crates/hlmp-server/src/map/mod.rs`).
-4. Mundo: `crates/hlmp-server/src/world/map/` (estado, interação, envio em lotes por área de interesse).
-5. Editor: `crates/hlmp-host/src/map_editor/`.
-6. Mod: `crates/hlmp-mod/src/sync/map.rs` (puro, testado) e `game/ue_bridge/map.rs` (o jogo).
+2. TOML: variante em `ObjectType` em `crates/arcantia-server/src/map/model.rs` (+ uma `*Def` própria, se tiver campos).
+3. Validação em `validate_map` (`crates/arcantia-server/src/map/mod.rs`).
+4. Mundo: `crates/arcantia-server/src/world/map/` (estado, interação, envio em lotes por área de interesse).
+5. Editor: `crates/arcantia-host/src/map_editor/`.
+6. Mod: `crates/arcantia-mod/src/sync/map.rs` (puro, testado) e `game/ue_bridge/map.rs` (o jogo).
 7. Docs: `docs/map.md`, `docs/protocol.md`, `docs/painel.md` e este arquivo. Depois, o jogo real.
 
 ### 8.3 Função nova na API dos mods
 
-Skill `server-mods`. Modelo real para copiar: `hlmp.map.teleport`.
+Skill `server-mods`. Modelo real para copiar: `arcantia.map.teleport`.
 
-1. `crates/hlmp-server/src/mods/js/api.js`: o método chama `host("<area>.<operação>", { ... })`, sem regras.
-2. `crates/hlmp-server/src/mods/manager.rs`, em `world_request`: a operação, com `Some(Permission::X)` se muda algo
+1. `crates/arcantia-server/src/mods/js/api.js`: o método chama `host("<area>.<operação>", { ... })`, sem regras.
+2. `crates/arcantia-server/src/mods/manager.rs`, em `world_request`: a operação, com `Some(Permission::X)` se muda algo
    (permissão nova: `mods/permissions.rs`, com descrição em pt-BR).
-3. `crates/hlmp-server/src/world/mods.rs`: variante em `ModAction` e braço em `World::mod_action` que confere tudo.
+3. `crates/arcantia-server/src/world/mods.rs`: variante em `ModAction` e braço em `World::mod_action` que confere tudo.
 4. Evento novo: variante em `ModEvent`, envio com `try_send` e entrega no `manager.rs` (e o nome em `BUILTIN` no
    `api.js`).
-5. Testes em `crates/hlmp-server/tests/mods.rs` (com e sem permissão).
+5. Testes em `crates/arcantia-server/tests/mods.rs` (com e sem permissão).
 6. `docs/mods.md` e este arquivo. `js/compat.js` só se o nome existir no formato `package.json`, escrito do zero.
 
 Um mod nunca ganha disco, rede, processos, nem IP, e-mail ou token de alguém.
@@ -1544,15 +1544,15 @@ Um mod nunca ganha disco, rede, processos, nem IP, e-mail ou token de alguém.
 
 Skills `server-to-client-system` (a receita ponta a ponta, com o mapa v6 como exemplo) e `protocol-change`.
 
-1. Variante **no fim** de `ServerMessage` em `crates/hlmp-protocol/src/messages.rs` (postcard codifica pelo índice:
-   reordenar quebra tudo). `PROTOCOL_VERSION` + 1 em `crates/hlmp-protocol/src/lib.rs`.
+1. Variante **no fim** de `ServerMessage` em `crates/arcantia-protocol/src/messages.rs` (postcard codifica pelo índice:
+   reordenar quebra tudo). `PROTOCOL_VERSION` + 1 em `crates/arcantia-protocol/src/lib.rs`.
 2. Testes de roundtrip e de tamanho em `codec.rs`; `docs/protocol.md`.
 3. Canal certo: eventos que não podem se perder → stream de controle; estado contínuo → datagrama (< ~1200 bytes).
 4. Servidor: envio pelo mundo (`send`, `broadcast` ou só para quem está perto).
-5. Mod: braço em `Client::on_message` (`crates/hlmp-mod/src/runtime/mod.rs`; o compilador obriga), lógica em
+5. Mod: braço em `Client::on_message` (`crates/arcantia-mod/src/runtime/mod.rs`; o compilador obriga), lógica em
    `sync/`, método novo no trait `GameBridge` (com implementação padrão), chamada ao jogo em `game/ue_bridge/`, HUD em
    `hud/`.
-6. Bot (`tools/hlmp-bot`) e launcher, se usarem a mensagem.
+6. Bot (`tools/arcantia-bot`) e launcher, se usarem a mensagem.
 
 Servidor, launcher e mod da mesma versão andam juntos: com versões diferentes, o jogador é recusado.
 
@@ -1561,33 +1561,33 @@ Servidor, launcher e mod da mesma versão andam juntos: com versões diferentes,
 Skills `client-mod` e `sdk-dump`.
 
 1. Ache no dump, sem inventar nome nem offset: `cargo sdk-inspect <Classe> --own --functions` ou
-   `cargo run -p sdk-gen -- find "<regex>" --members`.
+   `cargo run -p arcantia-sdk-gen -- find "<regex>" --members`.
 2. Se a classe não está exposta: entrada em `sdk/bindings.toml` (com comentário), `cargo sdk-gen`, e commit do
-   `crates/hlmp-sdk/src/generated.rs` junto (`cargo sdk-check` confere). Classes `BP_*_C` não entram aí: são achadas pelo
+   `crates/arcantia-sdk/src/generated.rs` junto (`cargo sdk-check` confere). Classes `BP_*_C` não entram aí: são achadas pelo
    nome em tempo de execução.
-3. A função vai em `REQUIRED_FUNCTIONS` (`crates/hlmp-mod/src/game/ue_bridge/mod.rs`).
+3. A função vai em `REQUIRED_FUNCTIONS` (`crates/arcantia-mod/src/game/ue_bridge/mod.rs`).
 4. Chamada por reflexão, **na game thread**, até 1 ms por tick; nunca por endereço do dump.
 5. Método novo no `GameBridge` com implementação padrão; `runtime` e `sync` nunca tocam `ue::*`.
-6. Testes com ponte falsa (`crates/hlmp-mod/tests/`) e o jogo real. Até lá: "compila, mas não foi validado no jogo".
+6. Testes com ponte falsa (`crates/arcantia-mod/tests/`) e o jogo real. Até lá: "compila, mas não foi validado no jogo".
 
 ### 8.6 Migração de banco
 
 Skill `server-db`.
 
-1. Arquivo **novo** `crates/hlmp-server/migrations/00NN_<nome>.sql` (o próximo é `0015`). Nunca edite uma migração já
+1. Arquivo **novo** `crates/arcantia-server/migrations/00NN_<nome>.sql` (o próximo é `0015`). Nunca edite uma migração já
    aplicada.
-2. Linha na tabela de `crates/hlmp-server/migrations/README.md`.
+2. Linha na tabela de `crates/arcantia-server/migrations/README.md`.
 3. Código em `src/db/<domínio>.rs` (MySQL e memória) e o equivalente em `MemoryDb`.
 4. Teste em `src/db/tests.rs`; o mundo grava por `PersistCmd`.
 5. Dado sensível: senha em Argon2id, token em SHA-256, IP cifrado.
 
 ### 8.7 Opção nova de configuração e painel
 
-1. Campo e validação em `crates/hlmp-server/src/config.rs`.
+1. Campo e validação em `crates/arcantia-server/src/config.rs`.
 2. Comentário em pt-BR em `config/server.example.toml` (o modelo é embutido no binário).
-3. Painel: `crates/hlmp-host/src/settings.rs` (`SettingsForm`, `from_config`, `apply_to`, teste de roundtrip) e
-   `App::settings_tab` em `crates/hlmp-host/src/app.rs`.
-4. `cargo test -p hlmp-server -p hlmp-host`. A opção entra na [seção 3](#3-configuração-servertoml) deste arquivo.
+3. Painel: `crates/arcantia-host/src/settings.rs` (`SettingsForm`, `from_config`, `apply_to`, teste de roundtrip) e
+   `App::settings_tab` em `crates/arcantia-host/src/app.rs`.
+4. `cargo test -p arcantia-server -p arcantia-host`. A opção entra na [seção 3](#3-configuração-servertoml) deste arquivo.
 
 ### 8.8 Comandos úteis
 
@@ -1606,8 +1606,8 @@ cargo fmt --all
 ### 9.1 Servidor local
 
 ```bash
-cargo run -p hlmp-server -- --config config/server.example.toml   # console
-cargo run -p hlmp-host -- --config config/server.example.toml     # painel
+cargo run -p arcantia-server -- --config config/server.example.toml   # console
+cargo run -p arcantia-host -- --config config/server.example.toml     # painel
 ```
 
 Para testes sem banco, use `[database] mode = "memory"` (contas e progresso somem ao reiniciar). `--metrics-every <s>`
@@ -1623,15 +1623,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-game/test-server.p
 
 - `start` gera um `server.toml` só local (`127.0.0.1`, sem UPnP, banco em memória), copia `config/content` e
   `config/mapa` (e `config/mods`, com `-Mods`), sobe o servidor escondido e mostra o PID e o **fingerprint**.
-- Opções: `-Port <n>` (padrão 17777; outras portas usam `%TEMP%\hlmp-teste-<porta>`), `-Fresh` (apaga a pasta de teste),
-  `-Pvp no_pvp|pvp|pvp_enforced`, `-Mods`, `-Dir <pasta>`, `-Exe <hlmp-server.exe>`.
+- Opções: `-Port <n>` (padrão 17777; outras portas usam `%TEMP%\arcantia-teste-<porta>`), `-Fresh` (apaga a pasta de teste),
+  `-Pvp no_pvp|pvp|pvp_enforced`, `-Mods`, `-Dir <pasta>`, `-Exe <arcantia-server.exe>`.
 - `stop` encerra só o PID que ele criou. Registros em `srv.log` e `srv.err.log` na pasta de teste.
-- Precisa do servidor compilado (`cargo build --release -p hlmp-server`).
+- Precisa do servidor compilado (`cargo build --release -p arcantia-server`).
 
-### 9.3 Jogadores falsos (`hlmp-bot`)
+### 9.3 Jogadores falsos (`arcantia-bot`)
 
 ```bash
-cargo run --release -p hlmp-bot -- --address 127.0.0.1:17777 --fingerprint <hex> --count 20 --pattern wander
+cargo run --release -p arcantia-bot -- --address 127.0.0.1:17777 --fingerprint <hex> --count 20 --pattern wander
 ```
 
 Opções: `--count`, `--center x,y,z`, `--radius`, `--pattern circle|wander|stopgo`, `--spell <id>` (lança na criatura
@@ -1645,10 +1645,10 @@ Bots são ótimos para testar mods: `playerJoin`, chat, comandos, mortes e saque
 Para investigar o jogo (classes, objetos, funções), compile o mod com a feature `dev-console` (**nunca** em pacotes):
 
 ```bash
-cargo build --release -p hlmp-mod --features hlmp-mod/dev-console
+cargo build --release -p arcantia-mod --features arcantia-mod/dev-console
 ```
 
-O console lê comandos de `%LOCALAPPDATA%\hlmp\data\dev\cmd.txt` e responde em `out.txt`. O atalho é
+O console lê comandos de `%LOCALAPPDATA%\arcantia\data\dev\cmd.txt` e responde em `out.txt`. O atalho é
 `python tools/dev-game/hl.py "near 1500" "classes BP_Door"`. Comandos úteis para quem monta conteúdo:
 
 | Comando | Para quê |
@@ -1668,9 +1668,9 @@ comprovado depois desse teste.
 ### 9.6 Testes automáticos
 
 ```bash
-cargo test -p hlmp-server                     # inclui exemplos de config/content e config/mapa validados
-cargo test -p hlmp-server --test mods         # mods de teste rodando num servidor real
-cargo test -p hlmp-mod                        # o mod do cliente com ponte falsa
+cargo test -p arcantia-server                     # inclui exemplos de config/content e config/mapa validados
+cargo test -p arcantia-server --test mods         # mods de teste rodando num servidor real
+cargo test -p arcantia-mod                        # o mod do cliente com ponte falsa
 ```
 
 O teste `shipped_examples_are_valid` garante que os exemplos de `config/content` validam; o mesmo vale para
@@ -1728,7 +1728,7 @@ Planejamento geral: [docs/roadmap.md](docs/roadmap.md).
 | Ainda não dá para... | O que existe hoje | Como seria feito |
 |---|---|---|
 | Recarregar `content/` sem reiniciar | Spawns em `mapa/` publicados ao vivo; criaturas por mod (`spawnEntity`) | Recarga do `ContentPack` por um comando do mundo (fork, [8.1](#81-tipo-novo-de-conteúdo-ou-campo-novo)) |
-| Editar conteúdo pelo painel | Só por arquivo | Aba nova no `hlmp-host` |
+| Editar conteúdo pelo painel | Só por arquivo | Aba nova no `arcantia-host` |
 | Usar, equipar ou vender itens; trocar entre jogadores; raridade e categorias | Itens são saque, mercadoria, chave e moeda de mods | Campos novos em `[[item]]` + mensagens novas ([8.1](#81-tipo-novo-de-conteúdo-ou-campo-novo), [8.4](#84-mensagem-nova-servidorcliente)) |
 | Pôr itens no inventário nativo do jogo | Inventário do servidor no HUD (F3) | Funções do jogo no mod ([8.5](#85-função-nova-do-jogo-no-mod)) |
 | Missões, árvores de diálogo, facções; papéis `quest_giver`, `trainer`, `guard` com efeito | Falas em lista e loja | Tipo novo de conteúdo + sistema no mundo; parte disso dá para fazer com mods (comandos, storage) |
@@ -1760,7 +1760,7 @@ customizar, atualiza o `INSTRUCTIONS.md` **no mesmo trabalho**. Isso inclui:
 
 - campo novo ou tipo novo em `content/` ou `mapa/`;
 - opção nova no `server.toml` ou no painel;
-- função, evento ou permissão nova na API dos mods (`hlmp.*`);
+- função, evento ou permissão nova na API dos mods (`arcantia.*`);
 - mensagem nova do servidor para o cliente (o que o servidor consegue mudar no jogo);
 - algo que saiu da seção 11 porque passou a existir (ou entrou nela).
 
@@ -1798,10 +1798,10 @@ As referências detalhadas continuam nos docs de cada sistema ([map.md](docs/map
 | **game thread** | A linha de execução principal do jogo; o mod só mexe no jogo a partir dela |
 | **GameBridge** | O trait que separa a lógica do mod do acesso à memória do jogo |
 | **launcher** | O programa do jogador: escolhe o servidor, entra na conta e abre o jogo com o mod |
-| **mod do cliente** | A DLL `hlmp_mod.dll`, injetada no jogo |
+| **mod do cliente** | A DLL `arcantia_mod.dll`, injetada no jogo |
 | **mod do servidor** | Um script JavaScript em `mods/<id>/` |
 | **nativo** | O que já existe no jogo (atores, NPCs, travas, viagem rápida `FT_*`), em oposição ao que o servidor cria |
-| **painel** | `hlmp-host`, a interface gráfica do servidor |
+| **painel** | `arcantia-host`, a interface gráfica do servidor |
 | **permissão** | O que um mod do servidor pode mudar (`chat`, `items`, `map`...) |
 | **protocolo** | As mensagens entre servidor e cliente (versão 6). Versões diferentes não conversam |
 | **publicar** | Aplicar o mapa do editor no servidor no ar, sem reiniciar |

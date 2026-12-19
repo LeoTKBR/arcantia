@@ -1,12 +1,12 @@
 ---
 name: client-mod
-description: Como mexer no mod do cliente (hlmp-mod, a DLL injetada no Hogwarts Legacy) sem derrubar o jogo. Use ao editar qualquer coisa em crates/hlmp-mod (runtime, sync, hud, game, game/ue_bridge, ue), ao chamar uma função ou ler um campo do jogo, ao tratar uma ServerMessage nova no cliente, ao esconder/mostrar atores nativos, ao mexer no HUD ou no teclado, ou quando algo "funciona no teste mas trava no jogo".
+description: Como mexer no mod do cliente (arcantia-mod, a DLL injetada no Hogwarts Legacy) sem derrubar o jogo. Use ao editar qualquer coisa em crates/arcantia-mod (runtime, sync, hud, game, game/ue_bridge, ue), ao chamar uma função ou ler um campo do jogo, ao tratar uma ServerMessage nova no cliente, ao esconder/mostrar atores nativos, ao mexer no HUD ou no teclado, ou quando algo "funciona no teste mas trava no jogo".
 ---
 
-# Mod do cliente (`crates/hlmp-mod`)
+# Mod do cliente (`crates/arcantia-mod`)
 
 A DLL roda **dentro do processo do jogo**: um erro derruba o Hogwarts Legacy de quem joga. Regras locais em
-[crates/hlmp-mod/CLAUDE.md](../../../crates/hlmp-mod/CLAUDE.md); detalhes de engine em
+[crates/arcantia-mod/CLAUDE.md](../../../crates/arcantia-mod/CLAUDE.md); detalhes de engine em
 [docs/mod-runtime.md](../../../docs/mod-runtime.md). O servidor decide tudo; o mod só aplica e relata.
 
 ## Camadas (de cima para baixo, sem pular)
@@ -27,7 +27,7 @@ implementação padrão "sem efeito" (as pontes falsas dos testes continuam comp
 ## Receita: usar uma função ou campo novo do jogo
 
 1. Ache no dump (skill `sdk-dump`): `cargo sdk-inspect <Classe> --functions` ou
-   `cargo run -p sdk-gen -- find "<regex>" --members`. Nunca invente nomes nem offsets.
+   `cargo run -p arcantia-sdk-gen -- find "<regex>" --members`. Nunca invente nomes nem offsets.
 2. Se a classe ainda não está exposta: acrescente em `sdk/bindings.toml` com comentário do porquê → `cargo sdk-gen` →
    commit do `generated.rs` junto.
 3. Função nova vai em `REQUIRED_FUNCTIONS` (`game/ue_bridge/mod.rs`): o quadro é pré-carregado fora da game thread e o
@@ -84,15 +84,15 @@ implementação padrão "sem efeito" (as pontes falsas dos testes continuam comp
 
 ## Diagnóstico
 
-- Log: `%LOCALAPPDATA%\hlmp\data\logs\mod.log` (nível por `HLMP_LOG`). Status para o launcher: `mod-status.json`.
-- `mod.toml` (`%LOCALAPPDATA%\hlmp\data\mod.toml`): `diagnostics = true` (autoteste → `verificacao.toml`),
+- Log: `%LOCALAPPDATA%\arcantia\data\logs\mod.log` (nível por `ARCANTIA_LOG`). Status para o launcher: `mod-status.json`.
+- `mod.toml` (`%LOCALAPPDATA%\arcantia\data\mod.toml`): `diagnostics = true` (autoteste → `verificacao.toml`),
   `calibration_log`, endereços manuais (`gobjects_rva`...). Tabela completa em `docs/mod-runtime.md`.
-- Console de desenvolvimento: `cargo build --release -p hlmp-mod --features hlmp-mod/dev-console` e
+- Console de desenvolvimento: `cargo build --release -p arcantia-mod --features arcantia-mod/dev-console` e
   `python tools/dev-game/hl.py "<comando>"` (skill `game-testing`). Nunca vai nos pacotes.
 
 ## Checklist de pronto
 
-- [ ] `cargo fmt --all`; `cargo clippy -p hlmp-mod --all-targets -- -D warnings`; `cargo test -p hlmp-mod`.
+- [ ] `cargo fmt --all`; `cargo clippy -p arcantia-mod --all-targets -- -D warnings`; `cargo test -p arcantia-mod`.
 - [ ] Lógica nova fora de `ue/`, pura e testada; `unsafe` fino e com `// SAFETY:`.
 - [ ] Funções novas em `REQUIRED_FUNCTIONS`; tipos novos em `bindings.toml` + `cargo sdk-gen`.
 - [ ] `docs/mod-runtime.md` atualizado (o que foi provado e o que não foi).

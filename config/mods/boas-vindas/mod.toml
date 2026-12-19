@@ -1,4 +1,4 @@
-# Exemplo de mod da HLMP. Guia completo: docs/mods.md
+# Exemplo de mod da ARCANTIA. Guia completo: docs/mods.md
 #
 # Para usar: copie a pasta "boas-vindas" para dentro de mods/, ao lado do server.toml.
 
@@ -6,7 +6,7 @@
 id = "boas-vindas"
 name = "Boas-vindas"
 version = "1.0.0"
-author = "HLMP"
+author = "ARCANTIA"
 description = "Saúda quem entra e responde a /online, /hora e /visitas."
 # Versão da API de mods.
 api = 1
@@ -17,7 +17,7 @@ dependencies = []
 # O que o mod pode fazer. O dono do servidor pode tirar em [mods.permissions] do server.toml.
 permissions = ["chat", "commands", "storage"]
 
-# Livre: chega ao script como hlmp.config.
+# Livre: chega ao script como arcantia.config.
 [config]
 saudacao = "Olá, {nome}! Digite /ajuda para ver os comandos."
 avisar_todos = true

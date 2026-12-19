@@ -4,16 +4,16 @@
 
 .DESCRIPTION
     start  : monta a pasta de teste (server.toml a partir de config/server.example.toml, content/
-             e mapa/ copiados do repositório), sobe o hlmp-server escondido, grava o PID em
+             e mapa/ copiados do repositório), sobe o arcantia-server escondido, grava o PID em
              srv.pid e mostra o fingerprint. Não toca em builds\server nem no banco de ninguém.
-    stop   : encerra SÓ o PID gravado em srv.pid, depois de conferir que é um hlmp-server.exe.
+    stop   : encerra SÓ o PID gravado em srv.pid, depois de conferir que é um arcantia-server.exe.
     status : diz se o PID gravado ainda está vivo e mostra o fim do log.
 
     Ajustes feitos no modelo (o script falha se algum não for encontrado):
       bind = "127.0.0.1:<Port>"  upnp = false  discover_public_ip = false  [database] mode = "memory"
 
     Agentes em paralelo: cada um usa a porta registrada no quadro (.claude/coordenacao/quadro.md) e passa
-    -Port em start, status e stop. Porta diferente de 17777 = pasta própria (%TEMP%\hlmp-teste-<porta>),
+    -Port em start, status e stop. Porta diferente de 17777 = pasta própria (%TEMP%\arcantia-teste-<porta>),
     então o srv.pid de um nunca é o do outro. O portal de contas fica na mesma porta TCP (reserva: porta + 1).
 
 .EXAMPLE
@@ -25,10 +25,10 @@
 #>
 param(
     [Parameter(Position = 0)][ValidateSet('start', 'stop', 'status')][string]$Action = 'status',
-    # Pasta do servidor de teste (fora do repositório e de builds\). Padrão: %TEMP%\hlmp-teste na porta
-    # 17777 e %TEMP%\hlmp-teste-<porta> nas outras.
+    # Pasta do servidor de teste (fora do repositório e de builds\). Padrão: %TEMP%\arcantia-teste na porta
+    # 17777 e %TEMP%\arcantia-teste-<porta> nas outras.
     [string]$Dir = '',
-    # hlmp-server.exe; padrão: $env:CARGO_TARGET_DIR ou target\ do repositório (release, depois debug).
+    # arcantia-server.exe; padrão: $env:CARGO_TARGET_DIR ou builds\target\ do repositório (release, depois debug).
     [string]$Exe = '',
     [int]$Port = 17777,
     # Opcional: no_pvp, pvp ou pvp_enforced.
@@ -40,7 +40,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Dir) {
-    $Dir = if ($Port -eq 17777) { Join-Path $env:TEMP 'hlmp-teste' } else { Join-Path $env:TEMP "hlmp-teste-$Port" }
+    $Dir = if ($Port -eq 17777) { Join-Path $env:TEMP 'arcantia-teste' } else { Join-Path $env:TEMP "arcantia-teste-$Port" }
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $pidFile = Join-Path $Dir 'srv.pid'
@@ -51,7 +51,7 @@ function Get-TestServer {
     if (-not (Test-Path -LiteralPath $pidFile)) { return $null }
     $id = [int](Get-Content -LiteralPath $pidFile -Raw).Trim()
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-    if ($null -eq $p -or $null -eq $p.Path -or $p.Path -notmatch 'hlmp-server(\.exe)?$') { return $null }
+    if ($null -eq $p -or $null -eq $p.Path -or $p.Path -notmatch 'arcantia-server(\.exe)?$') { return $null }
     return $p
 }
 
@@ -62,14 +62,14 @@ function Find-ServerExe {
     }
     $targets = @()
     if ($env:CARGO_TARGET_DIR) { $targets += $env:CARGO_TARGET_DIR }
-    $targets += (Join-Path $root 'target')
+    $targets += (Join-Path $root 'builds/target')
     foreach ($t in $targets) {
         foreach ($kind in 'release', 'debug') {
-            $candidate = Join-Path $t "$kind\hlmp-server.exe"
+            $candidate = Join-Path $t "$kind\arcantia-server.exe"
             if (Test-Path -LiteralPath $candidate) { return $candidate }
         }
     }
-    throw 'hlmp-server.exe não encontrado. Compile com: cargo build --release -p hlmp-server (ou passe -Exe).'
+    throw 'arcantia-server.exe não encontrado. Compile com: cargo build --release -p arcantia-server (ou passe -Exe).'
 }
 
 function New-TestConfig {

@@ -12,18 +12,18 @@ decisão: [ADR 0004](../../../docs/adr/0004-sdk-gerado.md).
 
 - `sdk/headers-1613387/` (em uso, 2.757 headers), `sdk/headers/` (antigo, 7.380, para consulta) e `sdk/dumps/`
   (GNames/GObjects, ~230 MB, fora do git): **nunca** edite, reformate, renomeie ou apague.
-- `crates/hlmp-sdk/src/generated.rs` é **gerado**: nunca à mão. Mude `sdk/bindings.toml` (ou `tools/sdk-gen`) e rode
+- `crates/arcantia-sdk/src/generated.rs` é **gerado**: nunca à mão. Mude `sdk/bindings.toml` (ou `tools/sdk-gen`) e rode
   `cargo sdk-gen`.
-- O que é editável: `sdk/bindings.toml` e `crates/hlmp-sdk/src/ue.rs` (núcleo UE escrito à mão).
+- O que é editável: `sdk/bindings.toml` e `crates/arcantia-sdk/src/ue.rs` (núcleo UE escrito à mão).
 
 ## Procurar (prefira o gerador às buscas brutas)
 
 ```bash
 cargo sdk-inspect Biped_Player                    # classe + herança completa com offsets
 cargo sdk-inspect Biped_Player --own --functions  # só a própria classe, com funções
-cargo run -p sdk-gen -- find "^Phoenix\.Wand"      # tipos por regex (sem diferenciar maiúsculas)
-cargo run -p sdk-gen -- find "SpellTool" --members --limit 100   # também campos e funções
-cargo run -p sdk-gen -- find "BP_Troll" --headers sdk/headers    # no dump antigo (mais Blueprints)
+cargo run -p arcantia-sdk-gen -- find "^Phoenix\.Wand"      # tipos por regex (sem diferenciar maiúsculas)
+cargo run -p arcantia-sdk-gen -- find "SpellTool" --members --limit 100   # também campos e funções
+cargo run -p arcantia-sdk-gen -- find "BP_Troll" --headers sdk/headers    # no dump antigo (mais Blueprints)
 ```
 
 Busca bruta (quando o gerador não basta): ferramenta Grep com `glob: "*.h"` em `sdk/headers-1613387`. Nos
@@ -38,7 +38,7 @@ com o console de desenvolvimento (`find`, `names`, `inst`; skill `game-testing`)
   dump.** Funções são achadas por nome em runtime: `FunctionRef::full_name` → `Engine::find_function`, chamadas com
   `ProcessEvent` e parâmetros montados por reflexão (`ue::call::CallFrame`, offset de cada `FProperty` por nome).
 - Offsets de `generated.rs` valem para o build do dump (conteúdo 1613387). Prefira reflexão em runtime
-  (`hlmp_sdk::ue::reflection`) quando der. Layout nativo sem reflexão (ex.: o `TMap` de travas em `locks.rs`) só depois
+  (`arcantia_sdk::ue::reflection`) quando der. Layout nativo sem reflexão (ex.: o `TMap` de travas em `locks.rs`) só depois
   de conferido com `mem` no jogo, e com conferência antes de usar.
 
 ## Expor um tipo ao Rust
@@ -47,7 +47,7 @@ com o console de desenvolvimento (`find`, `names`, `inst`; skill `game-testing`)
    **com um comentário dizendo para quê**. Mínimo necessário: só o que o código usa.
 2. `cargo sdk-gen` (regenera) e `cargo sdk-check` (falha se estiver desatualizado).
 3. Commit do `generated.rs` **junto** com o `bindings.toml`.
-4. No mod: `hlmp_sdk::<pacote>::<classe>::{FULL_NAME, offsets::*, functions::*}`; função nova também em
+4. No mod: `arcantia_sdk::<pacote>::<classe>::{FULL_NAME, offsets::*, functions::*}`; função nova também em
    `REQUIRED_FUNCTIONS` (skill `client-mod`). Classes de Blueprint (`BP_*_C`) não entram no `bindings.toml`: são achadas
    pelo nome em runtime e conferidas com `Engine::is_a` contra a classe nativa.
 

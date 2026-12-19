@@ -4,7 +4,7 @@ Manda `WM_KEYDOWN`/`WM_KEYUP`/`WM_CHAR` direto para a janela `UnrealWindow` do p
 jogo. Nada de `SendInput`, `keybd_event`, `SetForegroundWindow` ou movimento do mouse: a pessoa
 pode continuar usando o computador enquanto o teste roda.
 
-O HUD do HLMP lê o teclado pela subclasse da janela (`ue::input`), então chat (`Enter`),
+O HUD do ARCANTIA lê o teclado pela subclasse da janela (`ue::input`), então chat (`Enter`),
 jogadores (`F2`), inventário (`F3`), interagir (`F4`) e reaparecer (`F6`) funcionam assim. Teclas
 lidas pelo Raw Input do próprio jogo (andar, lançar feitiço) podem **não** reagir a mensagens
 postadas: para isso use o console (`hl.py "call ..."`).

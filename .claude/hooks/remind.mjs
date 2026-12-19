@@ -25,23 +25,23 @@ if (!file) process.exit(0);
 const RULES = [
   {
     id: "protocol",
-    test: /(^|\/)crates\/hlmp-protocol\/src\/(messages|world_map)\.rs$/,
+    test: /(^|\/)crates\/arcantia-protocol\/src\/(messages|world_map)\.rs$/,
     text:
       "Protocolo: variante nova só no FIM do enum (postcard usa o índice); reordenar, remover ou mudar " +
       "campos é incompatível ⇒ PROTOCOL_VERSION + docs/protocol.md + teste de roundtrip/tamanho em " +
       "codec.rs; o servidor revalida tudo (validate.rs). Mensagem nova do servidor ⇒ braço no match " +
-      "de crates/hlmp-mod/src/runtime/mod.rs. Skill: protocol-change.",
+      "de crates/arcantia-mod/src/runtime/mod.rs. Skill: protocol-change.",
   },
   {
     id: "bindings",
     test: /(^|\/)sdk\/bindings\.toml$/,
     text:
-      "bindings.toml mudou: rode `cargo sdk-gen` e faça commit do crates/hlmp-sdk/src/generated.rs junto " +
+      "bindings.toml mudou: rode `cargo sdk-gen` e faça commit do crates/arcantia-sdk/src/generated.rs junto " +
       "(`cargo sdk-check` confere). Cada entrada com um comentário dizendo para quê. Skill: sdk-dump.",
   },
   {
     id: "unsafe",
-    test: /(^|\/)crates\/hlmp-mod\/src\/(ue|game\/ue_bridge)\//,
+    test: /(^|\/)crates\/arcantia-mod\/src\/(ue|game\/ue_bridge)\//,
     text:
       "Código que toca a memória do jogo: todo `unsafe` com `// SAFETY:`; escrita, spawn e ProcessEvent só na " +
       "game thread (`run_on_game_thread`, ≤ 1 ms por tick, sem buscas no GObjects lá dentro); função do jogo " +
@@ -53,12 +53,12 @@ const RULES = [
     id: "server-config",
     test: /(^|\/)config\/server\.example\.toml$/,
     text:
-      "Opção nova no server.toml ⇒ campo e validação em crates/hlmp-server/src/config.rs, comentário pt-BR " +
-      "no modelo e controle no painel (crates/hlmp-host/src/settings.rs, testes de roundtrip lá).",
+      "Opção nova no server.toml ⇒ campo e validação em crates/arcantia-server/src/config.rs, comentário pt-BR " +
+      "no modelo e controle no painel (crates/arcantia-host/src/settings.rs, testes de roundtrip lá).",
   },
   {
     id: "mods-api",
-    test: /(^|\/)crates\/hlmp-server\/src\/mods\/js\/api\.js$/,
+    test: /(^|\/)crates\/arcantia-server\/src\/mods\/js\/api\.js$/,
     text:
       "Função nova na API dos mods = api.js + operação em mods/manager.rs (com permissão, se muda algo) + " +
       "ModAction conferido em world/mods.rs + docs/mods.md. Script nunca recebe IP, e-mail ou token. " +
@@ -66,7 +66,7 @@ const RULES = [
   },
   {
     id: "migration",
-    test: /(^|\/)crates\/hlmp-server\/migrations\/[^/]+\.sql$/,
+    test: /(^|\/)crates\/arcantia-server\/migrations\/[^/]+\.sql$/,
     text:
       "Migração nova: SQL estático (sqlx 0.9), FK com ON DELETE CASCADE para accounts/characters, dado " +
       "sensível cifrado ou com hash, equivalente em MemoryDb (src/db/mod.rs) e linha no README das " +
@@ -76,9 +76,9 @@ const RULES = [
     // Soma-se aos lembretes acima na mesma mensagem (api.js e messages.rs têm os dois).
     id: "instructions",
     test:
-      /(^|\/)(crates\/hlmp-server\/src\/mods\/js\/api\.js|config\/content\/.+|crates\/hlmp-server\/src\/map\/model\.rs|crates\/hlmp-server\/src\/content\/.+|crates\/hlmp-protocol\/src\/messages\.rs)$/,
+      /(^|\/)(crates\/arcantia-server\/src\/mods\/js\/api\.js|config\/content\/.+|crates\/arcantia-server\/src\/map\/model\.rs|crates\/arcantia-server\/src\/content\/.+|crates\/arcantia-protocol\/src\/messages\.rs)$/,
     text:
-      "Atualize o INSTRUCTIONS.md se mudou o que o dono pode criar (conteúdo, mapa, API hlmp.*, o que o " +
+      "Atualize o INSTRUCTIONS.md se mudou o que o dono pode criar (conteúdo, mapa, API arcantia.*, o que o " +
       "servidor muda no cliente): seção do sistema com exemplo que valida, tabela \"Quero fazer X\" e " +
       "\"Ainda não é possível\".",
   },
@@ -114,7 +114,7 @@ process.stdout.write(
   JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PostToolUse",
-      additionalContext: `Lembrete do projeto HLMP: ${fresh.map((r) => r.text).join(" | ")}`,
+      additionalContext: `Lembrete do projeto ARCANTIA: ${fresh.map((r) => r.text).join(" | ")}`,
     },
   }),
 );

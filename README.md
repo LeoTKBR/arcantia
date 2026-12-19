@@ -84,7 +84,7 @@ Arcantia is an open-source project designed to turn an individually hosted game 
 > [!IMPORTANT]
 > The roadmap still calls for in-game checks of inventory/shop UI, spell effects, real two-player duels, fast travel and movement calibration. The default capacity is configured for **1,000 players**, but the 1,000-player load test remains pending. This is not a measured concurrency guarantee. Compatibility with other game builds may require updates.
 
-The public project identity is now **Arcantia**. Existing technical identifiers (such as `hlmp-server`, `hlmp-launcher` and `hlmp_mod.dll`) remain unchanged in this documentation so that the commands and executable names match the current code. Release archive names use the Arcantia branding.
+The public project identity is now **Arcantia**. Existing technical identifiers (such as `arcantia-server`, `arcantia-launcher` and `arcantia_mod.dll`) remain unchanged in this documentation so that the commands and executable names match the current code. Release archive names use the Arcantia branding.
 
 See the [full roadmap](docs/roadmap.md) for the remaining work. The existing technical documentation is primarily in Portuguese.
 
@@ -94,8 +94,8 @@ Choose the appropriate package for your role from [GitHub Releases](https://gith
 
 ### Play on a server · Windows
 
-1. Extract the Windows launcher ZIP package (`arcantia-launcher-<version>-windows.zip` for published releases) into its own folder. Keep `hlmp-launcher.exe` and `hlmp_mod.dll` together.
-2. Open `hlmp-launcher.exe` and add the server address provided by its owner.
+1. Extract the Windows launcher ZIP package (`arcantia-launcher-<version>-windows.zip` for published releases) into its own folder. Keep `arcantia-launcher.exe` and `arcantia_mod.dll` together.
+2. Open `arcantia-launcher.exe` and add the server address provided by its owner.
 3. Register or sign in, select your house and body type, then click **Play** (`JOGAR`).
 4. On your first session, create your character in the game's character creator. Its appearance is saved by the server.
 
@@ -105,10 +105,10 @@ A legitimate, locally installed copy of Hogwarts Legacy is required.
 
 | Platform | Package | Entry point |
 | :--- | :--- | :--- |
-| Windows x64 | `arcantia-server-<version>-windows.zip` (release) | `hlmp-host.exe` (dashboard) or `hlmp-server.exe` (console) |
-| Linux x86_64 | `hlmp-server-<version>-linux-x86_64.tar.gz` | `iniciar-servidor.sh` / console server |
+| Windows x64 | `arcantia-server-<version>-windows.zip` (release) | `arcantia-host.exe` (dashboard) or `arcantia-server.exe` (console) |
+| Linux x86_64 | `arcantia-server-<version>-linux-x86_64.tar.gz` | `iniciar-servidor.sh` / console server |
 
-1. Extract the server package into a dedicated directory. On Windows, open `hlmp-host.exe` and select **Start server** (`Iniciar servidor`). On Linux, follow the [packaged instructions](packaging/server-linux/LEIA-ME.txt).
+1. Extract the server package into a dedicated directory. On Windows, open `arcantia-host.exe` and select **Start server** (`Iniciar servidor`). On Linux, follow the [packaged instructions](packaging/server-linux/LEIA-ME.txt).
 2. The managed database, certificate and data key are initialized in `data/`. Configure the server using `server.toml` or the Windows dashboard.
 3. Configure network access. The default port is **7777 TCP and UDP**. The server attempts router port mapping (UPnP, NAT-PMP and PCP); follow the dashboard's guidance if manual configuration or CGNAT solutions are needed. The Windows package includes `liberar-firewall.bat`.
 4. Share the server address with players. Keep private keys and credentials private and regularly back up `data/`, `server.toml` and custom `content/`.
@@ -168,14 +168,14 @@ Artifacts are written to `builds/`. Windows packages include the launcher/mod an
 # Run tests
 cargo test --workspace
 
-# Start the console server (or use hlmp-host on Windows)
-cargo run -p hlmp-server -- --config config/server.example.toml
+# Start the console server (or use arcantia-host on Windows)
+cargo run -p arcantia-server -- --config config/server.example.toml
 
 # Simulate players in a separate terminal
-cargo run -p hlmp-bot -- --address 127.0.0.1:7777 --fingerprint <hex> --count 3
+cargo run -p arcantia-bot -- --address 127.0.0.1:7777 --fingerprint <hex> --count 3
 ```
 
-For the Windows client, run `cargo build-client`, then open `target/release/hlmp-launcher.exe`. The DLL must remain beside the launcher.
+For the Windows client, run `cargo build-client`, then open `builds/target/release/arcantia-launcher.exe`. The DLL must remain beside the launcher.
 
 For local managed MySQL, prepare the runtime with `build.bat --mysql-only` on Windows or `sh ./build.sh --mysql-only` on Linux. Alternatively, configure an external MySQL instance.
 
@@ -186,13 +186,13 @@ The server is the source of truth. The launcher authenticates players, the mod s
 ```mermaid
 flowchart LR
     subgraph PC["Player · Windows"]
-        L["hlmp-launcher"]
-        M["hlmp-mod<br/>Game integration"]
+        L["arcantia-launcher"]
+        M["arcantia-mod<br/>Game integration"]
         L -->|"Launch + session ticket"| M
     end
     subgraph HOST["Server host · Windows / Linux"]
-        H["hlmp-host<br/>Windows dashboard"]
-        S["hlmp-server<br/>Authoritative world"]
+        H["arcantia-host<br/>Windows dashboard"]
+        S["arcantia-server<br/>Authoritative world"]
         DB[("MySQL")]
         C["TOML content"]
         J["JavaScript mods"]
@@ -210,14 +210,14 @@ flowchart LR
 
 | Path | Responsibility |
 | :--- | :--- |
-| [crates/hlmp-protocol](crates/hlmp-protocol/) | Messages, serialization, validation and shared rules. |
-| [crates/hlmp-net](crates/hlmp-net/) | QUIC, TLS and account portal. |
-| [crates/hlmp-server](crates/hlmp-server/) | Authoritative world, persistence, content, server map, mods and security. |
-| [crates/hlmp-host](crates/hlmp-host/) | Graphical server panel, including the map editor. |
-| [crates/hlmp-launcher](crates/hlmp-launcher/) | Player launcher and session handoff. |
-| [crates/hlmp-mod](crates/hlmp-mod/) | Game integration and synchronization. |
-| [crates/hlmp-sdk](crates/hlmp-sdk/) | Unreal Engine layouts and generated types. |
-| [crates/hlmp-ui](crates/hlmp-ui/) | Shared UI, artwork and widgets. |
+| [crates/arcantia-protocol](crates/arcantia-protocol/) | Messages, serialization, validation and shared rules. |
+| [crates/arcantia-net](crates/arcantia-net/) | QUIC, TLS and account portal. |
+| [crates/arcantia-server](crates/arcantia-server/) | Authoritative world, persistence, content, server map, mods and security. |
+| [crates/arcantia-host](crates/arcantia-host/) | Graphical server panel, including the map editor. |
+| [crates/arcantia-launcher](crates/arcantia-launcher/) | Player launcher and session handoff. |
+| [crates/arcantia-mod](crates/arcantia-mod/) | Game integration and synchronization. |
+| [crates/arcantia-sdk](crates/arcantia-sdk/) | Unreal Engine layouts and generated types. |
+| [crates/arcantia-ui](crates/arcantia-ui/) | Shared UI, artwork and widgets. |
 | [tools/](tools/) | SDK generator, simulated players, in-game test scripts (`dev-game`) and asset generation tools. |
 | [sdk/](sdk/) | Game headers and bindings. |
 | [config/](config/) | Server configuration, content, map and mod examples. |
@@ -236,7 +236,7 @@ flowchart LR
 | Development and planning | [Development](docs/development.md) · [Roadmap](docs/roadmap.md) |
 | Hosting and extensions | [Host dashboard](docs/painel.md) · [Server mods](docs/mods.md) · [Server map](docs/map.md) |
 | Building your own server content | [INSTRUCTIONS.md](INSTRUCTIONS.md) (Portuguese) |
-| Data and design decisions | [Database migrations](crates/hlmp-server/migrations/README.md) · [ADRs](docs/adr/) |
+| Data and design decisions | [Database migrations](crates/arcantia-server/migrations/README.md) · [ADRs](docs/adr/) |
 | Repository conventions and AI agents | [CLAUDE.md](CLAUDE.md) · [Guide for AI agents](docs/ia.md) |
 
 ## FAQ
@@ -306,3 +306,27 @@ Arcantia is not Hogwarts Legacy itself and does not distribute the game. All thi
   <p><strong>Arcantia</strong> · An independent multiplayer project</p>
   <a href="#top">Back to top</a> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </div>
+
+
+### Centralized build output
+
+Generated files live under `builds/`: `target/` is the shared Cargo cache, `cache/`
+holds downloaded runtimes, and `launcher/`, `server/`, `server-linux/` are runnable
+packages. Developer tools and symbols stay in `builds/target/release` only.
+`cargo clean` removes `builds/target`, preserving packaged server data in `builds/server`.
+For development, pass `--config builds/server/server.toml` to avoid storing runtime data in the compiler cache. Cargo's internal
+`build` directories are required intermediates.
+
+Archives are opt-in: use `build.bat --zip` or `sh ./build.sh --tar` for distribution.
+`--out` changes the package destination only; `CARGO_TARGET_DIR` and `--mysql-cache`
+allow explicit external caches. Factory templates and active configuration are
+separate intentionally: rebuilding preserves the owner's settings and data.
+Package binaries are independent of the compiler cache.
+
+Crates, executables, DLL and environment variables now use `arcantia`/`ARCANTIA`.
+The protocol, data contexts, scripting API and application directories use Arcantia exclusively.
+
+The Windows build compiles the launcher, mod, dashboard and server by default.
+Add `--tools` to also build `arcantia-bot` and `arcantia-sdk-gen`.
+
+Plain `cargo build` also omits developer tools; use `cargo build -p arcantia-bot -p arcantia-sdk-gen` or `--workspace` when needed.

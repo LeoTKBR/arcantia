@@ -1,7 +1,7 @@
-# Seleção de tipos do dump expostos em Rust (crates/hlmp-sdk/src/generated.rs).
+# Seleção de tipos do dump expostos em Rust (crates/arcantia-sdk/src/generated.rs).
 #
 # Formato: "Pacote.Nome" exatamente como aparece no dump (`// Class Pacote.Nome`).
-# Para descobrir nomes:   cargo run -p sdk-gen -- find "Wand" --members
+# Para descobrir nomes:   cargo run -p arcantia-sdk-gen -- find "Wand" --members
 # Para ver uma classe:    cargo sdk-inspect Biped_Player
 # Depois de editar:       cargo sdk-gen   (e faça commit do generated.rs junto)
 #
@@ -61,7 +61,7 @@ classes = [
 
     "UMG.UserWidget",               # IsInViewport: a tela de carregamento ainda está à mostra?
 
-    # --- HUD do HLMP desenhado no canvas do próprio jogo ---
+    # --- HUD do ARCANTIA desenhado no canvas do próprio jogo ---
     "Engine.KismetSystemLibrary",   # carregar a classe de uma criatura pelo caminho do asset
     "Engine.CapsuleComponent",      # altura do boneco, para pôr as criaturas no chão
     "Engine.SkeletalMesh",          # esqueleto do boneco (animação compatível?)

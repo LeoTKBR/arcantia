@@ -24,12 +24,12 @@ if ($null -eq $proc -or $null -eq $proc.Path -or $proc.Path -notmatch '\\Phoenix
 }
 
 Add-Type -AssemblyName System.Drawing
-if (-not ('HlmpShot' -as [type])) {
+if (-not ('ArcantiaShot' -as [type])) {
     Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class HlmpShot {
+public static class ArcantiaShot {
     public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -42,28 +42,28 @@ public static class HlmpShot {
 }
 '@
 }
-[void][HlmpShot]::SetProcessDPIAware()
+[void][ArcantiaShot]::SetProcessDPIAware()
 
 $script:window = [IntPtr]::Zero
-$callback = [HlmpShot+EnumProc] {
+$callback = [ArcantiaShot+EnumProc] {
     param($h, $l)
     $owner = [uint32]0
-    [void][HlmpShot]::GetWindowThreadProcessId($h, [ref]$owner)
-    if ($owner -eq $ProcId -and [HlmpShot]::IsWindowVisible($h)) {
+    [void][ArcantiaShot]::GetWindowThreadProcessId($h, [ref]$owner)
+    if ($owner -eq $ProcId -and [ArcantiaShot]::IsWindowVisible($h)) {
         $name = New-Object System.Text.StringBuilder 256
-        [void][HlmpShot]::GetClassName($h, $name, 256)
+        [void][ArcantiaShot]::GetClassName($h, $name, 256)
         if ($name.ToString() -eq 'UnrealWindow') { $script:window = $h }
     }
     return $true
 }
-[void][HlmpShot]::EnumWindows($callback, [IntPtr]::Zero)
+[void][ArcantiaShot]::EnumWindows($callback, [IntPtr]::Zero)
 if ($script:window -eq [IntPtr]::Zero) {
     Write-Error "Janela UnrealWindow do PID $ProcId não encontrada."
     exit 1
 }
 
-$rect = New-Object HlmpShot+RECT
-[void][HlmpShot]::GetClientRect($script:window, [ref]$rect)
+$rect = New-Object ArcantiaShot+RECT
+[void][ArcantiaShot]::GetClientRect($script:window, [ref]$rect)
 $width = $rect.Right - $rect.Left
 $height = $rect.Bottom - $rect.Top
 if ($width -le 0 -or $height -le 0) {
@@ -76,7 +76,7 @@ $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $dc = $graphics.GetHdc()
 try {
     # 1 = PW_CLIENTONLY, 2 = PW_RENDERFULLCONTENT (necessário para janelas DirectX).
-    [void][HlmpShot]::PrintWindow($script:window, $dc, 3)
+    [void][ArcantiaShot]::PrintWindow($script:window, $dc, 3)
 }
 finally {
     $graphics.ReleaseHdc($dc)

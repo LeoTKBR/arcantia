@@ -1,6 +1,6 @@
 # Coordenação de agentes em paralelo
 
-Regras para quando vários agentes de IA trabalham ao mesmo tempo no HLMP. Valem junto com o
+Regras para quando vários agentes de IA trabalham ao mesmo tempo no ARCANTIA. Valem junto com o
 [CLAUDE.md](../../CLAUDE.md) da raiz e o [guia para agentes](../../docs/ia.md).
 
 ## Onde se trabalha
@@ -22,7 +22,7 @@ Regras para quando vários agentes de IA trabalham ao mesmo tempo no HLMP. Valem
 ## Compilar e testar sem atrapalhar os outros
 
 - Cada agente usa a **própria pasta de compilação** e poucos núcleos:
-  `export CARGO_TARGET_DIR=E:/hlmp-targets/ag-<area>` e `export CARGO_BUILD_JOBS=2`.
+  `export CARGO_TARGET_DIR=E:/arcantia-targets/ag-<area>` e `export CARGO_BUILD_JOBS=2`.
 - O código é um só: se a compilação quebrar **em arquivo de outra área**, não "conserte" por conta própria. Anote no
   quadro, espere um pouco e tente de novo (o outro agente pode estar no meio de uma edição).
 - `cargo fmt` só nos seus arquivos (`rustfmt --edition 2024 <arquivos>`), não `cargo fmt --all` no meio do trabalho

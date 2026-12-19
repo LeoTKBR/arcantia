@@ -16,9 +16,9 @@ integridade referencial. Mas o dono do servidor não deveria precisar instalar e
   banco e o usuário e escuta **só em 127.0.0.1**. No Windows, o processo fica num *Job Object*: se o
   servidor cair, o MySQL cai junto.
 - Modo `external`: URL de um MySQL existente.
-- `build.bat` baixa o MySQL uma vez (`.cache/mysql`), reduz ao necessário (servidor, cliente,
+- `build.bat` baixa o MySQL uma vez (`builds/cache/mysql`), reduz ao necessário (servidor, cliente,
   mensagens, licença) e põe em `builds/server/mysql`.
-- Os testes usam `Store::Memory`. Com `HLMP_TEST_MYSQL_URL`, os mesmos testes rodam contra um MySQL real.
+- Os testes usam `Store::Memory`. Com `ARCANTIA_TEST_MYSQL_URL`, os mesmos testes rodam contra um MySQL real.
 
 ## Consequências
 

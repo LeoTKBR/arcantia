@@ -1,24 +1,24 @@
 "use strict";
 
-const { saudacao, avisar_todos: avisarTodos } = hlmp.config;
+const { saudacao, avisar_todos: avisarTodos } = arcantia.config;
 
-hlmp.on("playerJoin", (player) => {
+arcantia.on("playerJoin", (player) => {
   player.sendMessage(saudacao.replace("{nome}", player.nickname));
-  if (avisarTodos) hlmp.world.broadcast(`${player.nickname} chegou ao castelo.`);
+  if (avisarTodos) arcantia.world.broadcast(`${player.nickname} chegou ao castelo.`);
 
   // Fica guardado no banco, mesmo depois de reiniciar o servidor.
-  hlmp.storage.set("visitas", hlmp.storage.get("visitas", 0) + 1);
+  arcantia.storage.set("visitas", arcantia.storage.get("visitas", 0) + 1);
 });
 
-hlmp.command("online", { help: "quem está no castelo agora" }, (player) => {
-  const nomes = hlmp.players.list().map((p) => p.nickname);
+arcantia.command("online", { help: "quem está no castelo agora" }, (player) => {
+  const nomes = arcantia.players.list().map((p) => p.nickname);
   const lista = nomes.slice(0, 10).join(", ");
   const resto = nomes.length > 10 ? ` e mais ${nomes.length - 10}` : "";
   player.sendMessage(`${nomes.length} online: ${lista}${resto}`);
 });
 
-hlmp.command("hora", { help: "a hora e o clima do mundo" }, (player) => {
-  const { hour, minute, weather } = hlmp.world.time;
+arcantia.command("hora", { help: "a hora e o clima do mundo" }, (player) => {
+  const { hour, minute, weather } = arcantia.world.time;
   const climas = {
     clear: "céu limpo",
     cloudy: "nublado",
@@ -31,6 +31,6 @@ hlmp.command("hora", { help: "a hora e o clima do mundo" }, (player) => {
   player.sendMessage(`${doisDigitos(hour)}:${doisDigitos(minute)}, ${climas[weather]}`);
 });
 
-hlmp.command("visitas", { help: "quantas vezes alguém entrou", permission: "moderator" }, (player) => {
-  player.sendMessage(`Entradas até hoje: ${hlmp.storage.get("visitas", 0)}`);
+arcantia.command("visitas", { help: "quantas vezes alguém entrou", permission: "moderator" }, (player) => {
+  player.sendMessage(`Entradas até hoje: ${arcantia.storage.get("visitas", 0)}`);
 });

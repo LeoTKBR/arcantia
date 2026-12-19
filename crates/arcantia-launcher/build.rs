@@ -1,0 +1,16 @@
+//! Ícone e metadados do executável no Windows. Sem o SDK do Windows (rc.exe), o build segue
+//! sem ícone embutido (a janela continua com o ícone, que vem do código).
+
+fn main() {
+    println!("cargo:rerun-if-changed=../../assets/icons/app-icon.ico");
+    #[cfg(windows)]
+    {
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("../../assets/icons/app-icon.ico")
+            .set("FileDescription", "ARCANTIA — Launcher")
+            .set("ProductName", "ARCANTIA");
+        if let Err(e) = res.compile() {
+            println!("cargo:warning=ícone do executável não embutido: {e}");
+        }
+    }
+}

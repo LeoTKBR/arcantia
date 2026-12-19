@@ -5,12 +5,12 @@ viagem rápida, zonas com regras próprias, criaturas/NPCs colocados pelo mapa, 
 e o que fazer com o que é nativo do jogo. O jogo continua desenhando o terreno, os prédios e a luz (nada disso
 trafega nem é copiado); o servidor decide e o mod **aplica**.
 
-- Formato e leitura: `crates/hlmp-server/src/map` (`MapPack`, `validate_map`, `model.rs`).
-- Regras no mundo: `crates/hlmp-server/src/world/map` (estado dentro do ator, sem `Mutex`).
-- Protocolo (v6): `crates/hlmp-protocol/src/world_map.rs` e as variantes `// --- v6 ---` de `messages.rs`
+- Formato e leitura: `crates/arcantia-server/src/map` (`MapPack`, `validate_map`, `model.rs`).
+- Regras no mundo: `crates/arcantia-server/src/world/map` (estado dentro do ator, sem `Mutex`).
+- Protocolo (v6): `crates/arcantia-protocol/src/world_map.rs` e as variantes `// --- v6 ---` de `messages.rs`
   ([protocol.md](protocol.md#mapa-do-servidor-v6)).
 - Editor: aba **Mapa** do painel ([painel.md](painel.md)).
-- Mod: `crates/hlmp-mod/src/sync/map.rs` (puro) e `game/ue_bridge/map.rs` (jogo) ([mod-runtime.md](mod-runtime.md)).
+- Mod: `crates/arcantia-mod/src/sync/map.rs` (puro) e `game/ue_bridge/map.rs` (jogo) ([mod-runtime.md](mod-runtime.md)).
 - Exemplo comentado: [`config/mapa/exemplo.toml`](../config/mapa/exemplo.toml) (vai para `modelos/mapa` no
   pacote do servidor). Guia curto para o dono: [`config/mapa/README.md`](../config/mapa/README.md).
 
@@ -55,7 +55,7 @@ alcance (ou que não há) e qual é o destino, nos campos, no editor e nesta tab
 | Renascer | a zona que vale onde o jogador caiu (a de maior prioridade) | `radius` ou `size` da zona (no plano) | 1. `respawn` da zona (giro: o de antes); 2. `[[player_spawn]]` padrão (com o `yaw` dele); 3. `[gameplay] respawn_point` (giro: o de antes); 4. onde caiu | ao reaparecer depois de derrotado | `Respawned` (não `Teleported`) | **não** (use `playerDied`) |
 | Nascimento (`[[player_spawn]]`) | — | — | `position` + `yaw` do ponto padrão | personagem **novo** (sem posição gravada), ao entrar | `Welcome.character.spawn` | não |
 | Painel (aba Mapa → Ao vivo → **Teleportar ▾**, ou clique direito → "Teleportar jogador para cá") | onde o jogador está | — | o centro da vista ou o ponto clicado (com a altura atual do jogador), a **origem** da entrada selecionada (com o giro dela) ou o **destino** da entrada selecionada | na hora (`ServerHandle::teleport_player`) | `Teleported`, "editor do mapa" | sim |
-| Mod (`player.teleport`, `hlmp.map.teleport`; permissão `map`) | onde o jogador está (`player.position`) | — (o mod pode conferir um alcance próprio) | `x, y, z` + `yaw` passados pelo mod | na hora | `Teleported`, "Teleporte do servidor" | sim |
+| Mod (`player.teleport`, `arcantia.map.teleport`; permissão `map`) | onde o jogador está (`player.position`) | — (o mod pode conferir um alcance próprio) | `x, y, z` + `yaw` passados pelo mod | na hora | `Teleported`, "Teleporte do servidor" | sim |
 
 - Levar um jogador à **origem** de um teleporte do mapa (painel, mod) não o dispara: depois de qualquer teleporte ele
   fica "desarmado" até sair de todas as áreas.
@@ -96,7 +96,7 @@ O destino é sempre decidido pelo **servidor**: ele muda a posição que conhece
 | `tags` | `[]` | marcadores livres (organização no editor, filtros dos mods) |
 
 O servidor só confere o **formato** de `archetype` (`validate::class_name`). Se a classe não existir no jogo, o mod
-registra e não cria o objeto. Para descobrir classes: `cargo run -p sdk-gen -- find <regex>`, o console de
+registra e não cria o objeto. Para descobrir classes: `cargo run -p arcantia-sdk-gen -- find <regex>`, o console de
 desenvolvimento do mod (`near`, `classes`) ou a importação do editor.
 
 #### Portas (`[object.door]`)
@@ -113,7 +113,7 @@ Regras (`world/map/doors.rs`):
 
 - Interagir **abre** a porta fechada e **fecha** a aberta. Qualquer um perto fecha.
 - **Porta trancada**: abre para quem tem a `key_item` e o nível. Sem `key_item`, basta o `level_required`. Trancada
-  sem chave e sem nível só abre por um mod (`hlmp.map.setDoor`) ou pelo painel.
+  sem chave e sem nível só abre por um mod (`arcantia.map.setDoor`) ou pelo painel.
 - **Abrir com a chave não destranca.** Ao fechar (pela mão de alguém ou por `auto_close_secs`) a porta volta a ficar
   trancada. Quem tira a tranca é um mod (`setDoor(id, "closed")`) ou uma nova publicação do mapa.
 - Recusa vira `Notice` em pt-BR: "Trancada: precisa de Chave da Torre.", "Trancada: precisa do nível 10.",
@@ -320,7 +320,7 @@ sequenceDiagram
 
 ### Teleporte e janela de graça
 
-Teleporte do mapa, viagem rápida, painel (`ServerHandle::teleport_player`) e mods (`hlmp.map.teleport`,
+Teleporte do mapa, viagem rápida, painel (`ServerHandle::teleport_player`) e mods (`arcantia.map.teleport`,
 `player.teleport`) passam por `World::teleport`. O **renascer** (`World::respawn`) faz os passos 1, 3 e 4 do mesmo
 jeito, mas no lugar do passo 2 manda `Respawned` a quem está perto (o mod local também põe o personagem no ponto) e
 não gera o evento `teleported` dos mods.
@@ -358,7 +358,7 @@ Nada é recalculado para todos a cada tick (`world/map/mod.rs`, `map_tick`):
 | Objetos visíveis | ~4 Hz por jogador, espalhados pelos ticks | só quem andou, com a grade (célula = metade da distância de visão); lotes limitados; sem tabelas de hash (listas ordenadas) |
 | Portas que fecham sozinhas, baús que renascem | 1 Hz | só os que estão abertos/saqueados |
 
-Medição (`cargo test --release -p hlmp-server map_tick_cost -- --nocapture`): ~20 mil objetos, 50 teleportes, 50
+Medição (`cargo test --release -p arcantia-server map_tick_cost -- --nocapture`): ~20 mil objetos, 50 teleportes, 50
 pontos de viagem, 50 zonas e 200 jogadores andando a 30 m/s, 3 s de ticks a 20 Hz; o teste imprime o tempo de
 publicar e o tempo médio e o pior do `map_tick`. O caso é pesado de propósito (um objeto a cada 10 m: ~1.500 no raio
 de cada jogador, todos andando e recebendo lotes o tempo todo). Na máquina de desenvolvimento, compartilhada com
@@ -366,8 +366,8 @@ outras compilações: publicar ~50 ms; tick ~5 ms de média em release (~100–1
 
 ## Mods
 
-`hlmp.map.teleport(player, x, y, z, yaw)`, `player.teleport(x, y, z, yaw)` e `hlmp.map.setDoor(id, state)` exigem a
-permissão `map`; `hlmp.map.objects()` e `hlmp.map.zoneOf(player)` só leem. Eventos: `doorChanged`, `chestOpened`,
+`arcantia.map.teleport(player, x, y, z, yaw)`, `player.teleport(x, y, z, yaw)` e `arcantia.map.setDoor(id, state)` exigem a
+permissão `map`; `arcantia.map.objects()` e `arcantia.map.zoneOf(player)` só leem. Eventos: `doorChanged`, `chestOpened`,
 `teleported`, `zoneEntered`, `zoneLeft`, `waypointDiscovered`. Detalhes em [mods.md](mods.md#mapa-do-servidor).
 
 No teleporte de um mod, a **origem** é a posição atual do jogador (`player.position`), não há **alcance** (o servidor
@@ -390,12 +390,12 @@ não confere distância nenhuma; o mod confere a sua, se quiser) e o **destino**
 Sem o jogo (banco em memória):
 
 ```bash
-cargo test -p hlmp-server map                 # unitários (grade, diff, zonas, portas, baús, teleporte, graça)
-cargo test -p hlmp-server --test map          # porta, baú, teleporte, viagem rápida (com e sem arrival), zona segura, republicação, mods
-cargo test -p hlmp-server shipped_example     # config/mapa é válido contra config/content
+cargo test -p arcantia-server map                 # unitários (grade, diff, zonas, portas, baús, teleporte, graça)
+cargo test -p arcantia-server --test map          # porta, baú, teleporte, viagem rápida (com e sem arrival), zona segura, republicação, mods
+cargo test -p arcantia-server shipped_example     # config/mapa é válido contra config/content
 ```
 
-`tests/map.rs` sobe um servidor real (`testkit.rs`) e clientes reais (`hlmp-net`) e publica o mapa como o editor faz
+`tests/map.rs` sobe um servidor real (`testkit.rs`) e clientes reais (`arcantia-net`) e publica o mapa como o editor faz
 (`ServerHandle::apply_map`).
 
 No jogo real (skill `game-testing`, servidor de teste com banco em memória e `map_dir = "config/mapa"` ou uma pasta

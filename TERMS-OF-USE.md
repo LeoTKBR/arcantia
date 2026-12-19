@@ -10,10 +10,10 @@ These terms describe Arcantia, its intended purpose and the responsibilities of 
 
 Arcantia is an independent mod and toolset for creating and managing multiplayer servers for Hogwarts Legacy. It consists of:
 
-- Dedicated server (`hlmp-server`): shared world, accounts, characters, rules, combat, content and server mods.
-- Host dashboard (`hlmp-host`): graphical interface for starting, configuring, moderating and monitoring servers.
-- Launcher (`hlmp-launcher`): account and character creation, launching the game through its store and activating the mod.
-- Client mod (`hlmp_mod.dll`): a component loaded into the installed game to connect to the selected server.
+- Dedicated server (`arcantia-server`): shared world, accounts, characters, rules, combat, content and server mods.
+- Host dashboard (`arcantia-host`): graphical interface for starting, configuring, moderating and monitoring servers.
+- Launcher (`arcantia-launcher`): account and character creation, launching the game through its store and activating the mod.
+- Client mod (`arcantia_mod.dll`): a component loaded into the installed game to connect to the selected server.
 
 These components operate on top of the user's installed official game. Arcantia is neither the game nor its client and does not supply, sell or distribute the game, its executables, .pak files, models, textures, audio, text or other game content.
 

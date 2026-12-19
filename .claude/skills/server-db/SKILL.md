@@ -1,9 +1,9 @@
 ---
 name: server-db
-description: Banco do servidor HLMP (MySQL via sqlx 0.9 e o equivalente em memória). Use ao criar tabela, coluna ou índice, ao gravar ou consultar dado novo de conta/personagem/progresso/mod, ao mexer em crates/hlmp-server/migrations ou src/db/, ou ao guardar algo sensível (senha, token, IP, convite).
+description: Banco do servidor ARCANTIA (MySQL via sqlx 0.9 e o equivalente em memória). Use ao criar tabela, coluna ou índice, ao gravar ou consultar dado novo de conta/personagem/progresso/mod, ao mexer em crates/arcantia-server/migrations ou src/db/, ou ao guardar algo sensível (senha, token, IP, convite).
 ---
 
-# Banco do servidor (`crates/hlmp-server/src/db`, `migrations/`)
+# Banco do servidor (`crates/arcantia-server/src/db`, `migrations/`)
 
 O servidor é a fonte de verdade: conta, personagem, posição, XP, inventário e o que os mods guardam vêm do
 banco. Há dois bancos com a mesma API (`Store`):
@@ -13,14 +13,14 @@ banco. Há dois bancos com a mesma API (`Store`):
 | `Store::MySql(pool)` | produção (`mode = "managed"`, o padrão, ou MySQL externo) | SQL em `src/db/<domínio>.rs` |
 | `Store::Memory(Arc<Mutex<MemoryDb>>)` | testes e servidor de teste (`mode = "memory"`) | `MemoryDb` em `src/db/mod.rs` |
 
-Regras completas: [crates/hlmp-server/migrations/README.md](../../../crates/hlmp-server/migrations/README.md).
+Regras completas: [crates/arcantia-server/migrations/README.md](../../../crates/arcantia-server/migrations/README.md).
 
 ## Regras que não se negociam
 
 1. **Migração aplicada nunca se edita**, nem comentário, nem espaço. O sqlx guarda o checksum em
    `_sqlx_migrations` e o servidor do dono **não inicia** se um arquivo aplicado mudar. O hook `guard.mjs`
    bloqueia `Edit`/`Write` em migração que já está no git. Mudança de esquema = arquivo novo com o próximo
-   número livre (hoje `0015_<nome-em-pt>.sql`; confira com `ls crates/hlmp-server/migrations`).
+   número livre (hoje `0015_<nome-em-pt>.sql`; confira com `ls crates/arcantia-server/migrations`).
 2. **SQL estático.** `sqlx::query("...")` com literal; nada de `format!`/concatenação para montar consulta
    (o sqlx 0.9 recusa, e seria injeção). Variação vira `.bind(...)` ou consultas separadas.
 3. **Toda tabela nova tem equivalente em `MemoryDb`** e os dois braços (`Self::MySql` / `Self::Memory`) em
@@ -41,7 +41,7 @@ Regras completas: [crates/hlmp-server/migrations/README.md](../../../crates/hlmp
 
 ## Receita: dado novo persistido
 
-1. **Migração** `crates/hlmp-server/migrations/00NN_<nome>.sql` (comentários em pt-BR):
+1. **Migração** `crates/arcantia-server/migrations/00NN_<nome>.sql` (comentários em pt-BR):
    ```sql
    -- 0015: títulos conquistados (exemplo). Diga para que serve e de onde vem cada dado.
 
@@ -64,7 +64,7 @@ Regras completas: [crates/hlmp-server/migrations/README.md](../../../crates/hlmp
 4. **`MemoryDb`**: campo novo em `src/db/mod.rs` com o mesmo comportamento (unicidade, ordem, cascata ao
    apagar a conta, se a API apaga contas).
 5. **Teste** em `src/db/tests.rs` dentro de `exercise(store)`: assim ele roda contra a memória sempre e
-   contra MySQL real quando `HLMP_TEST_MYSQL_URL` existe. Só teste comportamento novo.
+   contra MySQL real quando `ARCANTIA_TEST_MYSQL_URL` existe. Só teste comportamento novo.
 6. **Ligação com o mundo**: variante nova em `PersistCmd` + braço no `persist_loop`; para carregar no login,
    siga o caminho de `progress`/`inventory` (carrega fora do ator e entrega ao mundo por comando).
 7. Opção nova de retenção/limpeza no `server.toml`? Siga a regra de configuração do `CLAUDE.md` (modelo
@@ -74,17 +74,17 @@ Regras completas: [crates/hlmp-server/migrations/README.md](../../../crates/hlmp
 
 ```bash
 cargo fmt --all
-cargo clippy -p hlmp-server --all-targets -- -D warnings
-cargo test -p hlmp-server                      # memória (sempre)
-HLMP_TEST_MYSQL_URL=mysql://usuario:senha@127.0.0.1:3307/hlmp_test cargo test -p hlmp-server db::tests
-HLMP_TEST_MANAGED_MYSQL=1 cargo test -p hlmp-server managed   # sobe/desliga o mysqld gerenciado
+cargo clippy -p arcantia-server --all-targets -- -D warnings
+cargo test -p arcantia-server                      # memória (sempre)
+ARCANTIA_TEST_MYSQL_URL=mysql://usuario:senha@127.0.0.1:3307/arcantia_test cargo test -p arcantia-server db::tests
+ARCANTIA_TEST_MANAGED_MYSQL=1 cargo test -p arcantia-server managed   # sobe/desliga o mysqld gerenciado
 ```
 
 - O teste com MySQL real é o único que prova a migração (sintaxe, FK, tipos). Sem um MySQL de teste à mão,
   diga no relatório: "migração não aplicada contra MySQL real".
 - Use um banco **de teste**, nunca o do dono (`builds\server\data`). Credenciais não vão para arquivo
   versionado nem para o relatório.
-- `hlmp-host` depende do servidor: se a API do `Store` usada pelo painel mudou, rode `cargo test -p hlmp-host`.
+- `arcantia-host` depende do servidor: se a API do `Store` usada pelo painel mudou, rode `cargo test -p arcantia-host`.
 
 ## Armadilhas
 
@@ -94,7 +94,7 @@ HLMP_TEST_MANAGED_MYSQL=1 cargo test -p hlmp-server managed   # sobe/desliga o m
   (foi preciso corrigir em `0012_xp_de_abate_64_bits.sql`).
 - Consulta que lista muito (chat, auditoria): pagine (`before_id` + `limit`) e apague em lotes
   (`PURGE_BATCH`), para não segurar a tabela.
-- Mod do servidor guarda dados com `hlmp.storage` (`mod_storage`), não com tabela própria: ver a skill
+- Mod do servidor guarda dados com `arcantia.storage` (`mod_storage`), não com tabela própria: ver a skill
   `server-mods`.
 
 ## Checklist de pronto
@@ -104,4 +104,4 @@ HLMP_TEST_MANAGED_MYSQL=1 cargo test -p hlmp-server managed   # sobe/desliga o m
 - [ ] Braços MySQL **e** memória; `MemoryDb` com o mesmo comportamento.
 - [ ] Sensível com hash/cifra; nada de IP, e-mail ou token em log.
 - [ ] Escrita via `PersistCmd`, sem banco dentro do ator.
-- [ ] fmt, clippy e `cargo test -p hlmp-server` ok; MySQL real testado ou declarado como não testado.
+- [ ] fmt, clippy e `cargo test -p arcantia-server` ok; MySQL real testado ou declarado como não testado.

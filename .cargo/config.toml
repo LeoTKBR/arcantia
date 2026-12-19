@@ -1,11 +1,14 @@
+[build]
+target-dir = "builds/target"
+
 [alias]
-# Gera crates/hlmp-sdk/src/generated.rs a partir do dump (sdk/headers-1613387) + sdk/bindings.toml
-sdk-gen = "run -q -p sdk-gen -- generate"
+# Gera crates/arcantia-sdk/src/generated.rs a partir do dump (sdk/headers-1613387) + sdk/bindings.toml
+sdk-gen = "run -q -p arcantia-sdk-gen -- generate"
 # Falha se generated.rs estiver desatualizado
-sdk-check = "run -q -p sdk-gen -- generate --check"
+sdk-check = "run -q -p arcantia-sdk-gen -- generate --check"
 # Mostra uma classe do jogo com toda a cadeia de herança: cargo sdk-inspect Biped_Player
-sdk-inspect = "run -q -p sdk-gen -- inspect"
+sdk-inspect = "run -q -p arcantia-sdk-gen -- inspect"
 # Build da DLL do mod e do launcher (apenas Windows)
-build-client = "build --release -p hlmp-mod -p hlmp-launcher"
+build-client = "build --release -p arcantia-mod -p arcantia-launcher"
 # Lint do workspace inteiro
 ci-check = "clippy --workspace --all-targets -- -D warnings"

@@ -1,12 +1,12 @@
 ---
 name: server-mods
-description: Mods do servidor em JavaScript (QuickJS) instalados pelo dono: API hlmp, eventos, permissões, limites, hlmp.storage e a camada compatível de package.json. Use ao escrever ou corrigir um mod em config/mods ou mods/, ao acrescentar uma função, evento ou permissão à API (crates/hlmp-server/src/mods, js/api.js, js/compat.js), ao mexer na aba Mods do painel, ou quando pedirem para "portar um recurso de outra plataforma".
+description: Mods do servidor em JavaScript (QuickJS) instalados pelo dono: API arcantia, eventos, permissões, limites, arcantia.storage e a camada compatível de package.json. Use ao escrever ou corrigir um mod em config/mods ou mods/, ao acrescentar uma função, evento ou permissão à API (crates/arcantia-server/src/mods, js/api.js, js/compat.js), ao mexer na aba Mods do painel, ou quando pedirem para "portar um recurso de outra plataforma".
 ---
 
 # Mods do servidor (JavaScript)
 
 Guia do autor e da API: [docs/mods.md](../../../docs/mods.md) (atualize junto). Decisões:
-[ADR 0015](../../../docs/adr/0015-mods-do-servidor.md). Exemplos: `config/mods/boas-vindas` (formato HLMP) e
+[ADR 0015](../../../docs/adr/0015-mods-do-servidor.md). Exemplos: `config/mods/boas-vindas` (formato ARCANTIA) e
 `config/mods/exemplo-compativel` (`package.json`, só com `compat = true`).
 
 ## Arquitetura (não quebre)
@@ -17,12 +17,12 @@ Guia do autor e da API: [docs/mods.md](../../../docs/mods.md) (atualize junto). 
 | Permissões | `src/mods/permissions.rs` | `Permission` (`chat`, `chat.filter`, `commands`, `world`, `items`, `npcs`, `players.kick`, `storage`, `map`) + teto do dono em `[mods.permissions]` |
 | Motor | `src/mods/engine.rs` | um runtime QuickJS por mod, limite de tempo (`time_limit_ms`) e memória (`memory_mb`) |
 | Thread dos mods | `src/mods/manager.rs` | eventos → `dispatch`; operações de `rawHost` (`world_request`, `storage_request`...) |
-| API JS | `src/mods/js/api.js` | objeto `hlmp`; a única saída é `rawHost(op, json)` (via `host(op, args)`) |
-| Camada compatível | `src/mods/js/compat.js` | nomes do formato `package.json` sobre a API `hlmp`, **escrita do zero** |
+| API JS | `src/mods/js/api.js` | objeto `arcantia`; a única saída é `rawHost(op, json)` (via `host(op, args)`) |
+| Camada compatível | `src/mods/js/compat.js` | nomes do formato `package.json` sobre a API `arcantia`, **escrita do zero** |
 | Lado do mundo | `src/world/mods.rs` | `ModEvent` (mundo → mods, `try_send`), `ModAction`/`ModReply` (pedido → resposta) conferidos em `World::mod_action` |
-| Armazenamento | `src/mods/storage.rs`, `db/mods.rs`, migração `0013_mods.sql` | `hlmp.storage` com cópia em memória e gravação em fila |
-| Painel | `crates/hlmp-host/src/mods.rs` | aba Mods: estado, erros, ligar/desligar, recarregar |
-| Testes | `crates/hlmp-server/tests/mods.rs` + `#[cfg(test)]` em `mods/` | |
+| Armazenamento | `src/mods/storage.rs`, `db/mods.rs`, migração `0013_mods.sql` | `arcantia.storage` com cópia em memória e gravação em fila |
+| Painel | `crates/arcantia-host/src/mods.rs` | aba Mods: estado, erros, ligar/desligar, recarregar |
+| Testes | `crates/arcantia-server/tests/mods.rs` + `#[cfg(test)]` em `mods/` | |
 
 Regras: o mundo **nunca espera** um mod (eventos por `try_send`; só o chat espera até 0,5 s se alguém ouve `chat`).
 Pedidos dos mods entram como `WorldCmd::Mod` e são **conferidos como entrada de fora** (limites, itens e criaturas que
@@ -31,7 +31,7 @@ seguem.
 
 ## Receita: função nova na API
 
-Exemplo real para copiar: `player.teleport(x, y, z)` / `hlmp.map.teleport(...)` (mapa v6): `api.js` chama
+Exemplo real para copiar: `player.teleport(x, y, z)` / `arcantia.map.teleport(...)` (mapa v6): `api.js` chama
 `host("map.teleport", ...)` → `manager.rs` mapeia para `(Some(Permission::Map), ModAction::Teleport { .. })` →
 `world/mods.rs` confere e teleporta.
 
@@ -50,7 +50,7 @@ Exemplo real para copiar: `player.teleport(x, y, z)` / `hlmp.map.teleport(...)` 
 6. **Docs**: tabela de `docs/mods.md` (função, permissão, exemplo) e seção 6 do
    [INSTRUCTIONS.md](../../../INSTRUCTIONS.md) (o manual do dono: API por grupo, eventos, permissões e, se mudou o que
    um mod pode fazer com outro, "mods de mods"; tire de "Ainda não é possível" o que passou a existir).
-7. Camada compatível só se o nome existir no formato `package.json`: implemente em `compat.js` sobre a API `hlmp`.
+7. Camada compatível só se o nome existir no formato `package.json`: implemente em `compat.js` sobre a API `arcantia`.
 
 ## O que um mod nunca ganha
 
@@ -63,19 +63,19 @@ Exemplo real para copiar: `player.teleport(x, y, z)` / `hlmp.map.teleport(...)` 
 A camada `compat.js` é **escrita do zero**. **Nunca** copie código, comentários, tipagens (`.d.ts`) ou exemplos de
 terceiros, nem ponha recursos deles no repositório (`config/mods` só tem exemplos nossos). Distribuir ou recomendar
 recursos de outras plataformas fica fora do projeto: a licença de cada um é responsabilidade de quem instala. Ao
-"portar" algo, reescreva a ideia com a API `hlmp`, sem colar o original.
+"portar" algo, reescreva a ideia com a API `arcantia`, sem colar o original.
 
 ## Testar
 
 ```bash
-cargo test -p hlmp-server mods                 # unidade + tests/mods.rs
+cargo test -p arcantia-server mods                 # unidade + tests/mods.rs
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-game/test-server.ps1 start -Fresh -Mods
 ```
 
-No painel (`cargo run -p hlmp-host -- --config <server.toml>`), aba Mods: estado, permissões, último erro, recarregar.
+No painel (`cargo run -p arcantia-host -- --config <server.toml>`), aba Mods: estado, permissões, último erro, recarregar.
 
 ## Checklist
 
 - [ ] `api.js` + `manager.rs` (permissão) + `ModAction` conferido + `docs/mods.md` + `INSTRUCTIONS.md` (seção 6).
 - [ ] Nenhum dado pessoal exposto; nenhum código de terceiros.
-- [ ] Teste com e sem permissão; fmt, clippy e `cargo test -p hlmp-server`.
+- [ ] Teste com e sem permissão; fmt, clippy e `cargo test -p arcantia-server`.

@@ -2,7 +2,7 @@
   "name": "exemplo-compativel",
   "version": "1.0.0",
   "description": "Exemplo mínimo no formato package.json com bloco mafiahub",
-  "author": "HLMP",
+  "author": "ARCANTIA",
   "mafiahub": {
     "serverScripts": ["server/main.js"]
   }

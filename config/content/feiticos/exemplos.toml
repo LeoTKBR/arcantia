@@ -3,7 +3,7 @@
 # O jogador lança o feitiço normalmente no jogo; o mod reconhece qual foi pelo `effect` e relata ao
 # servidor, que confere recarga, nível, alcance e regras de PvP e decide o dano ou a cura com os
 # números daqui. `effect` é a classe do feitiço no jogo (confirmada no dump: Phoenix.<Nome>SpellTool).
-# Para procurar outras: cargo run -p sdk-gen -- find "SpellTool"
+# Para procurar outras: cargo run -p arcantia-sdk-gen -- find "SpellTool"
 #
 # Máximo de 64 feitiços (todos vão para o jogador ao entrar).
 

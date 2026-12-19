@@ -9,7 +9,7 @@ dumper no estilo *UnrealDumper*. Serve de **referência** para o gerador `tools/
 | `headers/` | dump antigo, para consulta: 7.380 headers: 21.800 classes/structs e 2.615 enums, com offsets, tamanhos e assinaturas de funções | sim (18 MB) |
 | `dumps/NamesDump.txt` | Dump do FNamePool (GNames) | não |
 | `dumps/ObjectsDump_0*.txt` | Dump do GObjects com endereços de uma sessão específica | não |
-| `bindings.toml` | Lista de tipos que o gerador expõe em `crates/hlmp-sdk` | sim |
+| `bindings.toml` | Lista de tipos que o gerador expõe em `crates/arcantia-sdk` | sim |
 
 Os dumps (~230 MB) ficam fora do git porque são grandes e presos a uma execução do jogo. Guarde-os
 localmente em `sdk/dumps/` se precisar consultá-los.

@@ -14,9 +14,9 @@ atualize-a junto). Decisão: [ADR 0010](../../../docs/adr/0010-saves-e-conteudo.
 |---|---|
 | Exemplos versionados | `config/content/{criaturas,npcs,spawns,itens,feiticos}/*.toml` |
 | Pasta do dono | `content_dir` do `server.toml` (padrão `content`, ao lado dele); todos os `.toml`, recursivo |
-| Modelo (serde) | `crates/hlmp-server/src/content/model.rs` (`[[creature]]`, `[[npc]]`, `[[spawn]]`, `[[item]]`, `[[spell]]`) |
-| Validação | `crates/hlmp-server/src/content/validate.rs` (testes em `content/tests.rs`) |
-| Carga | `crates/hlmp-server/src/content/mod.rs` → `ContentPack` (validado antes de tudo em `Host::start`) |
+| Modelo (serde) | `crates/arcantia-server/src/content/model.rs` (`[[creature]]`, `[[npc]]`, `[[spawn]]`, `[[item]]`, `[[spell]]`) |
+| Validação | `crates/arcantia-server/src/content/validate.rs` (testes em `content/tests.rs`) |
+| Carga | `crates/arcantia-server/src/content/mod.rs` → `ContentPack` (validado antes de tudo em `Host::start`) |
 | Uso | `world/entities.rs` (spawns, IA), `world/combat.rs` (feitiços, dano), `world/economy.rs` (lojas, saque), `world/progression.rs` (XP) |
 | No cliente | `Welcome.spells`, `EntityInfo.archetype` (classe do jogo), catálogo de itens |
 
@@ -29,15 +29,15 @@ atualize-a junto). Decisão: [ADR 0010](../../../docs/adr/0010-saves-e-conteudo.
 - Item citado em `loot`/`shop` sem `[[item]]` vira item implícito com aviso no log.
 - Limites que vão inteiros para o jogador: até 256 itens e 64 feitiços (cabem no `Welcome`).
 - **Recarga:** o conteúdo é lido ao iniciar; mudou, reinicie o servidor (pelo painel: Parar/Iniciar). Criaturas
-  criadas por mods usam as definições carregadas (`hlmp.world.spawnEntity`). Spawns também podem vir do mapa
+  criadas por mods usam as definições carregadas (`arcantia.world.spawnEntity`). Spawns também podem vir do mapa
   (`[[spawn]]` em `mapa/`, mesmo formato; skill `map-system`), publicados sem reiniciar.
 
 ## `archetype` e `effect`: classes do jogo
 
 - `archetype` (criaturas, NPCs) é a classe com `_C` (`BP_Troll_Forest_C`); pessoas aceitam `Classe:Personagem`.
 - `effect` (feitiços) é a classe nativa (`ConfringoSpellTool`). Não use `EpiskeySpellTool` (o jogo não deixa lançar).
-- **Confirme no dump** antes de usar: `cargo run -p sdk-gen -- find "BP_Wolf" --limit 200`,
-  `cargo run -p sdk-gen -- find "SpellTool"` (skill `sdk-dump`). Blueprint que não está no dump novo pode estar no
+- **Confirme no dump** antes de usar: `cargo run -p arcantia-sdk-gen -- find "BP_Wolf" --limit 200`,
+  `cargo run -p arcantia-sdk-gen -- find "SpellTool"` (skill `sdk-dump`). Blueprint que não está no dump novo pode estar no
   antigo (`--headers sdk/headers`) e precisa ser confirmado no jogo.
 - Nome errado: o servidor sobe, mas a criatura não aparece e o `mod.log` diz qual modelo faltou.
 
@@ -48,15 +48,15 @@ atualize-a junto). Decisão: [ADR 0010](../../../docs/adr/0010-saves-e-conteudo.
 3. Uso no mundo (`world/*`), sem IO e sem `Mutex`; se o cliente precisa saber, siga a skill
    `server-to-client-system` (protocolo, mod).
 4. Exemplo em `config/content/...` e tabela em `config/content/README.md`.
-5. Se o dono ajusta pelo painel, `crates/hlmp-host` (hoje o conteúdo é só por arquivo).
-6. `cargo test -p hlmp-server` (e `-p hlmp-protocol` se mexeu em tipos do protocolo).
+5. Se o dono ajusta pelo painel, `crates/arcantia-host` (hoje o conteúdo é só por arquivo).
+6. `cargo test -p arcantia-server` (e `-p arcantia-protocol` se mexeu em tipos do protocolo).
 7. Seção 4 do [INSTRUCTIONS.md](../../../INSTRUCTIONS.md) (o manual do dono): campo na tabela do tipo, exemplo que
    valida e, se for o caso, tire de "Ainda não é possível" o que passou a existir.
 
 ## Testar com o jogo
 
 `tools/dev-game/test-server.ps1 start` copia `config/content` para a pasta de teste. Para mexer só no teste, edite a
-cópia em `%TEMP%\hlmp-teste\content` e reinicie (`stop` + `start`, sem `-Fresh`). Para achar uma posição: aba
+cópia em `%TEMP%\arcantia-teste\content` e reinicie (`stop` + `start`, sem `-Fresh`). Para achar uma posição: aba
 Jogadores do painel (metros × 100) ou `hl.py "call Biped_Player K2_GetActorLocation"`.
 
 ## Checklist

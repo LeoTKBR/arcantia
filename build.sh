@@ -1,7 +1,7 @@
 #!/bin/sh
 # ===========================================================================
-#  HLMP - build do SERVIDOR para Linux (x86_64): só o hlmp-server (console).
-#  Sem painel (hlmp-host), sem launcher e sem mod: esses são só para Windows.
+#  ARCANTIA - build do SERVIDOR para Linux (x86_64): só o arcantia-server (console).
+#  Sem painel (arcantia-host), sem launcher e sem mod: esses são só para Windows.
 #
 #  Uso:
 #    ./build.sh                  compila em release e monta builds/server-linux
@@ -11,23 +11,23 @@
 #                                database.mode = "external" ou database.mysql_dir)
 #    ./build.sh --mysql-only     só prepara o MySQL no cache (não precisa do Rust)
 #    ./build.sh --no-build       não compila: usa o binário já existente em
-#                                target/release (ou $CARGO_TARGET_DIR/release)
-#    ./build.sh --mysql-cache <pasta>   cache do MySQL (padrão: .cache/mysql-linux)
+#                                builds/target/release (ou $CARGO_TARGET_DIR/release)
+#    ./build.sh --mysql-cache <pasta>   cache do MySQL (padrão: builds/cache/mysql-linux)
 #    ./build.sh --out <pasta>           pasta de saída (padrão: builds)
 #
 #  Saída:
-#    builds/server-linux/   hlmp-server + server.toml + content/ + mapa/ + mysql/ + scripts
+#    builds/server-linux/   arcantia-server + server.toml + content/ + mapa/ + mysql/ + scripts
 #                           + LICENSE-MIT, LICENSE-APACHE, TERMOS-DE-USO.md, AVISO-LEGAL.md
 #                           -> data/, mods/, server.toml, content/ e mapa/ já existentes são PRESERVADOS
-#    builds/hlmp-server-<versão>-linux-x86_64.tar.gz   pacote limpo, sem dados
+#    builds/arcantia-server-<versão>-linux-x86_64.tar.gz   pacote limpo, sem dados
 #
 #  MySQL Community Server 8.4 (tarball oficial "Linux - Generic, glibc 2.28, minimal"):
-#  baixado uma vez para .cache/mysql-linux (fora do git), conferido por SHA-256 e
+#  baixado uma vez para builds/cache/mysql-linux (fora do git), conferido por SHA-256 e
 #  reduzido ao necessário. Variáveis opcionais:
-#    HLMP_MYSQL_TARBALL=/caminho/mysql-8.4.11-linux-glibc2.28-x86_64-minimal.tar.xz
-#    HLMP_MYSQL_CACHE=/pasta          outro cache
-#    HLMP_MYSQL_MIRROR=https://...    baixa <espelho>/<arquivo> (o SHA-256 é conferido)
-#    HLMP_MIN_FREE_MB=N               espaço livre exigido (padrão 900)
+#    ARCANTIA_MYSQL_TARBALL=/caminho/mysql-8.4.11-linux-glibc2.28-x86_64-minimal.tar.xz
+#    ARCANTIA_MYSQL_CACHE=/pasta          outro cache
+#    ARCANTIA_MYSQL_MIRROR=https://...    baixa <espelho>/<arquivo> (o SHA-256 é conferido)
+#    ARCANTIA_MIN_FREE_MB=N               espaço livre exigido (padrão 900)
 #
 #  Este arquivo precisa de finais de linha LF (ver .gitattributes).
 # ===========================================================================
@@ -36,12 +36,12 @@ set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 RUN_CHECKS=0
-MAKE_TAR=1
+MAKE_TAR=0
 WITH_MYSQL=1
 MYSQL_ONLY=0
 DO_BUILD=1
 OUT="$ROOT/builds"
-MYSQL_CACHE="${HLMP_MYSQL_CACHE:-$ROOT/.cache/mysql-linux}"
+MYSQL_CACHE="${ARCANTIA_MYSQL_CACHE:-$ROOT/builds/cache/mysql-linux}"
 
 MYSQL_VERSION=8.4.11
 MYSQL_NAME="mysql-$MYSQL_VERSION-linux-glibc2.28-x86_64-minimal"
@@ -56,16 +56,17 @@ warn() { printf '[AVISO] %s\n' "$*" >&2; }
 
 usage() {
     cat <<'EOF'
-Uso: ./build.sh [--check] [--no-tar] [--no-mysql] [--mysql-only] [--no-build]
+Uso: ./build.sh [--check] [--tar] [--no-tar] [--no-mysql] [--mysql-only] [--no-build]
                 [--mysql-cache <pasta>] [--out <pasta>]
   --check        roda fmt --check, clippy e testes do servidor antes de compilar
+  --tar          gera o .tar.gz para distribuicao (opcional)
   --no-tar       não gera o .tar.gz
   --no-mysql     não baixa nem empacota o MySQL
   --mysql-only   só baixa/confere/extrai/enxuga o MySQL no cache (sem Rust)
-  --no-build     não compila; empacota o binário já existente em target/release
-  --mysql-cache  pasta do cache do MySQL (padrão .cache/mysql-linux; ou HLMP_MYSQL_CACHE)
+  --no-build     não compila; empacota o binário já existente em builds/target/release
+  --mysql-cache  pasta do cache do MySQL (padrão builds/cache/mysql-linux; ou ARCANTIA_MYSQL_CACHE)
   --out          pasta de saída (padrão builds)
-Saída em builds/server-linux e builds/hlmp-server-<versão>-linux-x86_64.tar.gz
+Saída em builds/server-linux e builds/arcantia-server-<versão>-linux-x86_64.tar.gz
 EOF
 }
 
@@ -88,6 +89,7 @@ absolute() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) RUN_CHECKS=1 ;;
+        --tar) MAKE_TAR=1 ;;
         --no-tar) MAKE_TAR=0 ;;
         --no-mysql) WITH_MYSQL=0 ;;
         --mysql-only) MYSQL_ONLY=1 ;;
@@ -132,7 +134,7 @@ sha256_of() {
 
 # check_free <pasta> <MB>
 check_free() {
-    need=${HLMP_MIN_FREE_MB:-$2}
+    need=${ARCANTIA_MIN_FREE_MB:-$2}
     probe=$1
     while [ ! -d "$probe" ]; do probe=$(dirname -- "$probe"); done
     free=$(df -Pm "$probe" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -168,8 +170,8 @@ fill() {
 
 # --- MySQL ------------------------------------------------------------------
 ensure_mysql() {
-    if [ -x "$MYSQL_RUNTIME/bin/mysqld" ] && [ -f "$MYSQL_RUNTIME/hlmp-mysql-version.txt" ] &&
-        [ "$(cat "$MYSQL_RUNTIME/hlmp-mysql-version.txt")" = "$MYSQL_VERSION" ]; then
+    if [ -x "$MYSQL_RUNTIME/bin/mysqld" ] && [ -f "$MYSQL_RUNTIME/arcantia-mysql-version.txt" ] &&
+        [ "$(cat "$MYSQL_RUNTIME/arcantia-mysql-version.txt")" = "$MYSQL_VERSION" ]; then
         info "   Em cache: $MYSQL_RUNTIME"
         return 0
     fi
@@ -181,16 +183,16 @@ ensure_mysql() {
     if [ ! -x "$src/bin/mysqld" ]; then
         tarball="$MYSQL_CACHE/$MYSQL_NAME.tar.xz"
         ours=1
-        if [ -n "${HLMP_MYSQL_TARBALL:-}" ]; then
-            tarball=$HLMP_MYSQL_TARBALL
+        if [ -n "${ARCANTIA_MYSQL_TARBALL:-}" ]; then
+            tarball=$ARCANTIA_MYSQL_TARBALL
             ours=0
-            [ -f "$tarball" ] || { err "HLMP_MYSQL_TARBALL aponta para um arquivo que não existe: $tarball"; return 1; }
+            [ -f "$tarball" ] || { err "ARCANTIA_MYSQL_TARBALL aponta para um arquivo que não existe: $tarball"; return 1; }
         fi
         if [ ! -f "$tarball" ]; then
             check_free "$MYSQL_CACHE" 900 || return 1
             info "   Baixando $MYSQL_NAME.tar.xz (cerca de 80 MB, só na primeira vez)..."
-            if [ -n "${HLMP_MYSQL_MIRROR:-}" ]; then
-                download "$HLMP_MYSQL_MIRROR/$MYSQL_NAME.tar.xz" "$tarball" || tarball=""
+            if [ -n "${ARCANTIA_MYSQL_MIRROR:-}" ]; then
+                download "$ARCANTIA_MYSQL_MIRROR/$MYSQL_NAME.tar.xz" "$tarball" || tarball=""
             else
                 download "https://cdn.mysql.com/Downloads/MySQL-8.4/$MYSQL_NAME.tar.xz" "$tarball" ||
                     download "https://cdn.mysql.com/archives/mysql-8.4/$MYSQL_NAME.tar.xz" "$tarball" ||
@@ -201,7 +203,7 @@ ensure_mysql() {
                 err "       Verifique a conexão com a internet, o proxy e o espaço livre em disco."
                 err "       Ou baixe \"Linux - Generic, glibc 2.28, x86_64, Compressed TAR Archive, Minimal Install\""
                 err "       $MYSQL_VERSION em https://downloads.mysql.com/archives/community/ e rode:"
-                err "         HLMP_MYSQL_TARBALL=/caminho/$MYSQL_NAME.tar.xz ./build.sh"
+                err "         ARCANTIA_MYSQL_TARBALL=/caminho/$MYSQL_NAME.tar.xz ./build.sh"
                 err "       Ou gere sem MySQL: ./build.sh --no-mysql"
                 return 1
             fi
@@ -216,7 +218,7 @@ ensure_mysql() {
                 rm -f "$tarball"
                 err "       O arquivo baixado foi apagado. Rode de novo para baixar outra vez."
             else
-                err "       Confira HLMP_MYSQL_TARBALL: precisa ser $MYSQL_NAME.tar.xz oficial."
+                err "       Confira ARCANTIA_MYSQL_TARBALL: precisa ser $MYSQL_NAME.tar.xz oficial."
             fi
             return 1
         fi
@@ -253,7 +255,9 @@ ensure_mysql() {
         return 1
     fi
     # A marca de versão vai por último: sem ela, a próxima execução refaz tudo.
-    printf '%s\n' "$MYSQL_VERSION" >"$MYSQL_RUNTIME/hlmp-mysql-version.txt"
+    printf '%s\n' "$MYSQL_VERSION" >"$MYSQL_RUNTIME/arcantia-mysql-version.txt"
+    rm -rf "$src"
+    rm -f "$MYSQL_CACHE/$MYSQL_NAME.tar.xz"
     info "   Pronto: $MYSQL_RUNTIME"
 }
 
@@ -285,15 +289,15 @@ if ! have cc && ! have gcc && ! have clang; then
     warn "Nenhum compilador C encontrado (cc/gcc/clang). O aws-lc-rs precisa de um: sudo apt install build-essential cmake"
 fi
 
-# pkgid: "path+file:///.../hlmp-server#0.1.0" ou "...#hlmp-server@0.1.0"
-VERSION=$(cargo pkgid -p hlmp-server 2>/dev/null | sed -e 's/.*#//' -e 's/.*@//') || VERSION=""
+# pkgid: "path+file:///.../arcantia-server#0.1.0" ou "...#arcantia-server@0.1.0"
+VERSION=$(cargo pkgid -p arcantia-server 2>/dev/null | sed -e 's/.*#//' -e 's/.*@//') || VERSION=""
 [ -n "$VERSION" ] || VERSION=dev
-RELEASE="${CARGO_TARGET_DIR:-$ROOT/target}/release"
-TARBALL="$OUT/hlmp-server-$VERSION-linux-x86_64.tar.gz"
+RELEASE="${CARGO_TARGET_DIR:-$ROOT/builds/target}/release"
+TARBALL="$OUT/arcantia-server-$VERSION-linux-x86_64.tar.gz"
 
 info ""
 info "============================================================"
-info "  HLMP $VERSION - servidor Linux"
+info "  ARCANTIA $VERSION - servidor Linux"
 info "============================================================"
 cargo --version
 
@@ -303,21 +307,21 @@ if [ "$RUN_CHECKS" = 1 ]; then
     cargo fmt --all --check || fail
     info ""
     info ">> [2/3] Clippy -D warnings (servidor)"
-    cargo clippy -p hlmp-protocol -p hlmp-net -p hlmp-server --all-targets -- -D warnings || fail
+    cargo clippy -p arcantia-protocol -p arcantia-net -p arcantia-server --all-targets -- -D warnings || fail
     info ""
     info ">> [3/3] Testes do servidor"
-    cargo test -p hlmp-protocol -p hlmp-net -p hlmp-server || fail
+    cargo test -p arcantia-protocol -p arcantia-net -p arcantia-server || fail
 fi
 
 if [ "$DO_BUILD" = 1 ]; then
     info ""
-    info ">> Compilando hlmp-server em release"
-    cargo build --release -p hlmp-server || fail
+    info ">> Compilando arcantia-server em release"
+    cargo build --release -p arcantia-server || fail
 else
     info ""
     info ">> --no-build: usando o binário de $RELEASE"
 fi
-[ -x "$RELEASE/hlmp-server" ] || { err "Binário não encontrado: $RELEASE/hlmp-server"; fail; }
+[ -x "$RELEASE/arcantia-server" ] || { err "Binário não encontrado: $RELEASE/arcantia-server"; fail; }
 
 if [ "$WITH_MYSQL" = 1 ]; then
     info ""
@@ -334,8 +338,8 @@ rm -rf "$STAGE"
 S="$STAGE/server"
 mkdir -p "$S/modelos" || fail
 PKG="$ROOT/packaging/server-linux"
-cp -p "$RELEASE/hlmp-server" "$S/" || fail
-cp "$PKG/iniciar-servidor.sh" "$PKG/hlmp-server.service" "$S/" || fail
+cp -p "$RELEASE/arcantia-server" "$S/" || fail
+cp "$PKG/iniciar-servidor.sh" "$PKG/arcantia-server.service" "$S/" || fail
 fill "$PKG/LEIA-ME.txt" "$S/LEIA-ME.txt" || fail
 # Licenças, termos de uso e aviso legal do projeto (não são do dono: sempre os desta versão).
 for f in AVISO-LEGAL.md TERMOS-DE-USO.md LICENSE-MIT LICENSE-APACHE; do
@@ -352,15 +356,15 @@ cp -R "$ROOT/config/mods" "$S/modelos/mods" || fail
 # Permissões previsíveis (o checkout pode vir de um sistema de arquivos sem bits Unix).
 find "$S" -type d -exec chmod 755 {} + || fail
 find "$S" -type f -exec chmod 644 {} + || fail
-chmod 755 "$S/hlmp-server" "$S/iniciar-servidor.sh" || fail
+chmod 755 "$S/arcantia-server" "$S/iniciar-servidor.sh" || fail
 if [ "$WITH_MYSQL" = 1 ]; then
     cp -RP "$MYSQL_RUNTIME" "$S/mysql" || fail
-    rm -f "$S/mysql/hlmp-mysql-version.txt"
+    rm -f "$S/mysql/arcantia-mysql-version.txt"
 fi
 
 if [ "$MAKE_TAR" = 1 ]; then
     info ">> Compactando"
-    top="hlmp-server-$VERSION-linux-x86_64"
+    top="arcantia-server-$VERSION-linux-x86_64"
     rm -f "$TARBALL"
     mv "$S" "$STAGE/$top"
     tar -C "$STAGE" -czf "$TARBALL" "$top" || fail
@@ -414,7 +418,7 @@ STAGE=""
 
 info ""
 info "============================================================"
-info "  Build concluído com sucesso - HLMP $VERSION (Linux)"
+info "  Build concluído com sucesso - ARCANTIA $VERSION (Linux)"
 info "============================================================"
 info "  Servidor: $PKG_DIR   (./iniciar-servidor.sh; ajuste server.toml)"
 [ "$MAKE_TAR" = 1 ] && info "  Pacote:   $TARBALL"

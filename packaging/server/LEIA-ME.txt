@@ -1,11 +1,11 @@
-HLMP — SERVIDOR (versão @VERSION@)
+ARCANTIA — SERVIDOR (versão @VERSION@)
 ==================================
 
 Um mundo público único: todos os jogadores entram no mesmo mundo (até 1000 por
 padrão, ou o limite que você definir). Não há salas nem lobby.
 
 COMO INICIAR
-  Opção 1 (recomendada): abra hlmp-host.exe -> botão "Iniciar servidor".
+  Opção 1 (recomendada): abra arcantia-host.exe -> botão "Iniciar servidor".
     O painel mostra o endereço para compartilhar, jogadores online, saves,
     regras de PvP e permite editar as configurações.
   Opção 2 (sem interface): iniciar-servidor-console.bat
@@ -23,7 +23,7 @@ COMO INICIAR
 CONFIGURAÇÃO (server.toml)
   Nome, mensagem do dia, número de vagas, cadastro aberto/por convite,
   modo de combate, saves e mundo. O arquivo é comentado linha a linha.
-  Também dá para editar pela aba "Configurações" do hlmp-host.exe.
+  Também dá para editar pela aba "Configurações" do arcantia-host.exe.
 
   Modo de combate ([gameplay] pvp_mode):
     no_pvp        Sem PvP: jogadores não se atacam.
@@ -105,7 +105,7 @@ ATUALIZAR
 
 LICENÇAS
   MySQL Community Server: GPLv2 (mysql\LICENSE).
-  HLMP: MIT ou Apache-2.0, à sua escolha (LICENSE-MIT, LICENSE-APACHE).
+  ARCANTIA: MIT ou Apache-2.0, à sua escolha (LICENSE-MIT, LICENSE-APACHE).
   Termos de uso: TERMOS-DE-USO.md. Aviso legal: AVISO-LEGAL.md.
-  O HLMP não é o jogo e não tem afiliação com a Warner Bros. Games; requer uma
+  O ARCANTIA não é o jogo e não tem afiliação com a Warner Bros. Games; requer uma
   cópia legítima do Hogwarts Legacy.

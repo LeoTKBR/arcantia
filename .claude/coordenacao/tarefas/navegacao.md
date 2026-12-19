@@ -22,7 +22,7 @@ levado (destino)**. Isso entra nos sistemas e nas instruções (`INSTRUCTIONS.md
 2. Validação (`validate_map`): destino dentro de `WORLD_BOUND`; aviso claro quando o destino de um teleporte é igual à
    origem/está dentro do próprio raio (laço) ou ficou em `[0,0,0]` por esquecimento.
 3. Mundo (`world/map/travel.rs` e afins): viagem rápida leva ao destino; teleporte idem; testes.
-4. Editor (`hlmp-host/src/map_editor`): origem (círculo do alcance) e destino (alça + seta) para teleporte **e**
+4. Editor (`arcantia-host/src/map_editor`): origem (círculo do alcance) e destino (alça + seta) para teleporte **e**
    waypoint; botões "origem = posição do jogador" e "destino = posição do jogador"; inspetor com os três grupos
    rotulados Origem / Alcance / Destino.
 5. Docs e exemplo: `docs/map.md`, `config/mapa/exemplo.toml` e README de `config/mapa`, e a seção de navegação do

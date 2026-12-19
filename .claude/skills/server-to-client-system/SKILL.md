@@ -7,8 +7,8 @@ description: Receita ponta a ponta para criar um sistema no SERVIDOR que influen
 
 Princípio: **o servidor é a fonte de verdade e a autoridade**; o cliente só executa e relata. Toda camada abaixo
 existe; pular uma quebra os testes, o desempenho ou a segurança. O mapa do servidor (v6, commit 74e89fb) é o
-exemplo vivo de cada passo: `crates/hlmp-protocol/src/world_map.rs`, `crates/hlmp-server/src/map/`,
-`crates/hlmp-server/src/world/map` (mundo), editor em `crates/hlmp-host/src/map_editor/` e, no mod, `sync/map.rs` +
+exemplo vivo de cada passo: `crates/arcantia-protocol/src/world_map.rs`, `crates/arcantia-server/src/map/`,
+`crates/arcantia-server/src/world/map` (mundo), editor em `crates/arcantia-host/src/map_editor/` e, no mod, `sync/map.rs` +
 `game/ue_bridge/map.rs` (lado do mod ainda sem validação no jogo). Guia do mapa: [docs/map.md](../../../docs/map.md) e skill `map-system`.
 
 ## 0. Desenhe antes de codar
@@ -22,9 +22,9 @@ Responda por escrito (na conversa ou num ADR em `docs/adr/` se for decisão de a
   recarga, permissões).
 - Volume com 1000 jogadores: cabe num quadro? Precisa de lotes? Vai por datagrama?
 
-## 1. Protocolo (`crates/hlmp-protocol`, skill `protocol-change`)
+## 1. Protocolo (`crates/arcantia-protocol`, skill `protocol-change`)
 
-- Tipos próprios (nada de `hlmp-sdk`): ex. `MapObjectInfo`, `NativeRule`, `WaypointInfo` em `world_map.rs`.
+- Tipos próprios (nada de `arcantia-sdk`): ex. `MapObjectInfo`, `NativeRule`, `WaypointInfo` em `world_map.rs`.
 - Variantes novas **no fim** de `ServerMessage`/`ClientMessage` (`messages.rs`), com comentário `// --- vN ---`.
 - Mudança incompatível ⇒ `PROTOCOL_VERSION` + `docs/protocol.md` (tabela e histórico) + teste de roundtrip e de
   tamanho em `codec.rs` (v6: `map_messages_roundtrip_and_fit`).
@@ -40,10 +40,10 @@ Responda por escrito (na conversa ou num ADR em `docs/adr/` se for decisão de a
 | Lista que entra/sai da área de interesse | controle, **em lotes** de até 32 | `EntitiesSpawned`, `MapObjectsSpawned` |
 | Estado contínuo (posição a cada tick) | datagrama `ServerDatagram`, < ~1200 bytes | `Snapshot`, `Entities` |
 
-## 2. Configuração do dono (`crates/hlmp-server`)
+## 2. Configuração do dono (`crates/arcantia-server`)
 
 - Opção no `server.toml` ⇒ campo em `src/config.rs` com validação ao iniciar, comentário pt-BR em
-  `config/server.example.toml` e controle no painel (`crates/hlmp-host/src/settings.rs`, com teste de roundtrip).
+  `config/server.example.toml` e controle no painel (`crates/arcantia-host/src/settings.rs`, com teste de roundtrip).
 - Conteúdo grande (listas, posições) ⇒ arquivos TOML próprios com `deny_unknown_fields` e validação que diz arquivo,
   entrada e campo (padrões: `src/content/`, `src/map/`). O servidor não sobe com erro.
 - Os pacotes nunca sobrescrevem a pasta do dono (skill `release-build`).
@@ -85,19 +85,19 @@ Responda por escrito (na conversa ou num ADR em `docs/adr/` se for decisão de a
 ## 6. API dos mods do servidor (opcional, skill `server-mods`)
 
 Se o dono deve poder usar por script: `js/api.js` + operação em `mods/manager.rs` (permissão se muda algo) +
-`ModAction` conferido em `world/mods.rs` + `docs/mods.md`. Ex.: `player.teleport()`/`hlmp.map.teleport()` →
+`ModAction` conferido em `world/mods.rs` + `docs/mods.md`. Ex.: `player.teleport()`/`arcantia.map.teleport()` →
 `"map.teleport"` (permissão `map`) → `ModAction::Teleport` → o mesmo teleporte do servidor que manda `Teleported`.
 
 ## 7. Testes de cada camada (só os afetados)
 
 | Camada | Onde | Comando |
 |---|---|---|
-| Protocolo | `codec.rs`, `validate.rs` | `cargo test -p hlmp-protocol` |
-| Servidor (unidade) | `#[cfg(test)]` no submódulo do mundo, `map/`, `config.rs` | `cargo test -p hlmp-server` |
-| Servidor (integração) | `crates/hlmp-server/tests/*.rs` (portal + QUIC reais em localhost) | idem |
-| Painel | `hlmp-host` (settings, editor) | `cargo test -p hlmp-host` |
-| Mod puro + e2e | `sync/*`, `tests/sync_e2e.rs`, `tests/gameplay_e2e.rs` (servidor real + `GameBridge` falso) | `cargo test -p hlmp-mod` |
-| Dependentes do protocolo | net, bot, launcher | `cargo test -p hlmp-net`; `cargo build --workspace` |
+| Protocolo | `codec.rs`, `validate.rs` | `cargo test -p arcantia-protocol` |
+| Servidor (unidade) | `#[cfg(test)]` no submódulo do mundo, `map/`, `config.rs` | `cargo test -p arcantia-server` |
+| Servidor (integração) | `crates/arcantia-server/tests/*.rs` (portal + QUIC reais em localhost) | idem |
+| Painel | `arcantia-host` (settings, editor) | `cargo test -p arcantia-host` |
+| Mod puro + e2e | `sync/*`, `tests/sync_e2e.rs`, `tests/gameplay_e2e.rs` (servidor real + `GameBridge` falso) | `cargo test -p arcantia-mod` |
+| Dependentes do protocolo | net, bot, launcher | `cargo test -p arcantia-net`; `cargo build --workspace` |
 
 Mudou o protocolo: rode os testes de **todos** os crates que dependem dele.
 

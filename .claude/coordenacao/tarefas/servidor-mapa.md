@@ -1,7 +1,7 @@
 # Tarefa: servidor-mapa (sistemas do mapa no servidor)
 
-O mapa do servidor é a **fonte de verdade** e é injetado no cliente. Contrato: `crates/hlmp-protocol/src/world_map.rs`,
-variantes `// --- v6 ---` de `messages.rs`, `crates/hlmp-server/src/map/{mod.rs,model.rs}` (TOML em camadas,
+O mapa do servidor é a **fonte de verdade** e é injetado no cliente. Contrato: `crates/arcantia-protocol/src/world_map.rs`,
+variantes `// --- v6 ---` de `messages.rs`, `crates/arcantia-server/src/map/{mod.rs,model.rs}` (TOML em camadas,
 `mundo.toml` do editor, `validate_map`), `WorldCmd` de mapa em `world/mod.rs`, `ServerHandle::{map, apply_map,
 export_native_map, live_view, teleport_player}`. Não mude a forma do contrato; só acréscimos (variante no fim do enum,
 campo com `#[serde(default)]`), registrados no [quadro](../quadro.md).
@@ -27,7 +27,7 @@ campo com `#[serde(default)]`), registrados no [quadro](../quadro.md).
 8. **Spawns do mapa** viram criaturas/NPCs (faixa de ids própria), entram/saem na publicação.
 9. **`player_spawn`** padrão = entrada de personagem novo e renascer padrão (sem mapa, nada muda).
 10. **`export_native_map`**: tempo-limite e jogador que sai, testados.
-11. **API de mods**: `hlmp.map.teleport/setDoor/objects/zoneOf` e eventos `doorChanged`, `chestOpened`, `teleported`,
+11. **API de mods**: `arcantia.map.teleport/setDoor/objects/zoneOf` e eventos `doorChanged`, `chestOpened`, `teleported`,
     `zoneEntered`, `zoneLeft`, `waypointDiscovered` (`js/api.js` + `manager.rs` com permissão + `ModAction` + docs).
 12. **Exemplo e pacote**: `config/mapa/` (exemplo válido contra `config/content`, com teste), `build.bat`/`build.sh`
     copiam para `modelos\mapa` e **nunca** sobrescrevem `mapa\` do dono; LEIA-ME em `packaging/`.
@@ -40,5 +40,5 @@ campo com `#[serde(default)]`), registrados no [quadro](../quadro.md).
 
 ## Pronto
 
-`cargo clippy -p hlmp-server -p hlmp-protocol --all-targets -- -D warnings` e
-`cargo test -p hlmp-server -p hlmp-protocol` passando.
+`cargo clippy -p arcantia-server -p arcantia-protocol --all-targets -- -D warnings` e
+`cargo test -p arcantia-server -p arcantia-protocol` passando.

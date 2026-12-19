@@ -1,6 +1,6 @@
 ---
 name: parallel-agents
-description: Como a sessão COORDENADORA divide um trabalho grande entre vários agentes de IA que trabalham ao mesmo tempo na raiz do HLMP (sem worktree): áreas com dono de arquivos, tarefa em .claude/coordenacao/tarefas/<area>.md, quadro, lançar os agentes, pastas de compilação e portas próprias, juntar, definição de pronto e commits por área na main. Use quando o pedido for grande o bastante para vários agentes ("faça tudo isso em paralelo", "lance agentes", "divida o trabalho"), ao escrever ou atualizar o quadro de coordenação, ou ao juntar e commitar o trabalho de agentes.
+description: Como a sessão COORDENADORA divide um trabalho grande entre vários agentes de IA que trabalham ao mesmo tempo na raiz do ARCANTIA (sem worktree): áreas com dono de arquivos, tarefa em .claude/coordenacao/tarefas/<area>.md, quadro, lançar os agentes, pastas de compilação e portas próprias, juntar, definição de pronto e commits por área na main. Use quando o pedido for grande o bastante para vários agentes ("faça tudo isso em paralelo", "lance agentes", "divida o trabalho"), ao escrever ou atualizar o quadro de coordenação, ou ao juntar e commitar o trabalho de agentes.
 ---
 
 # Agentes em paralelo (para o coordenador)
@@ -16,7 +16,7 @@ partes precisam editar os mesmos arquivos o tempo todo, é um agente só. Tarefa
 
 ## 1. Dividir por área, com dono de arquivos
 
-- Cada área tem **dono exclusivo** de arquivos/pastas (ex.: `crates/hlmp-host/**` é do "editor"). Ninguém edita o que
+- Cada área tem **dono exclusivo** de arquivos/pastas (ex.: `crates/arcantia-host/**` é do "editor"). Ninguém edita o que
   é de outro; pede no quadro ("Pedidos entre agentes").
 - **Contratos** (tipos do protocolo, formato de arquivo, traits, métodos públicos que várias áreas usam) são seus:
   escreva-os **antes** de lançar os agentes, faça o commit-base e registre no quadro. Depois, só acréscimo.
@@ -42,7 +42,7 @@ partes precisam editar os mesmos arquivos o tempo todo, é um agente só. Tarefa
   - "Você trabalha DIRETO NA RAIZ `<caminho>` (main), junto com N outros agentes. Não use worktree. Caminhos absolutos.";
   - "Leia: `CLAUDE.md`, `.claude/coordenacao/README.md`, `quadro.md` (sua área = `<area>`) e
     `.claude/coordenacao/tarefas/<area>.md`", mais as skills da área;
-  - pasta de compilação e núcleos: `CARGO_TARGET_DIR=E:/hlmp-targets/ag-<area>` (ou outra pasta **fora** do
+  - pasta de compilação e núcleos: `CARGO_TARGET_DIR=E:/arcantia-targets/ag-<area>` (ou outra pasta **fora** do
     repositório) e `CARGO_BUILD_JOBS=2`; porta de teste própria (ex.: 17950, 17960...) e encerramento só pelo PID;
   - "**Não** faça commit nem push. Nunca `git stash`/`reset --hard`/`checkout --`/`restore`/`clean`/`worktree`.";
   - "`rustfmt --edition 2024 <seus arquivos>`, não `cargo fmt --all`";
@@ -66,7 +66,7 @@ partes precisam editar os mesmos arquivos o tempo todo, é um agente só. Tarefa
    `cargo ci-check`, mudança ampla); `cargo test -p <crate>` nos alterados e dependentes; `cargo sdk-check` se
    `bindings.toml` mudou; `node .claude/hooks/test-hooks.mjs` se hooks mudaram; docs.
    **Confira o [INSTRUCTIONS.md](../../../INSTRUCTIONS.md):** se alguma área criou um sistema ou mudou o que o dono
-   pode customizar (conteúdo, mapa, `server.toml`, painel, API `hlmp.*`, mensagem servidor→cliente), o manual precisa
+   pode customizar (conteúdo, mapa, `server.toml`, painel, API `arcantia.*`, mensagem servidor→cliente), o manual precisa
    ter isso antes do commit (ou vira pendência da área).
 3. Commits **por área** na `main` (Conventional Commits em pt-BR: `feat(server): ...`, `feat(host): ...`,
    `chore(ia): ...`), com `git add <arquivos da área>` (nunca `git add -A` com trabalho de outros pela metade), e
@@ -80,9 +80,9 @@ partes precisam editar os mesmos arquivos o tempo todo, é um agente só. Tarefa
 - Subagente em worktree **não pode ser retomado** depois que o worktree some: tudo na raiz.
 - Um índice do git para todos: commit paralelo mistura trabalho pela metade. Só o coordenador faz commit.
 - `git stash`/`reset --hard`/`checkout -- <arq>`/`restore`/`clean` apagam trabalho de outros agentes (bloqueados).
-- Pastas de compilação separadas evitam a trava do `target/` e recompilações cruzadas; `CARGO_BUILD_JOBS=2` deixa
+- Pastas de compilação separadas evitam a trava do `builds/target/` e recompilações cruzadas; `CARGO_BUILD_JOBS=2` deixa
   a máquina responder com 4–5 agentes.
-- Servidores de teste: porta e pasta próprias (`test-server.ps1 -Port <porta>` usa `%TEMP%\hlmp-teste-<porta>`),
+- Servidores de teste: porta e pasta próprias (`test-server.ps1 -Port <porta>` usa `%TEMP%\arcantia-teste-<porta>`),
   encerrados pelo PID.
 - `cargo fmt --all` no meio do trabalho reformata arquivos que outros estão editando: só no fim, pelo coordenador.
 

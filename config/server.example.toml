@@ -1,14 +1,14 @@
-# Configuração do servidor HLMP.
+# Configuração do servidor ARCANTIA.
 #
-# O servidor cria este arquivo (server.toml, ao lado do hlmp-server.exe) na primeira execução.
+# O servidor cria este arquivo (server.toml, ao lado do arcantia-server.exe) na primeira execução.
 # Caminhos relativos são relativos à pasta deste arquivo.
 #
-#   Pacote Windows: hlmp-host.exe (painel) ou iniciar-servidor-console.bat (sem interface)
+#   Pacote Windows: arcantia-host.exe (painel) ou iniciar-servidor-console.bat (sem interface)
 #   Pacote Linux:   ./iniciar-servidor.sh
-#   Código:         cargo run -p hlmp-server -- --config config/server.local.toml
+#   Código:         cargo run -p arcantia-server -- --config config/server.local.toml
 
 # Nome exibido na lista de servidores do launcher
-name = "Servidor HLMP"
+name = "Servidor ARCANTIA"
 
 # Mensagem exibida aos jogadores ao entrar
 motd = "Bem-vindo a Hogwarts!"
@@ -115,19 +115,26 @@ simulate_creatures = true
 # de travas que o próprio jogo carrega; o mod do jogador a lê ao entrar.
 # Os feitiços de content/feiticos são liberados sozinhos no nível pedido por cada um.
 game_unlocks = [
-    # Menus (mapa, inventário, talentos...) e a roda de feitiços
-    "Menu_*", "MenuTab_*",
-    # Feitiços do dia a dia (os de combate seguem o nível pedido em content/feiticos)
-    "Spell_AimMode", "Spell_Lumos", "Spell_Revelio", "Spell_Reparo", "Spell_Accio",
-    "Spell_Levioso", "Spell_Wingardium", "Spell_Disillusionment",
-    # Alohomora em todos os níveis: nenhuma porta fica fechada esperando a história
-    "Spell_Alohomora", "Spell_Alohomora_L2", "Spell_Alohomora_L3",
-    # Vassoura, montaria e as melhorias da vassoura
-    "BroomAvailable", "MountAvailable", "Vendor_Broom*", "Broom_Upgrade*",
-    # Viagem rápida já descoberta: castelo, Hogsmeade e todo o mapa aberto
-    "FT_HW_*", "FT_Hogsmeade_*", "FT_OL_*",
-    # Pontos de teste e lugares de missão da história ficam travados
-    "!*Test*", "!FT_HW_Haven", "!FT_HW_RoomOfRequirement", "!FT_OL_SNC_*",
+    # Mesmo padrao de DEFAULT_GAME_UNLOCKS: libera o sandbox e preserva as exclusoes.
+    # Feiticos de combate continuam sujeitos ao catalogo e ao nivel.
+    "*",
+    "!M_*",
+    "!Mission_*",
+    "!*Test*",
+    "!FT_OL_SNC_*",
+    "!FT_HW_Haven",
+    "Spell_AimMode",
+    "Spell_Lumos",
+    "Spell_Revelio",
+    "Spell_Reparo",
+    "Spell_Accio",
+    "Spell_Levioso",
+    "Spell_Wingardium",
+    "Spell_Disillusionment",
+    "Spell_Alohomora",
+    "Spell_Alohomora_L2",
+    "Spell_Alohomora_L3",
+    "BroomAvailable",
 ]
 
 # Vida do personagem: base no nível 1 + um tanto por nível acima do 1.
@@ -206,7 +213,7 @@ admins = []
 
 [mods.permissions]
 # Teto de permissões de um mod: "chat", "chat.filter", "commands", "world", "items", "npcs",
-# "players.kick", "storage", "map". Sem uma linha aqui, um mod da HLMP tem as que declara no
+# "players.kick", "storage", "map". Sem uma linha aqui, um mod da ARCANTIA tem as que declara no
 # mod.toml dele e um recurso compatível não tem nenhuma.
 # boas-vindas = ["chat", "commands"]
 
@@ -253,7 +260,7 @@ history_retention_days = 30
 mode = "managed"
 
 # Modo external:
-# url = "mysql://hlmp:senha@127.0.0.1:3306/hlmp"
+# url = "mysql://arcantia:senha@127.0.0.1:3306/arcantia"
 
 # Modo managed: pasta do MySQL (com bin/mysqld). Vazio = procurar automaticamente.
 # mysql_dir = "mysql"

@@ -1,10 +1,10 @@
 //! `sdk-gen`: transforma o dump do Hogwarts Legacy em tipagens Rust e oferece consultas.
 //!
 //! ```text
-//! cargo sdk-gen                      # gera crates/hlmp-sdk/src/generated.rs
+//! cargo sdk-gen                      # gera crates/arcantia-sdk/src/generated.rs
 //! cargo sdk-check                    # falha se generated.rs estiver desatualizado
 //! cargo sdk-inspect Biped_Player     # classe + herança com offsets
-//! cargo run -p sdk-gen -- find "Wand" --members
+//! cargo run -p arcantia-sdk-gen -- find "Wand" --members
 //! ```
 
 mod bindings;
@@ -38,7 +38,7 @@ enum Cmd {
     Generate {
         #[arg(long, default_value_os_t = repo_path("sdk/bindings.toml"))]
         bindings: PathBuf,
-        #[arg(long, default_value_os_t = repo_path("crates/hlmp-sdk/src/generated.rs"))]
+        #[arg(long, default_value_os_t = repo_path("crates/arcantia-sdk/src/generated.rs"))]
         out: PathBuf,
         /// Não escreve; apenas falha se o arquivo estiver desatualizado.
         #[arg(long)]

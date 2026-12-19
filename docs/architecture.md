@@ -2,7 +2,7 @@
 
 ## Princípio: o servidor é a fonte de verdade
 
-O HLMP é um **mundo público único** hospedado por um dono de servidor. Contas, personagens (casa, corpo,
+O ARCANTIA é um **mundo público único** hospedado por um dono de servidor. Contas, personagens (casa, corpo,
 visual), posição salva, progresso (XP/nível), regras de combate, conteúdo (criaturas, NPCs) e o **mapa do
 servidor** (portas, baús, teleportes, viagem rápida, zonas) vivem **no servidor**, no MySQL e nos TOML do dono. O cliente (launcher + mod) apenas:
 
@@ -11,36 +11,36 @@ servidor** (portas, baús, teleportes, viagem rápida, zonas) vivem **no servido
 3. relata o que acontece localmente (posição, visual recém-criado) para o servidor **validar**.
 
 Nada que o cliente diz sobre si é aceito sem validação: o servidor descobre a conta pelo token e revalida
-estados, visuais e textos (`hlmp_protocol::validate`).
+estados, visuais e textos (`arcantia_protocol::validate`).
 
 ## Visão geral
 
 ```mermaid
 flowchart LR
     subgraph PC do jogador
-        L[hlmp-launcher<br/>egui] -- grava ticket --> T[(session.json)]
+        L[arcantia-launcher<br/>egui] -- grava ticket --> T[(session.json)]
         L -- abre pela loja<br/>+ injeta DLL --> G
         subgraph G[HogwartsLegacy.exe]
-            M[hlmp_mod.dll]
+            M[arcantia_mod.dll]
         end
         T -- lê e apaga --> M
         M -- mod-status.json --> L
     end
     subgraph Máquina do dono
-        H[hlmp-host<br/>painel egui] --> S
-        S[hlmp-server<br/>lib: Host] --> DB[(MySQL gerenciado<br/>data/mysql)]
+        H[arcantia-host<br/>painel egui] --> S
+        S[arcantia-server<br/>lib: Host] --> DB[(MySQL gerenciado<br/>data/mysql)]
         S --> C[(content/*.toml)]
         S --> MP[(mapa/*.toml)]
         H -- editor do mapa<br/>mundo.toml --> MP
     end
     L -- TCP 7777 ou 7778 + TLS<br/>portal de contas --> S
     M <-- QUIC/UDP 7777<br/>controle + datagramas --> S
-    B[hlmp-bot] <-- QUIC --> S
+    B[arcantia-bot] <-- QUIC --> S
 ```
 
 1. **Launcher** → portal de contas (TCP): status e regras, cadastro, login, criação do personagem.
 2. **Jogar**: o launcher abre o jogo **pela loja** (Steam/Epic), espera a janela, grava o
-   `LaunchTicket` (token, nunca a senha) e injeta `hlmp_mod.dll`.
+   `LaunchTicket` (token, nunca a senha) e injeta `arcantia_mod.dll`.
 3. **Mod** → servidor (QUIC): `Hello` com o token → `Welcome` com o personagem do banco e as regras.
 4. **Bootstrap** no jogo: sai do menu inicial direto para o mundo. Conta nova: abre o criador de
    personagem do jogo e envia o visual (`SubmitLook`). Conta existente: aplica o visual e a posição
@@ -52,15 +52,15 @@ flowchart LR
 
 ```mermaid
 flowchart BT
-    protocol[hlmp-protocol<br/>mensagens · codec · validação · regras]
-    net[hlmp-net<br/>QUIC · TLS PQ · portal de contas]
-    sdk[hlmp-sdk<br/>layouts UE + gerado]
-    ui[hlmp-ui<br/>tema · artes · widgets]
-    server[hlmp-server<br/>lib + bin console]
-    host[hlmp-host<br/>painel do servidor]
-    mod[hlmp-mod<br/>cdylib]
-    launcher[hlmp-launcher]
-    bot[hlmp-bot]
+    protocol[arcantia-protocol<br/>mensagens · codec · validação · regras]
+    net[arcantia-net<br/>QUIC · TLS PQ · portal de contas]
+    sdk[arcantia-sdk<br/>layouts UE + gerado]
+    ui[arcantia-ui<br/>tema · artes · widgets]
+    server[arcantia-server<br/>lib + bin console]
+    host[arcantia-host<br/>painel do servidor]
+    mod[arcantia-mod<br/>cdylib]
+    launcher[arcantia-launcher]
+    bot[arcantia-bot]
     gen[sdk-gen] -. gera .-> sdk
     net --> protocol
     server --> net
@@ -75,16 +75,16 @@ flowchart BT
 
 | Crate | Responsabilidade | Não deve |
 |---|---|---|
-| `hlmp-protocol` | Tipos de mensagem, codec, validação, regras (`PvpMode`), portal de contas, ticket | fazer IO, depender de tokio/jogo |
-| `hlmp-net` | QUIC, TLS (pinning + troca de chaves pós-quântica), stream de controle, cliente do portal | conhecer regras de jogo |
-| `hlmp-server` | Portal de contas, sessões, mundo autoritativo, banco, conteúdo, abertura de portas, `Host` | depender de `hlmp-sdk` ou de UI |
-| `hlmp-host` | Painel gráfico do dono: iniciar/parar, jogadores, configurações, registro | ter regras de servidor próprias (usa `hlmp_server::Host`) |
-| `hlmp-ui` | Tema bruxo, artes do Pixellab embutidas, widgets | conhecer rede ou jogo |
-| `hlmp-sdk` | Layouts de memória e nomes do jogo | acessar memória |
-| `hlmp-mod` | Integração com o jogo, bootstrap, sincronização | colocar lógica de jogo em `ue/` |
-| `hlmp-launcher` | UI do jogador, contas, ticket, iniciar pela loja, injeção | decidir algo que o servidor decide |
+| `arcantia-protocol` | Tipos de mensagem, codec, validação, regras (`PvpMode`), portal de contas, ticket | fazer IO, depender de tokio/jogo |
+| `arcantia-net` | QUIC, TLS (pinning + troca de chaves pós-quântica), stream de controle, cliente do portal | conhecer regras de jogo |
+| `arcantia-server` | Portal de contas, sessões, mundo autoritativo, banco, conteúdo, abertura de portas, `Host` | depender de `arcantia-sdk` ou de UI |
+| `arcantia-host` | Painel gráfico do dono: iniciar/parar, jogadores, configurações, registro | ter regras de servidor próprias (usa `arcantia_server::Host`) |
+| `arcantia-ui` | Tema bruxo, artes do Pixellab embutidas, widgets | conhecer rede ou jogo |
+| `arcantia-sdk` | Layouts de memória e nomes do jogo | acessar memória |
+| `arcantia-mod` | Integração com o jogo, bootstrap, sincronização | colocar lógica de jogo em `ue/` |
+| `arcantia-launcher` | UI do jogador, contas, ticket, iniciar pela loja, injeção | decidir algo que o servidor decide |
 
-## Servidor (`crates/hlmp-server/src`)
+## Servidor (`crates/arcantia-server/src`)
 
 ```
 host.rs        Host::start: conteúdo → TLS → chave mestra → banco → servidor → rede (usado pelo
@@ -206,7 +206,7 @@ flowchart LR
   `config/content/README.md`). `crate::start(config, content, identity, store, keys)` recebe o pacote
   já validado.
 
-## Mod (`crates/hlmp-mod/src`)
+## Mod (`crates/arcantia-mod/src`)
 
 ```mermaid
 flowchart TB
@@ -230,7 +230,7 @@ flowchart TB
 - Escritas e chamadas de função vão para a **game thread** pela fila drenada no hook de `ProcessEvent`.
 - Funções do jogo são localizadas **por nome** em tempo de execução; os parâmetros são montados por
   reflexão (`ue::call::CallFrame`).
-- Detalhes de engine: [mod-runtime.md](mod-runtime.md). Regras: `crates/hlmp-mod/CLAUDE.md`.
+- Detalhes de engine: [mod-runtime.md](mod-runtime.md). Regras: `crates/arcantia-mod/CLAUDE.md`.
 
 ## Segurança
 

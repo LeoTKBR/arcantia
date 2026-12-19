@@ -6,16 +6,16 @@
 #
 # Uso:
 #   bash tools/dev-game/play.sh --user Testador [--server 127.0.0.1:17777] [--game <pasta ou exe>]
-#        [--launcher <hlmp-launcher.exe>] [--confirm-creator] [--wait <s>] [-- <opções do launcher>]
+#        [--launcher <arcantia-launcher.exe>] [--confirm-creator] [--wait <s>] [-- <opções do launcher>]
 #   Ex.: bash tools/dev-game/play.sh --user Luna --confirm-creator -- --house slytherin --gender female
 #
-# - A senha vem de HLMP_TEST_SENHA (padrão: uma senha fixa de teste). Use só com o servidor de
+# - A senha vem de ARCANTIA_TEST_SENHA (padrão: uma senha fixa de teste). Use só com o servidor de
 #   teste em memória (test-server.ps1): nunca com contas reais.
 # - O jogo é achado pelo launcher (configuração ou Steam/Epic); --game só se a detecção falhar.
 #   Nunca fixe o caminho do jogo em script nem em código.
 # - --confirm-creator: conta nova abre o criador de personagem; confirma pelo console de
 #   desenvolvimento (DLL com dev-console). Sem isso, alguém confirma na tela.
-# - Saída: 0 = mod em Running; 1 = erro, jogo fechado ou tempo esgotado. Log em $HLMP_TESTE/play.log.
+# - Saída: 0 = mod em Running; 1 = erro, jogo fechado ou tempo esgotado. Log em $ARCANTIA_TESTE/play.log.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,20 +44,20 @@ done
 [ -n "$user" ] || { echo "falta --user <conta>" >&2; exit 2; }
 
 if [ -z "$launcher" ]; then
-    for t in "${CARGO_TARGET_DIR:-}" "$root/target"; do
-        [ -n "$t" ] && [ -f "$t/release/hlmp-launcher.exe" ] && { launcher="$t/release/hlmp-launcher.exe"; break; }
+    for t in "${CARGO_TARGET_DIR:-}" "$root/builds/target"; do
+        [ -n "$t" ] && [ -f "$t/release/arcantia-launcher.exe" ] && { launcher="$t/release/arcantia-launcher.exe"; break; }
     done
 fi
 [ -n "$launcher" ] && [ -f "$launcher" ] || {
-    echo "hlmp-launcher.exe não encontrado: cargo build --release -p hlmp-mod -p hlmp-launcher (ou --launcher)" >&2
+    echo "arcantia-launcher.exe não encontrado: cargo build --release -p arcantia-mod -p arcantia-launcher (ou --launcher)" >&2
     exit 1
 }
-[ -f "$(dirname "$launcher")/hlmp_mod.dll" ] || {
-    echo "hlmp_mod.dll precisa estar ao lado de $launcher" >&2
+[ -f "$(dirname "$launcher")/arcantia_mod.dll" ] || {
+    echo "arcantia_mod.dll precisa estar ao lado de $launcher" >&2
     exit 1
 }
 
-work=${HLMP_TESTE:-${TEMP:-/tmp}/hlmp-teste}
+work=${ARCANTIA_TESTE:-${TEMP:-/tmp}/arcantia-teste}
 mkdir -p "$work"
 out="$work/play.log"
 : > "$out"
@@ -68,7 +68,7 @@ args+=("${extra[@]}")
 
 echo "launcher: $launcher"
 echo "log: $out"
-(printf '%s\n' "${HLMP_TEST_SENHA:-senha-de-teste-123}" | nohup "$launcher" "${args[@]}" > "$out" 2>&1 &)
+(printf '%s\n' "${ARCANTIA_TEST_SENHA:-senha-de-teste-123}" | nohup "$launcher" "${args[@]}" > "$out" 2>&1 &)
 
 done_re='\] Running:|\] Error:|ERRO|fechado|Fim do tempo'
 seen_creator=0

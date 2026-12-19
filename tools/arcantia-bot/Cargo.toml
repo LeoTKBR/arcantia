@@ -1,0 +1,20 @@
+[package]
+name = "arcantia-bot"
+description = "Jogadores simulados (andam em círculo) para testar servidor e mod sem várias cópias do jogo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arcantia-protocol.workspace = true
+arcantia-net.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

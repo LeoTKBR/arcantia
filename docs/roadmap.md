@@ -9,10 +9,10 @@ jogo · ⏳ pendente. Atualize ao concluir etapas. O que foi provado no jogo, e 
 - ✅ Workspace Rust, lints, regras do agente (`CLAUDE.md`)
 - ✅ Protocolo (controle + datagramas), validação compartilhada
 - ✅ Transporte QUIC com TLS e fixação de certificado
-- ✅ Gerador de SDK (`sdk-gen`) + `hlmp-sdk` com layouts UE 4.27 e tipos selecionados
+- ✅ Gerador de SDK (`sdk-gen`) + `arcantia-sdk` com layouts UE 4.27 e tipos selecionados
 - ✅ Mod: ticket, cliente de rede, interpolação, loop de sincronização, `GameBridge`
 - ✅ Mod (Windows): GObjects/FNamePool, busca por nome, `is_a`, hook de ProcessEvent
-- ✅ `hlmp-bot` e teste e2e servidor↔mod sem o jogo
+- ✅ `arcantia-bot` e teste e2e servidor↔mod sem o jogo
 
 ## Fase 1 — Servidor público, contas e banco ✅
 
@@ -29,7 +29,7 @@ jogo · ⏳ pendente. Atualize ao concluir etapas. O que foi provado no jogo, e 
 - ✅ Como chegar no servidor: UPnP, NAT-PMP e PCP, porta única, IP público, CGNAT, VPNs, túneis e IPv6, com
   passo a passo no painel (ADR 0014). Abertura por UPnP e NAT-PMP testada contra roteadores simulados;
   PCP e roteadores reais ainda não
-- ✅ Painel do servidor (`hlmp-host`) e launcher com tema bruxo e artes do Pixellab
+- ✅ Painel do servidor (`arcantia-host`) e launcher com tema bruxo e artes do Pixellab
 - ✅ `build.bat` → `builds/launcher` e `builds/server` (com MySQL e configuração)
 - ✅ Launcher: detecção Steam/Epic, abre pela loja, injeta, acompanha o status do mod
 - ✅ Mod: entrada direta no mundo, aplicar/capturar visual por reflexão
@@ -82,9 +82,9 @@ jogo · ⏳ pendente. Atualize ao concluir etapas. O que foi provado no jogo, e 
 - ✅ `build.bat` validado em cache limpo: SHA-256 do MySQL, sem internet, disco cheio, sem cargo (#33)
 - ✅ Métricas locais no painel: jogadores, tick, datagramas/mensagens, entidades (#34)
 - ✅ Certificado ML-DSA-65 opcional (`tls_signature = "ml-dsa-65"`) (ADR 0012) (#35)
-- ✅ Mods do servidor em JavaScript: API `hlmp`, permissões, limites, armazenamento (migração 0013), leitor de
+- ✅ Mods do servidor em JavaScript: API `arcantia`, permissões, limites, armazenamento (migração 0013), leitor de
   `package.json`, aba no painel ([mods.md](mods.md), ADR 0015)
-- ✅ Mods: teleporte (`player.teleport`, `hlmp.map.teleport`, permissão `map`), pelo mesmo caminho do teleporte
+- ✅ Mods: teleporte (`player.teleport`, `arcantia.map.teleport`, permissão `map`), pelo mesmo caminho do teleporte
   do mapa (testado em `tests/mods.rs`); 🧪 a chegada do personagem no jogo vem do mapa v6 (abaixo)
 - ✅ Manual de quem cria para o próprio servidor: [`INSTRUCTIONS.md`](../INSTRUCTIONS.md) (configuração, conteúdo,
   mapa, mods, o que o servidor muda no cliente), com exemplos carregados num servidor real
@@ -105,11 +105,11 @@ testados sem o jogo; **nada do lado do mod foi validado no jogo real** ainda.
   e ponto de nascimento — regras no servidor, testadas com clientes reais
 - ✅ Regras sobre o que é nativo do jogo (`[[native]]`: manter, esconder ou deixar atravessável), enviadas a cada
   jogador ao entrar e a cada publicação
-- ✅ API de mods `hlmp.map.*` e seis eventos (portas, baús, teleporte, zonas, viagem rápida)
+- ✅ API de mods `arcantia.map.*` e seis eventos (portas, baús, teleporte, zonas, viagem rápida)
 - 🧪 Editor do mapa na aba **Mapa** do painel (testes da lógica e da tela sem janela; falta usar de verdade com
   mouse e teclado, publicar e importar com um jogador no jogo)
 - 🧪 Importação do mapa do jogo pelo editor (`export_native_map` → `MapExport` do mod), testada ponta a ponta com o
-  runtime do mod e um jogo falso (`hlmp-mod/tests/map_e2e.rs`); a varredura de verdade não foi validada no jogo
+  runtime do mod e um jogo falso (`arcantia-mod/tests/map_e2e.rs`); a varredura de verdade não foi validada no jogo
 - 🧪 Mod: `sync/map.rs` (puro, testado) e `ue_bridge/map.rs` (objetos, portas, regras nativas), HUD da zona, dica de
   interação e menu de viagem (`F8`); compila, mas não foi validado no jogo
 - ⏳ Validar no jogo: o `archetype` aparece com a colisão certa, a porta abre para dois jogadores, o baú aparece
@@ -120,9 +120,9 @@ testados sem o jogo; **nada do lado do mod foi validado no jogo real** ainda.
 
 - ⏳ Conferir no jogo os itens 🧪 acima, de preferência com duas pessoas
 - ⏳ Mods: scripts no cliente, papel de moderador pelo painel
-- ⏳ Comandos de administração também pelo console (`hlmp-server` sem painel)
+- ⏳ Comandos de administração também pelo console (`arcantia-server` sem painel)
 - ⏳ Lista pública de servidores no launcher (opcional, sem telemetria)
 - ⏳ Linha de visão/terreno no servidor (hoje alcance só por distância; criaturas andam em linha reta)
 - ⏳ Persistir vida/recargas entre sessões e repor estoque das lojas sem reiniciar
-- ⏳ Teste de carga com 1000 jogadores (`hlmp-bot` em massa)
+- ⏳ Teste de carga com 1000 jogadores (`arcantia-bot` em massa)
 - ⏳ `mysqld` órfão no Linux se o servidor morrer com `kill -9` (documentado no LEIA-ME)

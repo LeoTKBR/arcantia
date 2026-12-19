@@ -1,7 +1,7 @@
 // Estado por sessão dos hooks (não é um hook): lembretes já mostrados e arquivos .rs editados.
 //
-// Um arquivo JSON por sessão em %TEMP%\claude-hlmp-hooks\<sessão>.json (ou na pasta de
-// HLMP_HOOKS_STATE_DIR, que os testes usam para não deixar sobra). Pode ser apagado a qualquer hora:
+// Um arquivo JSON por sessão em %TEMP%\claude-arcantia-hooks\<sessão>.json (ou na pasta de
+// ARCANTIA_HOOKS_STATE_DIR, que os testes usam para não deixar sobra). Pode ser apagado a qualquer hora:
 // sem estado, um lembrete pode repetir e o Stop não confere nada, o que não faz mal.
 //
 // Formato: { "seen": { "<agente>": { "<regra>": true } }, "rs": { "<agente>": ["E:/.../arquivo.rs", ...] } }
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export function stateDir() {
-  return process.env.HLMP_HOOKS_STATE_DIR || join(tmpdir(), "claude-hlmp-hooks");
+  return process.env.ARCANTIA_HOOKS_STATE_DIR || join(tmpdir(), "claude-arcantia-hooks");
 }
 
 function stateFile(sessionId) {

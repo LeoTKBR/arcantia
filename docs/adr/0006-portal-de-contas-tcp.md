@@ -17,7 +17,7 @@ manda posição a cada tick e precisa do caminho mais rápido.
 ## Decisão
 
 Opção 3. Uma requisição por conexão (`AccountRequest` → `AccountResponse`), com o mesmo certificado e o
-mesmo fingerprint do jogo, e ALPN `hlmp-accounts/1`. Este canal já foi chamado de "lobby"; o nome atual
+mesmo fingerprint do jogo, e ALPN `arcantia-accounts/1`. Este canal já foi chamado de "lobby"; o nome atual
 é **portal de contas**, porque não há salas: o servidor é um mundo único (ADR 0009).
 
 ## Consequências

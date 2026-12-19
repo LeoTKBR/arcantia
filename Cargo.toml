@@ -1,24 +1,22 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/hlmp-protocol",
-    "crates/hlmp-net",
-    "crates/hlmp-server",
-    "crates/hlmp-sdk",
-    "crates/hlmp-mod",
-    "crates/hlmp-launcher",
-    "crates/hlmp-ui",
-    "crates/hlmp-host",
+    "crates/arcantia-protocol",
+    "crates/arcantia-net",
+    "crates/arcantia-server",
+    "crates/arcantia-sdk",
+    "crates/arcantia-mod",
+    "crates/arcantia-launcher",
+    "crates/arcantia-ui",
+    "crates/arcantia-host",
     "tools/sdk-gen",
-    "tools/hlmp-bot",
+    "tools/arcantia-bot",
 ]
 default-members = [
-    "crates/hlmp-protocol",
-    "crates/hlmp-net",
-    "crates/hlmp-server",
-    "crates/hlmp-sdk",
-    "tools/sdk-gen",
-    "tools/hlmp-bot",
+    "crates/arcantia-protocol",
+    "crates/arcantia-net",
+    "crates/arcantia-server",
+    "crates/arcantia-sdk",
 ]
 
 [workspace.package]
@@ -30,11 +28,11 @@ publish = false
 
 [workspace.dependencies]
 # Crates internos
-hlmp-protocol = { path = "crates/hlmp-protocol" }
-hlmp-net = { path = "crates/hlmp-net" }
-hlmp-sdk = { path = "crates/hlmp-sdk" }
-hlmp-server = { path = "crates/hlmp-server" }
-hlmp-ui = { path = "crates/hlmp-ui" }
+arcantia-protocol = { path = "crates/arcantia-protocol" }
+arcantia-net = { path = "crates/arcantia-net" }
+arcantia-sdk = { path = "crates/arcantia-sdk" }
+arcantia-server = { path = "crates/arcantia-server" }
+arcantia-ui = { path = "crates/arcantia-ui" }
 
 # Serialização
 serde = { version = "1", features = ["derive"] }

@@ -1,28 +1,28 @@
-# Painel do servidor (`hlmp-host`)
+# Painel do servidor (`arcantia-host`)
 
-Janela do anfitrião sobre `hlmp_server::host::Host`: o mesmo servidor do binário de console, com
-interface. Tema e widgets vêm de `hlmp-ui`.
+Janela do anfitrião sobre `arcantia_server::host::Host`: o mesmo servidor do binário de console, com
+interface. Tema e widgets vêm de `arcantia-ui`.
 
 ```bash
-cargo run -p hlmp-host -- --config config/server.example.toml
+cargo run -p arcantia-host -- --config config/server.example.toml
 ```
 
 ## Estrutura
 
 | Arquivo | Papel |
 |---|---|
-| `crates/hlmp-host/src/main.rs` | CLI (`--config`), logs (tela + arquivo diário em `data/logs`), janela |
-| `crates/hlmp-host/src/controller.rs` | Task do tokio que é dona do `Host`: recebe `Command`, devolve `Event`. A interface nunca espera o servidor |
-| `crates/hlmp-host/src/app.rs` | Abas e estado da interface |
-| `crates/hlmp-host/src/players.rs` | Lista de jogadores (busca, ordenação, virtualização, ações por linha) |
-| `crates/hlmp-host/src/moderation.rs` | Aba Moderação (aviso, banir/desbanir, convites) e o formulário de banimento |
-| `crates/hlmp-host/src/chat.rs` | Aba Chat (consulta das mensagens gravadas) |
-| `crates/hlmp-host/src/mods.rs` | Aba Mods e a edição de `[mods] disabled` no `server.toml` |
-| `crates/hlmp-host/src/metrics.rs` | Histórico curto das métricas (janela deslizante, taxas por segundo) |
-| `crates/hlmp-host/src/settings.rs` | Editor do `server.toml` (preserva comentários; valida antes de gravar) |
-| `crates/hlmp-host/src/map_editor/` | Aba **Mapa**: editor do mapa do servidor (lógica pura e testada + `ui/` em egui; ver [Mapa](#mapa)) |
-| `crates/hlmp-server/src/admin.rs` | API de administração (`impl Host`) e regras dos convites |
-| `crates/hlmp-server/src/db/moderation.rs` | Banco: banimentos e convites (MySQL e memória) |
+| `crates/arcantia-host/src/main.rs` | CLI (`--config`), logs (tela + arquivo diário em `data/logs`), janela |
+| `crates/arcantia-host/src/controller.rs` | Task do tokio que é dona do `Host`: recebe `Command`, devolve `Event`. A interface nunca espera o servidor |
+| `crates/arcantia-host/src/app.rs` | Abas e estado da interface |
+| `crates/arcantia-host/src/players.rs` | Lista de jogadores (busca, ordenação, virtualização, ações por linha) |
+| `crates/arcantia-host/src/moderation.rs` | Aba Moderação (aviso, banir/desbanir, convites) e o formulário de banimento |
+| `crates/arcantia-host/src/chat.rs` | Aba Chat (consulta das mensagens gravadas) |
+| `crates/arcantia-host/src/mods.rs` | Aba Mods e a edição de `[mods] disabled` no `server.toml` |
+| `crates/arcantia-host/src/metrics.rs` | Histórico curto das métricas (janela deslizante, taxas por segundo) |
+| `crates/arcantia-host/src/settings.rs` | Editor do `server.toml` (preserva comentários; valida antes de gravar) |
+| `crates/arcantia-host/src/map_editor/` | Aba **Mapa**: editor do mapa do servidor (lógica pura e testada + `ui/` em egui; ver [Mapa](#mapa)) |
+| `crates/arcantia-server/src/admin.rs` | API de administração (`impl Host`) e regras dos convites |
+| `crates/arcantia-server/src/db/moderation.rs` | Banco: banimentos e convites (MySQL e memória) |
 
 ## Abas
 
@@ -76,7 +76,7 @@ editor só edita e publica. Formato dos arquivos: [map.md](map.md).
 ### Arquivos e camadas
 
 - A pasta é `map_dir` do `server.toml` (padrão `mapa/`; editável em **Configurações → Pasta do mapa**).
-- O editor grava **só** `mundo.toml` (`hlmp_server::map::EDITOR_FILE`). Os outros `.toml` da pasta são
+- O editor grava **só** `mundo.toml` (`arcantia_server::map::EDITOR_FILE`). Os outros `.toml` da pasta são
   camadas escritas à mão: aparecem esmaecidas, com um anel pontilhado, e abrem um inspetor **só de
   leitura** (mostra o TOML e o arquivo de origem; **Trazer uma cópia para o editor** copia com id novo).
 - Com o servidor parado, a aba lê a pasta e o `content/` do disco; no ar, usa a pasta e o conteúdo em
@@ -163,7 +163,7 @@ arquivo para a janela (imagens maiores que 8192 px são reduzidas na memória). 
 **Calibrar com dois pontos**: para cada ponto, **marcar na imagem** (ou clique direito no canvas) e a
 coordenada do mundo em metros (o botão 📍 usa a posição de um jogador parado lá); **imagem espelhada**
 para mapas com Y para cima. O caminho, a opacidade e a calibração ficam em
-`%APPDATA%\hlmp\config\painel-mapa.toml` (uma entrada por pasta de mapa), fora do mapa e do
+`%APPDATA%\arcantia\config\painel-mapa.toml` (uma entrada por pasta de mapa), fora do mapa e do
 repositório. Nenhuma imagem é copiada nem enviada.
 
 ### Atalhos (canvas, fora de campos de texto)
@@ -187,7 +187,7 @@ repositório. Nenhuma imagem é copiada nem enviada.
 | F / Home | Enquadrar a seleção / tudo |
 | Esc | Cancela o arrasto, a ferramenta ou a calibração; senão limpa a seleção |
 
-### Código (`crates/hlmp-host/src/map_editor`)
+### Código (`crates/arcantia-host/src/map_editor`)
 
 | Arquivo | Papel |
 |---|---|
@@ -233,7 +233,7 @@ Sem `invite_only` e sem `invite_code`, o cadastro é aberto e os convites são i
 | `used_at`, `used_by` | uso único: quando e qual conta (FK `accounts`, `ON DELETE CASCADE`) |
 | `revoked_at` | revogado pelo painel |
 
-## API de administração (`hlmp_server::admin`, `impl Host`)
+## API de administração (`arcantia_server::admin`, `impl Host`)
 
 | Método | O que faz |
 |---|---|

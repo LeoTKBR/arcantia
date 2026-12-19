@@ -37,7 +37,7 @@ comentários do `exemplo.toml`:
 | Renascer da zona `[[zone]]` | a zona (`center`) | `radius` / `size` | `respawn` (giro: o que o jogador tinha) |
 | Nascimento `[[player_spawn]]` | — | — | `position` + `yaw` |
 | Painel (aba Mapa → Ao vivo → Teleportar) | onde o jogador está | — | o ponto escolhido no editor |
-| Mod (`player.teleport`, `hlmp.map.teleport`) | onde o jogador está | — (o mod pode conferir o seu) | a coordenada que o mod passa |
+| Mod (`player.teleport`, `arcantia.map.teleport`) | onde o jogador está | — (o mod pode conferir o seu) | a coordenada que o mod passa |
 
 Quem é derrotado reaparece, nesta ordem: `respawn` da zona onde caiu → `[[player_spawn]]` padrão →
 `[gameplay] respawn_point` → onde caiu. A tabela completa, com o que o jogador vê em cada caso, está em

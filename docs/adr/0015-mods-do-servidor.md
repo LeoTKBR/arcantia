@@ -25,9 +25,9 @@ aproveitar scripts que já tem. As licenças desses recursos e das tipagens dele
 5. **Permissões declaradas no `mod.toml`** e limitadas pelo dono. Ler é livre; mudar ou falar exige permissão.
 6. **Erro é do mod.** Tempo, memória, exceção ou pânico do motor viram registro e contagem; N eventos seguidos com
    erro suspendem. Servidor e outros mods seguem.
-7. **`hlmp.storage` no banco**, numa tabela nova, com cópia em memória na thread dos mods e gravação por uma fila
+7. **`arcantia.storage` no banco**, numa tabela nova, com cópia em memória na thread dos mods e gravação por uma fila
    própria (não atrasa os saves).
-8. **API própria (`hlmp`)**, e **leitor compatível** de `package.json` com bloco `mafiahub` escrito do zero sobre
+8. **API própria (`arcantia`)**, e **leitor compatível** de `package.json` com bloco `mafiahub` escrito do zero sobre
    ela: só os nomes mais usados em scripts de servidor, erro claro para o resto, desligado por padrão e sem
    permissão nenhuma até o dono dar. Nenhum código, comentário ou tipagem de terceiros entra no repositório.
 

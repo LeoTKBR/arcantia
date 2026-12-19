@@ -1,4 +1,4 @@
-# Build
+# Generated output (Cargo cache, runtime packages and downloads)
 /target/
 /dist/
 # Saída do build.bat (launcher, servidor com data\ do dono, zips)
@@ -22,7 +22,7 @@
 .env*
 !*.env.example
 
-# Cache de downloads do build.bat (MySQL etc.)
+# Legacy download location (new downloads use builds/cache/)
 /.cache/
 
 # Assets gerados localmente antes de revisão (os aprovados vão para assets/)

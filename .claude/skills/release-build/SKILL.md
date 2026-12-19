@@ -1,6 +1,6 @@
 ---
 name: release-build
-description: Empacotamento oficial do HLMP (build.bat no Windows, build.sh no Linux), pastas builds\, zips/tarball, LEIA-ME e scripts de packaging/. Use ao gerar uma versão para distribuir, ao adicionar um binário, arquivo ou pasta aos pacotes, ao mexer em packaging/ ou nos scripts de build, ou quando o dono perguntar o que o build mantém ou apaga.
+description: Empacotamento oficial do ARCANTIA (build.bat no Windows, build.sh no Linux), pastas builds\, zips/tarball, LEIA-ME e scripts de packaging/. Use ao gerar uma versão para distribuir, ao adicionar um binário, arquivo ou pasta aos pacotes, ao mexer em packaging/ ou nos scripts de build, ou quando o dono perguntar o que o build mantém ou apaga.
 ---
 
 # Build de release e pacotes
@@ -16,7 +16,7 @@ build.bat                      :: release de tudo + builds\ + zips
 build.bat --check              :: antes: fmt --check, sdk-check, clippy e testes do workspace
 build.bat --no-zip             :: sem os .zip
 build.bat --no-mysql           :: sem MySQL (dono usa database.mode = "external" ou mysql_dir)
-build.bat --no-build           :: empacota o que já está em target\release (ou CARGO_TARGET_DIR\release)
+build.bat --no-build           :: empacota o que já está em builds\target\release (ou CARGO_TARGET_DIR\release)
 build.bat --mysql-only --mysql-cache <pasta>   :: só baixa/confere/enxuga o MySQL
 build.bat --out <pasta>        :: outra pasta de saída (teste de empacotamento sem tocar builds\)
 ```
@@ -27,20 +27,20 @@ sh ./build.sh [--check] [--no-tar] [--no-mysql] [--mysql-only] [--no-build] [--m
 
 - Para testar uma mudança no script sem mexer nos dados de ninguém: `--out` apontando para uma pasta
   temporária (e `--no-build` se os binários já existem).
-- `cargo build-client` (`.cargo/config.toml`) compila só `hlmp_mod.dll` + `hlmp-launcher.exe` em release;
+- `cargo build-client` (`.cargo/config.toml`) compila só `arcantia_mod.dll` + `arcantia-launcher.exe` em release;
   não monta pacote.
 
 ## O que sai
 
 | Saída | Conteúdo | Para quem |
 |---|---|---|
-| `builds\launcher\` | `hlmp-launcher.exe`, `hlmp_mod.dll`, `LEIA-ME.txt` | jogadores |
-| `builds\server\` | `hlmp-host.exe`, `hlmp-server.exe`, `server.toml`, `content\`, `mapa\`, `mysql\`, scripts `.bat`, `LEIA-ME.txt`, `modelos\` | dono do servidor |
+| `builds\launcher\` | `arcantia-launcher.exe`, `arcantia_mod.dll`, `LEIA-ME.txt` | jogadores |
+| `builds\server\` | `arcantia-host.exe`, `arcantia-server.exe`, `server.toml`, `content\`, `mapa\`, `mysql\`, scripts `.bat`, `LEIA-ME.txt`, `modelos\` | dono do servidor |
 | `builds\server\modelos\` | `server.toml`, `content\`, `mapa\`, `mods\` de exemplo, sempre atualizados | dono (para comparar) |
-| `builds\tools\` | `hlmp-bot.exe`, `sdk-gen.exe` | desenvolvimento |
+| `builds\tools\` | `arcantia-bot.exe`, `arcantia-sdk-gen.exe` | desenvolvimento |
 | `builds\symbols\` | `.pdb` (análise de travamentos; não distribuir aos jogadores) | desenvolvimento |
-| `builds\hlmp-launcher-<versão>-windows.zip`, `builds\hlmp-server-<versão>-windows.zip` | pacotes limpos, sem dados | distribuição |
-| `builds/server-linux/`, `builds/hlmp-server-<versão>-linux-x86_64.tar.gz` | servidor Linux | dono (Linux) |
+| `builds\arcantia-launcher-<versão>-windows.zip`, `builds\arcantia-server-<versão>-windows.zip` | pacotes limpos, sem dados | distribuição |
+| `builds/server-linux/`, `builds/arcantia-server-<versão>-linux-x86_64.tar.gz` | servidor Linux | dono (Linux) |
 
 Os pacotes são montados limpos em `builds\.pacote` e só depois copiados para `builds\`.
 
@@ -76,7 +76,7 @@ Regras do script:
 
 ## Nunca nos pacotes
 
-- A feature `dev-console` do mod (`crates/hlmp-mod/Cargo.toml`: "Nunca ligue em pacotes"). O build usa
+- A feature `dev-console` do mod (`crates/arcantia-mod/Cargo.toml`: "Nunca ligue em pacotes"). O build usa
   `cargo build --release --workspace` sem features extras: não mude isso.
 - Arquivos do jogo, dumps (`sdk/dumps`), headers, nada de `keys/` nem `.env`, nem `data\` de teste.
 - `CertVerification::InsecureAcceptAny` ou qualquer padrão de desenvolvimento.

@@ -42,7 +42,7 @@ Um mod com erro não derruba o servidor nem os outros. O painel mostra o estado:
 | com erro | Não carregou (manifesto, sintaxe, dependência). Conserte e recarregue |
 | suspenso | Errou `max_errors` eventos seguidos. Recarregar tenta de novo |
 
-Erros e `hlmp.log` vão para o registro do servidor (`data/logs`), com o id do mod.
+Erros e `arcantia.log` vão para o registro do servidor (`data/logs`), com o id do mod.
 
 ## Escrevendo um mod
 
@@ -64,17 +64,17 @@ main = ["server/main.js"]       # executados em ordem (este é o padrão)
 dependencies = []               # ids que precisam carregar antes
 permissions = ["chat", "commands"]
 
-[config]                        # livre: chega como hlmp.config
+[config]                        # livre: chega como arcantia.config
 saudacao = "Olá, {nome}!"
 ```
 
 ```js
-hlmp.on("playerJoin", (player) => {
-  player.sendMessage(hlmp.config.saudacao.replace("{nome}", player.nickname));
+arcantia.on("playerJoin", (player) => {
+  player.sendMessage(arcantia.config.saudacao.replace("{nome}", player.nickname));
 });
 
-hlmp.command("online", { help: "quem está aqui" }, (player) => {
-  player.sendMessage(`${hlmp.players.list().length} online`);
+arcantia.command("online", { help: "quem está aqui" }, (player) => {
+  player.sendMessage(`${arcantia.players.list().length} online`);
 });
 ```
 
@@ -91,17 +91,17 @@ erro que diz qual falta.
 |---|---|
 | `chat` | `sendMessage`, `broadcast` |
 | `chat.filter` | Cancelar ou trocar mensagens e cancelar comandos |
-| `commands` | `hlmp.command` |
+| `commands` | `arcantia.command` |
 | `world` | `setTime`, `setWeather` |
 | `items` | `giveItem`, `takeItem`, `addGold` |
 | `npcs` | `spawnEntity`, `removeEntity` |
 | `players.kick` | `kick` |
-| `storage` | `hlmp.storage` |
-| `map` | `hlmp.map.teleport`, `player.teleport`, `hlmp.map.setDoor` |
+| `storage` | `arcantia.storage` |
+| `map` | `arcantia.map.teleport`, `player.teleport`, `arcantia.map.setDoor` |
 
 ### Eventos
 
-`hlmp.on(evento, fn)`, `hlmp.once(evento, fn)`, `hlmp.off(evento, fn)`.
+`arcantia.on(evento, fn)`, `arcantia.once(evento, fn)`, `arcantia.off(evento, fn)`.
 
 | Evento | Argumentos | Quando |
 |---|---|---|
@@ -118,9 +118,9 @@ erro que diz qual falta.
 | `zoneEntered` | `player, zone` | Entrou numa zona do mapa. `zone`: `{ id, name, pvp, safe }` (`pvp`: `null` = o do servidor) |
 | `zoneLeft` | `player, zone` | Saiu da zona (para outra ou para nenhuma) |
 | `waypointDiscovered` | `player, waypoint` | Descobriu um ponto de viagem rápida. `waypoint`: `{ id, name }` |
-| `tickMinute` | `time` | A cada minuto real; `time` como em `hlmp.world.time` |
+| `tickMinute` | `time` | A cada minuto real; `time` como em `arcantia.world.time` |
 | `modStop` | — | O mod vai parar (desligado, recarregado ou servidor encerrando). **Não** dispara quando o mod é suspenso por erros: o que ele criou some do mesmo jeito |
-| `id:nome` | os que foram enviados | Evento de outro mod (`hlmp.emit`) |
+| `id:nome` | os que foram enviados | Evento de outro mod (`arcantia.emit`) |
 
 Os eventos chegam logo depois de acontecer; só `chat` e `command` podem impedir algo. Enquanto algum mod ouve
 `chat`, cada mensagem espera a decisão por até meio segundo e depois passa sem filtro. Retornar uma promessa
@@ -129,7 +129,7 @@ inválido (vazio ou longo demais, por exemplo), a mensagem é **cancelada** e o 
 
 ### Comandos
 
-`hlmp.command(nome, { help, permission }, fn)` com `fn(player, args, raw)`: `args` são as palavras e `raw` o
+`arcantia.command(nome, { help, permission }, fn)` com `fn(player, args, raw)`: `args` são as palavras e `raw` o
 texto como foi digitado.
 
 - `permission`: ausente (todos), `"moderator"` ou `"admin"`. Vem do papel da conta no banco ou de
@@ -140,7 +140,7 @@ texto como foi digitado.
 
 ### Jogadores
 
-`hlmp.players.list()`, `hlmp.players.get(id)` e `hlmp.players.find(apelido)` (os dois últimos: `null` se não
+`arcantia.players.list()`, `arcantia.players.get(id)` e `arcantia.players.find(apelido)` (os dois últimos: `null` se não
 estiver online).
 
 | Membro | |
@@ -159,7 +159,7 @@ estiver online).
 
 ### Mundo
 
-| `hlmp.world` | |
+| `arcantia.world` | |
 |---|---|
 | `time` | `{ hour, minute, second, weather, dayLengthSecs, players }` |
 | `setTime(hora, minuto)` | O dia continua correndo a partir daí |
@@ -171,13 +171,13 @@ estiver online).
 
 Uma entidade tem `id`, `def`, `kind` (`"creature"` ou `"npc"`), `name`, `level`, `health`, `maxHealth`, `alive`,
 `position`, `exists` e `remove()` (mesma regra do `removeEntity`). As que um mod criou somem quando ele para ou é
-suspenso. Para que outro mod remova uma criatura sua, exporte uma função que a remova (`hlmp.exports`).
+suspenso. Para que outro mod remova uma criatura sua, exporte uma função que a remova (`arcantia.exports`).
 
 ### Mapa do servidor
 
 O que o dono colocou no mapa (portas, baús, teleportes, pontos de viagem, zonas): [map.md](map.md).
 
-| `hlmp.map` | |
+| `arcantia.map` | |
 |---|---|
 | `objects()` | `[{ id, key, type, name, position, door }]`. `key` é o `id` do TOML; `type`: `"prop"`, `"door"`, `"chest"`, `"teleport"`, `"waypoint"` ou `"label"`; `door` só nas portas (`"open"`, `"closed"`, `"locked"`) |
 | `setDoor(id, estado)` | `"open"`, `"closed"` (fecha **e tira a tranca**) ou `"locked"`. Vale sem conferir chave nem nível. Permissão `map` |
@@ -199,14 +199,14 @@ O que o dono colocou no mapa (portas, baús, teleportes, pontos de viagem, zonas
 
 ```js
 // Portão da arena aberto das 20h às 22h (hora do jogo) e trancado no resto do dia.
-hlmp.on("tickMinute", (time) => {
-  const portao = hlmp.map.objects().find((o) => o.key === "portao_da_arena");
+arcantia.on("tickMinute", (time) => {
+  const portao = arcantia.map.objects().find((o) => o.key === "portao_da_arena");
   if (!portao) return;
   const quer = time.hour >= 20 && time.hour < 22 ? "open" : "locked";
-  if (portao.door !== quer) hlmp.map.setDoor(portao.id, quer);
+  if (portao.door !== quer) arcantia.map.setDoor(portao.id, quer);
 });
 
-hlmp.on("zoneEntered", (player, zone) => {
+arcantia.on("zoneEntered", (player, zone) => {
   if (zone.pvp === "pvp_enforced") player.sendMessage("Cuidado: aqui o abate rende XP.");
 });
 ```
@@ -229,9 +229,9 @@ destino_yaw = 180.0                        # e para onde fica virado
 
 ```js
 // mods/portal/server/main.js
-const { origem, alcance_cm, destino, destino_yaw } = hlmp.config;
+const { origem, alcance_cm, destino, destino_yaw } = arcantia.config;
 
-hlmp.command("portal", { help: "leva a Hogsmeade, perto do portal da praça" }, (player) => {
+arcantia.command("portal", { help: "leva a Hogsmeade, perto do portal da praça" }, (player) => {
   const aqui = player.position; // a origem do teleporte de um mod: onde o jogador está agora
   if (!player.alive || !aqui) {
     player.sendMessage("Agora não dá para usar o portal.");
@@ -249,7 +249,7 @@ hlmp.command("portal", { help: "leva a Hogsmeade, perto do portal da praça" }, 
 
 ### Guardar dados
 
-`hlmp.storage.get(chave, padrão)`, `set(chave, valor)`, `delete(chave)` e `keys(prefixo)`. O valor é qualquer
+`arcantia.storage.get(chave, padrão)`, `set(chave, valor)`, `delete(chave)` e `keys(prefixo)`. O valor é qualquer
 JSON. Cada mod só vê o que é dele.
 
 Fica no banco e sobrevive a reinícios. A gravação acontece até um segundo depois, então uma queda de energia pode
@@ -260,11 +260,11 @@ perder o último segundo. Não guarde dados pessoais: desinstalar o mod ou apaga
 | | |
 |---|---|
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` | Mínimo de 50 ms |
-| `hlmp.log(...)`, `.warn`, `.error`, `console.*` | Registro do servidor |
-| `hlmp.emit(nome, ...args)` | Avisa os outros mods, que ouvem `"seu-id:nome"` |
-| `hlmp.exports(nome, função ou valor)` | Publica para os outros mods |
-| `hlmp.mod(id)` | O que outro mod publicou (`hlmp.mod("economia").saldo(player)`), ou `null` se não está ativo |
-| `hlmp.id`, `hlmp.version`, `hlmp.config` | Do próprio manifesto |
+| `arcantia.log(...)`, `.warn`, `.error`, `console.*` | Registro do servidor |
+| `arcantia.emit(nome, ...args)` | Avisa os outros mods, que ouvem `"seu-id:nome"` |
+| `arcantia.exports(nome, função ou valor)` | Publica para os outros mods |
+| `arcantia.mod(id)` | O que outro mod publicou (`arcantia.mod("economia").saldo(player)`), ou `null` se não está ativo |
+| `arcantia.id`, `arcantia.version`, `arcantia.config` | Do próprio manifesto |
 
 Entre mods passam valores JSON, jogadores e entidades; funções não. Uma função publicada não pode ser `async`.
 Se precisa do outro mod, declare-o em `dependencies`: ele carrega antes, e o seu para junto com ele.
@@ -277,7 +277,7 @@ Se precisa do outro mod, declare-o em `dependencies`: ele carrega antes, e o seu
 | Pedidos ao mundo | 500 de uma vez, depois 200 por segundo |
 | Registro | 100 linhas de uma vez, depois 20 por segundo |
 | Timers / comandos / eventos ouvidos / exports | 256 de cada |
-| `hlmp.storage` | 1000 chaves de até 128 caracteres, 16 KiB por valor |
+| `arcantia.storage` | 1000 chaves de até 128 caracteres, 16 KiB por valor |
 | Criaturas e NPCs | 500 ao mesmo tempo, somando todos os mods |
 | Arquivos | 1000, 8 MB no total |
 
@@ -288,7 +288,7 @@ nem `.catch`, falha em silêncio.
 
 Com `compat = true`, o servidor também lê pastas com `package.json` e bloco `mafiahub`, sem alterá-las. É uma
 camada própria, escrita do zero, que cobre os nomes mais usados por scripts de servidor **simples**. Recursos que
-dependem do cliente, de interface própria ou de partes do jogo que a HLMP não tem não vão funcionar.
+dependem do cliente, de interface própria ou de partes do jogo que a ARCANTIA não tem não vão funcionar.
 
 > **Licença.** Vem desligada porque ler um formato não dá direito sobre o conteúdo. Muitos recursos publicados não
 > têm licença aberta, e alguns só permitem o uso em outra plataforma. Verificar isso, recurso por recurso, é
@@ -332,7 +332,7 @@ Qualquer outro nome lança um erro com "não suportado pela camada de compatibil
 ## Convivência com mods do jogador
 
 Os mods desta página rodam no servidor e não conflitam com nada no computador do jogador. Já os mods instalados no
-jogo dele convivem com a `hlmp_mod.dll`. O que se sabe até aqui vem de pesquisa; **nada foi testado no jogo**:
+jogo dele convivem com a `arcantia_mod.dll`. O que se sabe até aqui vem de pesquisa; **nada foi testado no jogo**:
 
 | No jogo do jogador | O que esperar |
 |---|---|

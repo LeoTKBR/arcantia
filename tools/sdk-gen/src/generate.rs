@@ -1,4 +1,4 @@
-//! Geração de `crates/hlmp-sdk/src/generated.rs`.
+//! Geração de `crates/arcantia-sdk/src/generated.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;

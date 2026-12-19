@@ -22,7 +22,7 @@ limites de rede que nenhum código resolve:
 
 ## Decisão
 
-Tudo em `crates/hlmp-server/src/net/reach/`, numa tarefa que roda enquanto o servidor está ligado. O servidor
+Tudo em `crates/arcantia-server/src/net/reach/`, numa tarefa que roda enquanto o servidor está ligado. O servidor
 sobe sem esperar por ela.
 
 1. **Placa certa** (`local.rs`): a que tem roteador e a rota padrão. A busca UPnP sai por ela, por multicast e
@@ -33,7 +33,7 @@ sobe sem esperar por ela.
 3. **Repetir**: a cada 10 min com tudo certo (renova o prazo de 1 h); de 30 s a 5 min enquanto não.
 4. **Uma porta só**: o portal de contas também atende em TCP na porta do jogo. O cliente procura nela e depois
    na seguinte. `accounts_port` (7778) continua valendo.
-5. **Endereço livre**: `host[:porta][/porta ou /host:porta]` (`hlmp_protocol::ServerAddress`), para túneis que
+5. **Endereço livre**: `host[:porta][/porta ou /host:porta]` (`arcantia_protocol::ServerAddress`), para túneis que
    dão um endereço por protocolo. O dono informa em `public_address`.
 6. **IPv6**: com `bind = "0.0.0.0"`, escuta também em IPv6.
 7. **IP público por STUN** (`public.rs`), desligável em `discover_public_ip`. Um `ping` de um salto até ele diz

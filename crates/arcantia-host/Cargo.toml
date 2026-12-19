@@ -1,0 +1,35 @@
+[package]
+name = "arcantia-host"
+description = "Painel do servidor ARCANTIA para o anfitrião: inicia/para o servidor, mostra endereço, jogadores (busca, expulsar, banir), moderação (avisos, banimentos, convites), métricas locais, saves e registro, e edita as configurações."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "arcantia-host"
+path = "src/main.rs"
+
+[dependencies]
+arcantia-protocol.workspace = true
+arcantia-server.workspace = true
+arcantia-ui.workspace = true
+anyhow.workspace = true
+directories.workspace = true
+eframe.workspace = true
+# Imagem de fundo do editor do mapa (PNG do workspace + JPG).
+image = { workspace = true, features = ["jpeg"] }
+serde.workspace = true
+tokio.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
+[lints]
+workspace = true

@@ -15,12 +15,12 @@ resposta e fluidez. Skill `performance`.
    entre criaturas do bando, `world/replication.rs` (parados 1×/s, entidades priorizadas por distância com rodízio,
    buffers reaproveitados) ligado ao tick, busca de vizinhos mais barata em `interest.rs`.
 3. **Medições**: `sync/netsim.rs` (perda/jitter, erro e jerk antes→depois), relatório de movimento da IA, teste de
-   carga com servidor de console (banco em memória, 127.0.0.1:17950) e `tools/hlmp-bot` com 50, 200 e 500 bots:
+   carga com servidor de console (banco em memória, 127.0.0.1:17950) e `tools/arcantia-bot` com 50, 200 e 500 bots:
    tempo de tick, CPU, tamanho de datagrama, taxa por jogador. Repetir e informar a variação (outros agentes compilam).
 4. **Docs**: `docs/desempenho.md` (cadeia e parâmetros, tabela antes/depois, como reproduzir, o que depende do jogo),
    ajustes em `docs/mod-runtime.md` e `docs/architecture.md`.
 
 ## Pronto
 
-`cargo clippy -p hlmp-mod -p hlmp-server -p hlmp-bot --all-targets -- -D warnings` (mod também com
-`--features hlmp-mod/dev-console`) e `cargo test -p hlmp-mod -p hlmp-server`.
+`cargo clippy -p arcantia-mod -p arcantia-server -p arcantia-bot --all-targets -- -D warnings` (mod também com
+`--features arcantia-mod/dev-console`) e `cargo test -p arcantia-mod -p arcantia-server`.

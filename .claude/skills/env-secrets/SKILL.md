@@ -1,6 +1,6 @@
 ---
 name: env-secrets
-description: Regras para chaves de API, tokens e arquivos .env do projeto HLMP (pasta keys/). Use SEMPRE que uma tarefa precisar de uma chave/token (Pixellab, GitHub, banco etc.), ao configurar um MCP ou script que dependa de segredo, ou quando alguém pedir para ver, copiar, testar ou "conferir" um .env.
+description: Regras para chaves de API, tokens e arquivos .env do projeto ARCANTIA (pasta keys/). Use SEMPRE que uma tarefa precisar de uma chave/token (Pixellab, GitHub, banco etc.), ao configurar um MCP ou script que dependa de segredo, ou quando alguém pedir para ver, copiar, testar ou "conferir" um .env.
 ---
 
 # Segredos (.env) — nunca leia os valores

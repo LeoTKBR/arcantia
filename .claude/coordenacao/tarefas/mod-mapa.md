@@ -1,6 +1,6 @@
 # Tarefa: mod-mapa (o mapa do servidor aplicado no cliente)
 
-O mod só aplica o que o servidor manda. Leia `crates/hlmp-mod/CLAUDE.md` (unsafe, game thread) e as skills
+O mod só aplica o que o servidor manda. Leia `crates/arcantia-mod/CLAUDE.md` (unsafe, game thread) e as skills
 `client-mod`, `sdk-dump` e `map-system`.
 
 ## O que chega do servidor
@@ -28,11 +28,11 @@ O mod só aplica o que o servidor manda. Leia `crates/hlmp-mod/CLAUDE.md` (unsaf
    colisão), nunca em atores do mapa nem bonecos; exportação varrendo GObjects fora da game thread.
 4. HUD: faixa de zona, dica de interação mesclada com a de NPC, menu de viagem (teclado), estilo atual.
 5. Console dev: `map spawn <classe> [escala]`, `map list`, `map clear`, `export <raio>`, `classes <regex>`.
-6. Bindings novos só se preciso (`sdk/bindings.toml` + `cargo run -q -p sdk-gen -- generate`).
+6. Bindings novos só se preciso (`sdk/bindings.toml` + `cargo run -q -p arcantia-sdk-gen -- generate`).
 7. `docs/mod-runtime.md`: seção "Mapa do servidor no cliente" (o que, como, orçamento, limitações, comandos dev).
 
 ## Pronto
 
-`cargo clippy -p hlmp-mod --all-targets -- -D warnings` (com e sem `--features hlmp-mod/dev-console`),
-`cargo test -p hlmp-mod`, `cargo sdk-check`. **Não abrir o jogo**: o coordenador valida; entregar um roteiro de
+`cargo clippy -p arcantia-mod --all-targets -- -D warnings` (com e sem `--features arcantia-mod/dev-console`),
+`cargo test -p arcantia-mod`, `cargo sdk-check`. **Não abrir o jogo**: o coordenador valida; entregar um roteiro de
 validação no jogo passo a passo.

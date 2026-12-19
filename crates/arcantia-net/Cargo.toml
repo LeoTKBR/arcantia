@@ -1,0 +1,25 @@
+[package]
+name = "arcantia-net"
+description = "Transporte do ARCANTIA sobre QUIC (quinn): endpoints, TLS com fixação de certificado e stream de controle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arcantia-protocol.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+rcgen.workspace = true
+sha2.workspace = true
+hex.workspace = true
+serde.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

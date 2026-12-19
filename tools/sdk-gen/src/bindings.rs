@@ -1,4 +1,4 @@
-//! Leitura de `sdk/bindings.toml`: a lista do que é exposto em `hlmp-sdk`.
+//! Leitura de `sdk/bindings.toml`: a lista do que é exposto em `arcantia-sdk`.
 
 use std::path::Path;
 

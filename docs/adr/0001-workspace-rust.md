@@ -11,8 +11,8 @@ de um processo de jogo Windows (`unsafe`, sem console) e uma GUI. Eles compartil
 ## Decisão
 
 Um único workspace Cargo com crates pequenos e de responsabilidade única:
-`hlmp-protocol` (puro) ← `hlmp-net` ← {`hlmp-server`, `hlmp-mod`, `hlmp-launcher`, `hlmp-bot`};
-`hlmp-sdk` (layouts do jogo) ← `hlmp-mod`. O servidor não conhece o jogo. Dependências e lints
+`arcantia-protocol` (puro) ← `arcantia-net` ← {`arcantia-server`, `arcantia-mod`, `arcantia-launcher`, `arcantia-bot`};
+`arcantia-sdk` (layouts do jogo) ← `arcantia-mod`. O servidor não conhece o jogo. Dependências e lints
 centralizados no `Cargo.toml` raiz. `default-members` exclui mod/launcher para builds rápidos e para o servidor
 compilar em qualquer SO.
 

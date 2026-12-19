@@ -6,6 +6,6 @@
 - `dumps/*.txt` têm até 50 MB cada: nunca leia inteiros. Use Grep com padrão específico e `head_limit`.
 - Prefira as ferramentas do gerador às buscas brutas:
   - `cargo sdk-inspect <Classe>` → classe + herança + offsets (`--functions` para funções, `--own` sem herança)
-  - `cargo run -p sdk-gen -- find <regex> --members` → tipos, campos e funções
+  - `cargo run -p arcantia-sdk-gen -- find <regex> --members` → tipos, campos e funções
 - Endereços `@ game+0x...` não são confiáveis. Funções são resolvidas por nome em runtime.
 - Formato dos headers e do gerador: [docs/sdk.md](../docs/sdk.md).

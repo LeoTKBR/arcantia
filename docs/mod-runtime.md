@@ -1,6 +1,6 @@
 # Runtime do mod dentro do jogo
 
-Como o `hlmp-mod` encontra e manipula a Unreal Engine do Hogwarts Legacy.
+Como o `arcantia-mod` encontra e manipula a Unreal Engine do Hogwarts Legacy.
 
 ## Estruturas globais
 
@@ -10,7 +10,7 @@ Como o `hlmp-mod` encontra e manipula a Unreal Engine do Hogwarts Legacy.
 | **FNamePool** (GNames) | texto dos `FName` | assinatura `GNAMES` ou `gnames_rva` |
 | **`UObject::ProcessEvent`** | chamar funções refletidas e servir de "relógio" da game thread | `vtable[process_event_vtable_index]` de qualquer UObject |
 
-Layouts (UE 4.27, conferidos com os tamanhos do dump) ficam em `crates/hlmp-sdk/src/ue.rs`:
+Layouts (UE 4.27, conferidos com os tamanhos do dump) ficam em `crates/arcantia-sdk/src/ue.rs`:
 `UObject` 0x28 (`ClassPrivate` @0x10, `NamePrivate` @0x18, `OuterPrivate` @0x20), `FUObjectItem` 0x18,
 64 Ki objetos por chunk, entrada do FNamePool com cabeçalho `u16` (`bIsWide:1`, `Len:10` a partir do bit 6).
 
@@ -41,7 +41,7 @@ ser informados em `mod.toml` enquanto as assinaturas não são refeitas.
 
 Ligue `diagnostics = true` no `mod.toml`. O mod roda o autoteste duas vezes: logo depois de localizar a
 engine e de novo na primeira vez que o personagem entra no mundo. O resultado vai para o log e para
-`%LOCALAPPDATA%\hlmp\data\logs\verificacao.toml` (`diagnostics::VerificationReport`):
+`%LOCALAPPDATA%\arcantia\data\logs\verificacao.toml` (`diagnostics::VerificationReport`):
 
 | Campo | O que confere |
 |---|---|
@@ -62,7 +62,7 @@ Quando `problems` vier vazio: copie `suggested_verified_on` para o `verified_on`
 
 `game::classify_movement_with` converte `EMovementMode` + velocidade horizontal em `MovementMode` do protocolo
 usando `MovementThresholds` (`idle_speed` 10, `jog_speed` 250, `sprint_speed` 550 cm/s por padrão, todos no
-`mod.toml`, validados para ficarem em ordem e abaixo de `hlmp_protocol::validate::MAX_PLAUSIBLE_SPEED`).
+`mod.toml`, validados para ficarem em ordem e abaixo de `arcantia_protocol::validate::MAX_PLAUSIBLE_SPEED`).
 Com `calibration_log = true` o mod registra a cada 10 s, por modo da engine, quantas amostras, velocidade
 média/máxima e a classificação resultante: ande, corra e dê sprint por alguns segundos e ajuste os limiares
 para cair entre as médias observadas.
@@ -71,7 +71,7 @@ para cair entre as médias observadas.
 
 Opção prática: rode o [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) uma vez no jogo. O `UE4SS.log` mostra os
 endereços de `GUObjectArray` e do FNamePool encontrados por ele. Converta para RVA (endereço − base do módulo,
-também no log) e informe em `%LOCALAPPDATA%\hlmp\data\mod.toml`:
+também no log) e informe em `%LOCALAPPDATA%\arcantia\data\mod.toml`:
 
 ```toml
 gobjects_rva = 0x0      # RVA do início de GUObjectArray (o mod soma 0x10 para chegar em ObjObjects)
@@ -81,7 +81,7 @@ process_event_vtable_index = 0x44
 
 > A assinatura `GOBJECTS` resolve direto para `ObjObjects` (o `FChunkedFixedUObjectArray`). Já o
 > `gobjects_rva` é o RVA do **início** de `GUObjectArray`, como o UE4SS exibe; o mod soma
-> `hlmp_sdk::ue::FUOBJECTARRAY_OBJOBJECTS_OFFSET` (0x10) sozinho.
+> `arcantia_sdk::ue::FUOBJECTARRAY_OBJOBJECTS_OFFSET` (0x10) sozinho.
 
 Também é possível usar x64dbg/IDA para achar as referências e criar assinaturas novas.
 
@@ -115,7 +115,7 @@ reentrância e `catch_unwind`, e só copia valores. Usados por:
 
 | Observador | Função do jogo | Para quê |
 |---|---|---|
-| `ue::overlay` (pós) | `Engine.HUD.ReceiveDrawHUD(SizeX, SizeY)` | desenhar o HUD do HLMP no canvas do jogo |
+| `ue::overlay` (pós) | `Engine.HUD.ReceiveDrawHUD(SizeX, SizeY)` | desenhar o HUD do ARCANTIA no canvas do jogo |
 | `ue::events` (pré) | `Phoenix.WandTool.OnActiveSpellToolChanged` | detectar feitiço lançado (`SpellTool.OnCastSpell` existe no dump, mas o jogo nunca o chama) |
 | `ue_bridge::entry` | `RootLevel_C.AvatarFinalized` | o jogador confirmou o personagem no criador |
 
@@ -324,7 +324,7 @@ sempre com um pedaço final `done` (mesmo vazio).
 
 `sync::clock::WorldClock` extrapola a hora do `WorldTime` do servidor. A cada 30 s o mod lê a hora do jogo
 (`GameScheduler.Scheduler.GetSimulatedHourBP/MinuteBP`, estáticas) e, se a diferença passar de 15 min, chama
-`Scheduler.Get()` → `AdvanceTimeTo(0, h, m, 0)`; relógio parado no servidor vira `StopTime(true, "HLMP")`.
+`Scheduler.Get()` → `AdvanceTimeTo(0, h, m, 0)`; relógio parado no servidor vira `StopTime(true, "ARCANTIA")`.
 Clima: `Weather.WeatherMasterComponent.GetValidWeatherPresets` (uma vez por mapa) → preset escolhido por
 `weather_presets` do `mod.toml` ou por palavra-chave (`clear`, `rain`, `storm`...) → `SetOverrideWeather(...,
 bInstantChange = false)`. Desligue com `sync_world_time = false`.
@@ -370,7 +370,7 @@ recebidos, compras e recusas, avisos do servidor e mudança de clima.
 
 ## Testes sem o jogo
 
-`cargo test -p hlmp-mod` roda os testes unitários da parte pura (`sync/`, `hud/`, `runtime/`, `handoff/`,
+`cargo test -p arcantia-mod` roda os testes unitários da parte pura (`sync/`, `hud/`, `runtime/`, `handoff/`,
 `diagnostics`) e três testes ponta a ponta com o servidor real e pontes falsas: `tests/sync_e2e.rs` (conta
 nova, visual, posição), `tests/gameplay_e2e.rs` (criatura replicada para o mod; feitiço "lançado" por um mod
 chega ao servidor e vira efeito visual no outro) e `tests/map_e2e.rs` (exportação do mapa só com objetos
@@ -378,7 +378,7 @@ válidos; teleporte do servidor move o personagem). A parte `ue/` + `game/ue_bri
 
 ## O que já foi provado no jogo
 
-Conferido no jogo real em dezembro de 2026 (conteúdo 1613387), com o servidor de console e `hlmp-bot`:
+Conferido no jogo real em dezembro de 2026 (conteúdo 1613387), com o servidor de console e `arcantia-bot`:
 
 | Recurso | Estado |
 |---|---|
@@ -413,25 +413,25 @@ viagem rápida pelo menu `F8`, giro da câmera no teleporte, faixa de zona e exp
 ### Como testar
 
 1. Servidor à parte, com porta própria e `[database] mode = "memory"`, sem tocar no banco de ninguém.
-2. `cargo build --release -p hlmp-mod --features dev-console`: a DLL ganha um console por arquivo em
-   `%LOCALAPPDATA%\hlmp\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
+2. `cargo build --release -p arcantia-mod --features dev-console`: a DLL ganha um console por arquivo em
+   `%LOCALAPPDATA%\arcantia\data\dev\` (`cmd.txt` → `out.txt`) com `inst`, `props`, `funcs`, `call`, `trace`, `find` e
    `names`, além de `near <raio cm> [texto]` (atores em volta do jogador, com classe, oculto e colisão) e
    `mem <endereço hex> [bytes]` (dump conferido de memória, com FNames dos pares de u32; foi assim
    que o layout das travas foi lido). Para o mapa: `map spawn <classe> [escala]` (cria um ator 3 m à frente),
    `map list`, `map clear` (destrói só os do console), `export <raio cm>` (o que a exportação enviaria) e
    `classes <regex>` (classes carregadas). É só para desenvolvimento: **nunca** vai nos pacotes (`build.bat` não liga esse recurso).
-3. Entrada sem cliques: `hlmp-launcher --play --server <endereço> --user <conta> --password-stdin`.
-4. Bots perto do personagem: `hlmp-bot --center=x,y,z --radius 300`.
+3. Entrada sem cliques: `arcantia-launcher --play --server <endereço> --user <conta> --password-stdin`.
+4. Bots perto do personagem: `arcantia-bot --center=x,y,z --radius 300`.
 5. Guarde uma cópia de `%LOCALAPPDATA%\Phoenix\Saved` antes e devolva depois.
 
 ## Logs e configuração
 
 | Arquivo | Conteúdo |
 |---|---|
-| `%LOCALAPPDATA%\hlmp\data\session.json` | ticket do launcher (apagado pelo mod ao ler) |
-| `%LOCALAPPDATA%\hlmp\data\mod.toml` | overrides opcionais (`ModConfig`) |
-| `%LOCALAPPDATA%\hlmp\data\logs\mod.log` | log do mod; nível via variável de ambiente `HLMP_LOG` |
-| `%LOCALAPPDATA%\hlmp\data\logs\verificacao.toml` | relatório do autoteste (`diagnostics = true`) |
+| `%LOCALAPPDATA%\arcantia\data\session.json` | ticket do launcher (apagado pelo mod ao ler) |
+| `%LOCALAPPDATA%\arcantia\data\mod.toml` | overrides opcionais (`ModConfig`) |
+| `%LOCALAPPDATA%\arcantia\data\logs\mod.log` | log do mod; nível via variável de ambiente `ARCANTIA_LOG` |
+| `%LOCALAPPDATA%\arcantia\data\logs\verificacao.toml` | relatório do autoteste (`diagnostics = true`) |
 
 Opções do `mod.toml` (todas opcionais; valores inválidos impedem o mod de iniciar, com o erro no log):
 

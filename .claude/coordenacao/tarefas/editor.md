@@ -1,10 +1,10 @@
-# Tarefa: editor (editor e construtor do mapa no painel `hlmp-host`)
+# Tarefa: editor (editor e construtor do mapa no painel `arcantia-host`)
 
 Aba **Mapa** no painel para o dono ter controle total do mapa do servidor. Lógica pura e testada em
-`crates/hlmp-host/src/map_editor/` (sem egui); UI egui fina por cima, usando `hlmp-ui`. Contrato:
-`crates/hlmp-server/src/map/{mod.rs,model.rs}` (`MapPack`, `editor_map`, `other_layers`, `with_editor`, `save`,
+`crates/arcantia-host/src/map_editor/` (sem egui); UI egui fina por cima, usando `arcantia-ui`. Contrato:
+`crates/arcantia-server/src/map/{mod.rs,model.rs}` (`MapPack`, `editor_map`, `other_layers`, `with_editor`, `save`,
 `parse`, `validate_map`) e `ServerHandle::{map, apply_map, export_native_map, live_view, teleport_player}`. Não edite
-`crates/hlmp-server` (se faltar algo, peça no [quadro](../quadro.md)).
+`crates/arcantia-server` (se faltar algo, peça no [quadro](../quadro.md)).
 
 ## Funcionalidades
 
@@ -36,4 +36,4 @@ nativo→regra/objeto, "sujo", salvar→ler→igual.
 
 ## Pronto
 
-`cargo clippy -p hlmp-host --all-targets -- -D warnings` e `cargo test -p hlmp-host`.
+`cargo clippy -p arcantia-host --all-targets -- -D warnings` e `cargo test -p arcantia-host`.

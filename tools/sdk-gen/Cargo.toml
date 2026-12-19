@@ -1,6 +1,6 @@
 [package]
-name = "sdk-gen"
-description = "Lê os headers do dump do Hogwarts Legacy (sdk/headers) e gera tipagens Rust (crates/hlmp-sdk)."
+name = "arcantia-sdk-gen"
+description = "Lê os headers do dump do Hogwarts Legacy (sdk/headers) e gera tipagens Rust (crates/arcantia-sdk)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

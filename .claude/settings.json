@@ -10,8 +10,8 @@
       "Bash(cargo sdk-gen:*)",
       "Bash(cargo sdk-check:*)",
       "Bash(cargo sdk-inspect:*)",
-      "Bash(cargo run -p sdk-gen:*)",
-      "Bash(cargo run -q -p sdk-gen:*)",
+      "Bash(cargo run -p arcantia-sdk-gen:*)",
+      "Bash(cargo run -q -p arcantia-sdk-gen:*)",
       "PowerShell(cargo build:*)",
       "PowerShell(cargo check:*)",
       "PowerShell(cargo test:*)",
@@ -21,8 +21,8 @@
       "PowerShell(cargo sdk-gen:*)",
       "PowerShell(cargo sdk-check:*)",
       "PowerShell(cargo sdk-inspect:*)",
-      "PowerShell(cargo run -p sdk-gen:*)",
-      "PowerShell(cargo run -q -p sdk-gen:*)"
+      "PowerShell(cargo run -p arcantia-sdk-gen:*)",
+      "PowerShell(cargo run -q -p arcantia-sdk-gen:*)"
     ],
     "deny": [
       "Edit(sdk/headers/**)",
@@ -31,8 +31,8 @@
       "Write(sdk/headers-*/**)",
       "Edit(sdk/dumps/**)",
       "Write(sdk/dumps/**)",
-      "Edit(crates/hlmp-sdk/src/generated.rs)",
-      "Write(crates/hlmp-sdk/src/generated.rs)",
+      "Edit(crates/arcantia-sdk/src/generated.rs)",
+      "Write(crates/arcantia-sdk/src/generated.rs)",
       "Read(keys/**)",
       "Edit(keys/**)",
       "Write(keys/**)",

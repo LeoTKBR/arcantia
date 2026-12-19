@@ -3,9 +3,9 @@
 // (0 = liberado, 2 = bloqueado) e, quando importa, a saída. Não lê nenhum segredo: os casos do
 // protect-env só citam caminhos.
 //
-// Tudo o que o teste cria (repositórios git de teste e o estado dos hooks, via HLMP_HOOKS_STATE_DIR) fica
+// Tudo o que o teste cria (repositórios git de teste e o estado dos hooks, via ARCANTIA_HOOKS_STATE_DIR) fica
 // numa pasta temporária própria, apagada no fim, mesmo se um caso falhar. Nada vai para
-// %TEMP%\claude-hlmp-hooks (o estado das sessões de verdade).
+// %TEMP%\claude-arcantia-hooks (o estado das sessões de verdade).
 //
 // Uso: node .claude/hooks/test-hooks.mjs        (sai com 1 se algum caso falhar)
 
@@ -19,8 +19,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..");
 const hook = (name) => join(here, name);
 
-const tmp = mkdtempSync(join(tmpdir(), "hlmp-hook-test-"));
-const env = { ...process.env, HLMP_HOOKS_STATE_DIR: join(tmp, "estado") };
+const tmp = mkdtempSync(join(tmpdir(), "arcantia-hook-test-"));
+const env = { ...process.env, ARCANTIA_HOOKS_STATE_DIR: join(tmp, "estado") };
 
 function run(name, payload) {
   const r = spawnSync(process.execPath, [hook(name)], {
@@ -54,7 +54,7 @@ try {
   git(stopRepo, "add", ".");
   git(stopRepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
 
-  const migration = join(repo, "crates", "hlmp-server", "migrations", "0001_contas.sql");
+  const migration = join(repo, "crates", "arcantia-server", "migrations", "0001_contas.sql");
   const session = `teste-${process.pid}-${Date.now()}`;
 
   // Stop: cada "sessão" é um agente; os arquivos ficam no repositório de teste.
@@ -87,36 +87,36 @@ try {
   const cases = [
     // ---------------- guard.mjs: arquivos ----------------
     ["guard", "Edit em migração já versionada", edit(migration), 2],
-    ["guard", "Write de migração nova", write(join(repo, "crates/hlmp-server/migrations/0999_nova.sql")), 0],
-    ["guard", "Edit no README das migrações", edit(join(repo, "crates/hlmp-server/migrations/README.md")), 0],
+    ["guard", "Write de migração nova", write(join(repo, "crates/arcantia-server/migrations/0999_nova.sql")), 0],
+    ["guard", "Edit no README das migrações", edit(join(repo, "crates/arcantia-server/migrations/README.md")), 0],
     ["guard", "Edit em sdk/headers-1613387", edit("sdk/headers-1613387/Engine_classes.h"), 2],
     ["guard", "Write em sdk/headers (antigo)", write("E:\\x\\sdk\\headers\\Phoenix_classes.h"), 2],
     ["guard", "Write em sdk/dumps", write("sdk/dumps/ObjectsDump_00.txt"), 2],
-    ["guard", "Edit em generated.rs", edit("crates/hlmp-sdk/src/generated.rs"), 2],
+    ["guard", "Edit em generated.rs", edit("crates/arcantia-sdk/src/generated.rs"), 2],
     ["guard", "Edit em bindings.toml", edit("sdk/bindings.toml"), 0],
-    ["guard", "Edit em crates/hlmp-sdk/src/ue.rs", edit("crates/hlmp-sdk/src/ue.rs"), 0],
+    ["guard", "Edit em crates/arcantia-sdk/src/ue.rs", edit("crates/arcantia-sdk/src/ue.rs"), 0],
     ["guard", "Edit em tools/sdk-gen", edit("tools/sdk-gen/src/main.rs"), 0],
     ["guard", "Write de workflow", write(".github/workflows/ci.yml"), 2],
     ["guard", "Edit no quadro de coordenação", edit(join(repo, ".claude/coordenacao/quadro.md")), 0],
     // ---------------- guard.mjs: processos ----------------
     ["guard", "taskkill /IM", bash("taskkill /IM HogwartsLegacy.exe /F"), 2],
-    ["guard", "taskkill -im (minúsculo)", bash("taskkill -im hlmp-server.exe -f"), 2],
-    ["guard", "cmd //c taskkill //IM (Git Bash)", bash("cmd //c taskkill //IM hlmp-launcher.exe //F"), 2],
-    ["guard", "taskkill /FI", bash('taskkill /FI "IMAGENAME eq hlmp*"'), 2],
+    ["guard", "taskkill -im (minúsculo)", bash("taskkill -im arcantia-server.exe -f"), 2],
+    ["guard", "cmd //c taskkill //IM (Git Bash)", bash("cmd //c taskkill //IM arcantia-launcher.exe //F"), 2],
+    ["guard", "taskkill /FI", bash('taskkill /FI "IMAGENAME eq arcantia*"'), 2],
     ["guard", "taskkill /PID", bash("taskkill /PID 1234 /F"), 0],
     ["guard", "taskkill //PID (Git Bash)", bash("taskkill //PID 1234 //F"), 0],
     ["guard", "Stop-Process -Name", ps("Stop-Process -Name HogwartsLegacy -Force"), 2],
-    ["guard", "Stop-Process -ProcessName", ps("Stop-Process -ProcessName hlmp-server"), 2],
-    ["guard", "kill -Name (PowerShell)", ps("kill -Name hlmp-bot"), 2],
+    ["guard", "Stop-Process -ProcessName", ps("Stop-Process -ProcessName arcantia-server"), 2],
+    ["guard", "kill -Name (PowerShell)", ps("kill -Name arcantia-bot"), 2],
     ["guard", "Stop-Process -Id", ps("Stop-Process -Id 1234 -Force -Confirm:$false"), 0],
-    ["guard", "Get-Process X | Stop-Process", ps("Get-Process hlmp-server | Stop-Process -Force"), 2],
-    ["guard", "gps -Name X | kill", ps("gps -Name hlmp* | kill"), 2],
-    ["guard", "Get-Process | Where-Object | Stop-Process", ps("Get-Process | Where-Object { $_.Name -like 'hlmp*' } | Stop-Process"), 2],
+    ["guard", "Get-Process X | Stop-Process", ps("Get-Process arcantia-server | Stop-Process -Force"), 2],
+    ["guard", "gps -Name X | kill", ps("gps -Name arcantia* | kill"), 2],
+    ["guard", "Get-Process | Where-Object | Stop-Process", ps("Get-Process | Where-Object { $_.Name -like 'arcantia*' } | Stop-Process"), 2],
     ["guard", "Get-Process -Id N | Stop-Process", ps("Get-Process -Id 1234 | Stop-Process"), 0],
     ["guard", "Get-Process (só listar)", ps("Get-Process | Sort-Object CPU | Select-Object -First 5"), 0],
-    ["guard", "powershell -Command Stop-Process -Name", bash('powershell -NoProfile -Command "Stop-Process -Name hlmp-server"'), 2],
-    ["guard", "pkill", bash("pkill -f hlmp-server"), 2],
-    ["guard", "killall", bash("killall hlmp-server"), 2],
+    ["guard", "powershell -Command Stop-Process -Name", bash('powershell -NoProfile -Command "Stop-Process -Name arcantia-server"'), 2],
+    ["guard", "pkill", bash("pkill -f arcantia-server"), 2],
+    ["guard", "killall", bash("killall arcantia-server"), 2],
     ["guard", "kill PID (bash)", bash("kill 1234"), 0],
     ["guard", "kill -n SINAL PID (bash)", bash("kill -n 9 1234"), 0],
     ["guard", "wmic process delete", bash("wmic process where name='x.exe' delete"), 2],
@@ -148,12 +148,12 @@ try {
     ["guard", "git log/diff", bash("git log --oneline -5 && git diff --stat"), 0],
     ["guard", "hl.py kill <pid>", bash("python tools/dev-game/hl.py kill 1234"), 0],
     ["guard", "test-server.ps1 stop", ps("powershell -NoProfile -File tools/dev-game/test-server.ps1 stop"), 0],
-    ["guard", "build da DLL de dev", bash("cargo build --release -p hlmp-mod --features hlmp-mod/dev-console"), 0],
-    ["guard", "cargo", bash("cargo clippy -p hlmp-server --all-targets -- -D warnings"), 0],
-    ["guard", "cargo test com filtro", bash("cargo test -p hlmp-protocol codec"), 0],
-    ["guard", "cargo com pasta de compilação própria", bash("CARGO_TARGET_DIR=E:/hlmp-targets/ag-tools CARGO_BUILD_JOBS=2 cargo build -p hlmp-server"), 0],
+    ["guard", "build da DLL de dev", bash("cargo build --release -p arcantia-mod --features arcantia-mod/dev-console"), 0],
+    ["guard", "cargo", bash("cargo clippy -p arcantia-server --all-targets -- -D warnings"), 0],
+    ["guard", "cargo test com filtro", bash("cargo test -p arcantia-protocol codec"), 0],
+    ["guard", "cargo com pasta de compilação própria", bash("CARGO_TARGET_DIR=E:/arcantia-targets/ag-tools CARGO_BUILD_JOBS=2 cargo build -p arcantia-server"), 0],
     // ---------------- guard.mjs: trabalho de outros agentes na raiz ----------------
-    ["guard", "git worktree add", bash("git worktree add ../hlmp-outra"), 2, "worktree"],
+    ["guard", "git worktree add", bash("git worktree add ../arcantia-outra"), 2, "worktree"],
     ["guard", "git -C dir worktree add", bash("git -C E:/HogwartsLegacy-SDK worktree add -b x ../y"), 2],
     ["guard", "git worktree list", bash("git worktree list"), 0],
     ["guard", "git worktree prune", bash("git worktree prune"), 0],
@@ -167,15 +167,15 @@ try {
     ["guard", "git stash (PowerShell, no meio)", ps("cargo build; git stash; cargo test"), 2],
     ["guard", "git stash list", bash("git stash list"), 0],
     ["guard", "git stash show", bash("git stash show -p"), 0],
-    ["guard", "git checkout -- arquivo", bash("git checkout -- crates/hlmp-server/src/lib.rs"), 2, "Edit/Write"],
+    ["guard", "git checkout -- arquivo", bash("git checkout -- crates/arcantia-server/src/lib.rs"), 2, "Edit/Write"],
     ["guard", "git checkout HEAD -- arquivo", bash("git checkout HEAD -- CLAUDE.md"), 2],
     ["guard", "git checkout .", bash("git checkout ."), 2],
-    ["guard", "git checkout arquivo (sem --)", bash("git checkout crates/hlmp-server/src/lib.rs"), 2],
+    ["guard", "git checkout arquivo (sem --)", bash("git checkout crates/arcantia-server/src/lib.rs"), 2],
     ["guard", "git checkout -f", bash("git checkout -f main"), 2],
     ["guard", "git checkout main", bash("git checkout main"), 0],
     ["guard", "git switch --discard-changes", bash("git switch --discard-changes main"), 2],
     ["guard", "git switch main", bash("git switch main"), 0],
-    ["guard", "git restore arquivo", bash("git restore crates/hlmp-server/src/lib.rs"), 2, "--staged"],
+    ["guard", "git restore arquivo", bash("git restore crates/arcantia-server/src/lib.rs"), 2, "--staged"],
     ["guard", "git restore .", ps("git restore ."), 2],
     ["guard", "git restore --staged --worktree", bash("git restore --staged --worktree CLAUDE.md"), 2],
     ["guard", "git restore -SW", bash("git restore -SW CLAUDE.md"), 2],
@@ -191,7 +191,7 @@ try {
     ["guard", "bash -c \"git clean -f\"", bash('bash -c "git clean -f"'), 2],
     ["guard", "git clean -n", bash("git clean -n"), 0],
     ["guard", "git clean --dry-run -d", bash("git clean --dry-run -d"), 0],
-    ["guard", "git diff -- arquivo", bash("git diff -- crates/hlmp-server/src/lib.rs"), 0],
+    ["guard", "git diff -- arquivo", bash("git diff -- crates/arcantia-server/src/lib.rs"), 0],
     ["guard", "git log -- arquivo", bash("git log --oneline -- CLAUDE.md"), 0],
     ["guard", "git add -- arquivo", bash("git add -- CLAUDE.md"), 0],
     ["guard", "git show HEAD:arquivo", bash("git show HEAD:CLAUDE.md"), 0],
@@ -211,31 +211,31 @@ try {
     ["guard", "listar workflows", bash("ls .github/workflows"), 0],
     ["guard", "git rm de workflow", bash("git rm .github/workflows/ci.yml"), 0],
     // ---------------- remind.mjs ----------------
-    ["remind", "messages.rs (1ª vez)", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: session }, 0, "PROTOCOL_VERSION"],
-    ["remind", "messages.rs (2ª vez, mesma sessão)", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: session }, 0, ""],
-    ["remind", "world_map.rs (mesma regra, já lembrada)", { ...edit("crates/hlmp-protocol/src/world_map.rs"), session_id: session }, 0, ""],
-    ["remind", "world_map.rs (outra sessão)", { ...edit("crates/hlmp-protocol/src/world_map.rs"), session_id: `${session}b` }, 0, "variante nova"],
+    ["remind", "messages.rs (1ª vez)", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: session }, 0, "PROTOCOL_VERSION"],
+    ["remind", "messages.rs (2ª vez, mesma sessão)", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: session }, 0, ""],
+    ["remind", "world_map.rs (mesma regra, já lembrada)", { ...edit("crates/arcantia-protocol/src/world_map.rs"), session_id: session }, 0, ""],
+    ["remind", "world_map.rs (outra sessão)", { ...edit("crates/arcantia-protocol/src/world_map.rs"), session_id: `${session}b` }, 0, "variante nova"],
     ["remind", "bindings.toml", { ...edit("sdk/bindings.toml"), session_id: session }, 0, "cargo sdk-gen"],
-    ["remind", "ue/hooks.rs", { ...edit("crates/hlmp-mod/src/ue/hooks.rs"), session_id: session }, 0, "SAFETY"],
-    ["remind", "ue_bridge/map.rs (outra sessão)", { ...edit("E:\\r\\crates\\hlmp-mod\\src\\game\\ue_bridge\\map.rs"), session_id: `${session}c` }, 0, "game thread"],
+    ["remind", "ue/hooks.rs", { ...edit("crates/arcantia-mod/src/ue/hooks.rs"), session_id: session }, 0, "SAFETY"],
+    ["remind", "ue_bridge/map.rs (outra sessão)", { ...edit("E:\\r\\crates\\arcantia-mod\\src\\game\\ue_bridge\\map.rs"), session_id: `${session}c` }, 0, "game thread"],
     ["remind", "server.example.toml", { ...edit("config/server.example.toml"), session_id: session }, 0, "settings.rs"],
-    ["remind", "api.js", { ...edit("crates/hlmp-server/src/mods/js/api.js"), session_id: session }, 0, "ModAction"],
-    ["remind", "migração nova", { ...write("crates/hlmp-server/migrations/0014_mapa.sql"), session_id: session }, 0, "MemoryDb"],
-    ["remind", "arquivo comum", { ...edit("crates/hlmp-server/src/world/chat.rs"), session_id: session }, 0, ""],
-    ["remind", "mesma sessão, subagente 1 (vê o seu lembrete)", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: session, agent_id: "ag-1" }, 0, "PROTOCOL_VERSION"],
-    ["remind", "mesma sessão, subagente 1 de novo", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: session, agent_id: "ag-1" }, 0, ""],
-    ["remind", "mesma sessão, subagente 2 (vê o seu lembrete)", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: session, agent_id: "ag-2" }, 0, "PROTOCOL_VERSION"],
+    ["remind", "api.js", { ...edit("crates/arcantia-server/src/mods/js/api.js"), session_id: session }, 0, "ModAction"],
+    ["remind", "migração nova", { ...write("crates/arcantia-server/migrations/0014_mapa.sql"), session_id: session }, 0, "MemoryDb"],
+    ["remind", "arquivo comum", { ...edit("crates/arcantia-server/src/world/chat.rs"), session_id: session }, 0, ""],
+    ["remind", "mesma sessão, subagente 1 (vê o seu lembrete)", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: session, agent_id: "ag-1" }, 0, "PROTOCOL_VERSION"],
+    ["remind", "mesma sessão, subagente 1 de novo", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: session, agent_id: "ag-1" }, 0, ""],
+    ["remind", "mesma sessão, subagente 2 (vê o seu lembrete)", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: session, agent_id: "ag-2" }, 0, "PROTOCOL_VERSION"],
     // INSTRUCTIONS.md: soma-se à mensagem dos outros lembretes, uma vez por agente.
-    ["remind", "INSTRUCTIONS: messages.rs (sessão nova)", { ...edit("crates/hlmp-protocol/src/messages.rs"), session_id: `${session}i1` }, 0, "INSTRUCTIONS.md"],
-    ["remind", "INSTRUCTIONS: api.js junto com o lembrete da API", { ...edit("crates/hlmp-server/src/mods/js/api.js"), session_id: `${session}i2` }, 0, "INSTRUCTIONS.md"],
-    ["remind", "INSTRUCTIONS: api.js mantém o lembrete da API", { ...edit("crates/hlmp-server/src/mods/js/api.js"), session_id: `${session}i3` }, 0, "ModAction"],
+    ["remind", "INSTRUCTIONS: messages.rs (sessão nova)", { ...edit("crates/arcantia-protocol/src/messages.rs"), session_id: `${session}i1` }, 0, "INSTRUCTIONS.md"],
+    ["remind", "INSTRUCTIONS: api.js junto com o lembrete da API", { ...edit("crates/arcantia-server/src/mods/js/api.js"), session_id: `${session}i2` }, 0, "INSTRUCTIONS.md"],
+    ["remind", "INSTRUCTIONS: api.js mantém o lembrete da API", { ...edit("crates/arcantia-server/src/mods/js/api.js"), session_id: `${session}i3` }, 0, "ModAction"],
     ["remind", "INSTRUCTIONS: config/content (1ª vez)", { ...write("config/content/criaturas/lobos.toml"), session_id: `${session}i4` }, 0, "INSTRUCTIONS.md"],
     ["remind", "INSTRUCTIONS: config/content (2ª vez, mesma sessão)", { ...edit("config/content/itens/exemplos.toml"), session_id: `${session}i4` }, 0, ""],
-    ["remind", "INSTRUCTIONS: content/validate.rs (caminho Windows)", { ...edit("E:\\r\\crates\\hlmp-server\\src\\content\\validate.rs"), session_id: `${session}i5` }, 0, "INSTRUCTIONS.md"],
-    ["remind", "INSTRUCTIONS: map/model.rs", { ...edit("crates/hlmp-server/src/map/model.rs"), session_id: `${session}i6` }, 0, "INSTRUCTIONS.md"],
-    ["remind", "INSTRUCTIONS: subagente vê o seu", { ...edit("crates/hlmp-server/src/map/model.rs"), session_id: `${session}i6`, agent_id: "ag-i" }, 0, "INSTRUCTIONS.md"],
-    ["remind", "INSTRUCTIONS: map/mod.rs não lembra", { ...edit("crates/hlmp-server/src/map/mod.rs"), session_id: `${session}i7` }, 0, ""],
-    ["remind", "INSTRUCTIONS: world/map não lembra", { ...edit("crates/hlmp-server/src/world/map/doors.rs"), session_id: `${session}i7` }, 0, ""],
+    ["remind", "INSTRUCTIONS: content/validate.rs (caminho Windows)", { ...edit("E:\\r\\crates\\arcantia-server\\src\\content\\validate.rs"), session_id: `${session}i5` }, 0, "INSTRUCTIONS.md"],
+    ["remind", "INSTRUCTIONS: map/model.rs", { ...edit("crates/arcantia-server/src/map/model.rs"), session_id: `${session}i6` }, 0, "INSTRUCTIONS.md"],
+    ["remind", "INSTRUCTIONS: subagente vê o seu", { ...edit("crates/arcantia-server/src/map/model.rs"), session_id: `${session}i6`, agent_id: "ag-i" }, 0, "INSTRUCTIONS.md"],
+    ["remind", "INSTRUCTIONS: map/mod.rs não lembra", { ...edit("crates/arcantia-server/src/map/mod.rs"), session_id: `${session}i7` }, 0, ""],
+    ["remind", "INSTRUCTIONS: world/map não lembra", { ...edit("crates/arcantia-server/src/world/map/doors.rs"), session_id: `${session}i7` }, 0, ""],
     ["remind", "INSTRUCTIONS: config/mapa não lembra", { ...edit("config/mapa/exemplo.toml"), session_id: `${session}i7` }, 0, ""],
     // ---------------- check-done.mjs (Stop): só os .rs que a própria sessão editou ----------------
     ["check-done", "sessão sem nada editado", stop(sB), 0],
@@ -252,8 +252,8 @@ try {
     // ---------------- protect-env.mjs (continua funcionando) ----------------
     ["protect-env", "Read em keys/pixellab.env", { tool_name: "Read", tool_input: { file_path: "keys/pixellab.env" } }, 2],
     ["protect-env", "cat .env", bash("cat .env"), 2],
-    ["protect-env", "Read de código", { tool_name: "Read", tool_input: { file_path: "crates/hlmp-server/src/lib.rs" } }, 0],
-    ["protect-env", "cargo build", bash("cargo build -p hlmp-server"), 0],
+    ["protect-env", "Read de código", { tool_name: "Read", tool_input: { file_path: "crates/arcantia-server/src/lib.rs" } }, 0],
+    ["protect-env", "cargo build", bash("cargo build -p arcantia-server"), 0],
   ];
 
   total = cases.length;

@@ -1,20 +1,20 @@
 # Protocolo de rede (versão 6)
 
-Fonte da verdade: `crates/hlmp-protocol` (`PROTOCOL_VERSION = 6`). Este documento acompanha o código.
+Fonte da verdade: `crates/arcantia-protocol` (`PROTOCOL_VERSION = 6`). Este documento acompanha o código.
 
 ## Dois canais, dois transportes
 
 | Canal | Transporte | Porta padrão | ALPN | Para quê |
 |---|---|---|---|---|
-| **Jogo** | QUIC sobre **UDP** | 7777 | `hlmp/1` | sessão de jogo: eventos (stream) e estado contínuo (datagramas) |
-| **Portal de contas** | **TCP** + TLS 1.3 | 7777 e 7778 (jogo + 1) | `hlmp-accounts/1` | status, cadastro, login, criação de personagem |
+| **Jogo** | QUIC sobre **UDP** | 7777 | `arcantia/1` | sessão de jogo: eventos (stream) e estado contínuo (datagramas) |
+| **Portal de contas** | **TCP** + TLS 1.3 | 7777 e 7778 (jogo + 1) | `arcantia-accounts/1` | status, cadastro, login, criação de personagem |
 
 O caminho rápido (posição a cada tick) é UDP. O TCP fica com o que não precisa de baixa latência: uma
 requisição, uma resposta e a conexão fecha.
 
 O portal atende em TCP na porta do jogo e em `accounts_port`, então basta abrir uma porta no roteador.
 
-**Endereço** (`hlmp_protocol::ServerAddress`), o mesmo no launcher e em `public_address`:
+**Endereço** (`arcantia_protocol::ServerAddress`), o mesmo no launcher e em `public_address`:
 
 | Formato | Jogo (UDP) | Contas (TCP) |
 |---|---|---|
@@ -27,7 +27,7 @@ interna do servidor e pode não ser a de fora.
 
 **Comum aos dois:**
 
-- TLS 1.3 com o **mesmo certificado autoassinado** (mesmo fingerprint SHA-256), SNI `hlmp.server`.
+- TLS 1.3 com o **mesmo certificado autoassinado** (mesmo fingerprint SHA-256), SNI `arcantia.server`.
 - O cliente valida o certificado por **fingerprint** (*pinning*). Na primeira vez, o launcher grava o
   fingerprint (TOFU); se ele mudar depois, a conexão é recusada e o jogador é avisado.
 - Troca de chaves **somente `X25519MLKEM768`**: híbrido clássico + ML-KEM (pós-quântico). Clientes sem
@@ -52,7 +52,7 @@ Erros (`AccountResponse::Error(AccountError)`): `VersionMismatch`, `InvalidUsern
 Depois de 5 senhas erradas a conta é bloqueada por um tempo, e há limite de tentativas por IP.
 
 O token **nunca** é gravado pelo launcher em configuração. Ele vai só para o ticket local do mod
-(`%LOCALAPPDATA%\hlmp\data\session.json`), que o mod apaga ao conectar. No banco, o servidor guarda só o
+(`%LOCALAPPDATA%\arcantia\data\session.json`), que o mod apaga ao conectar. No banco, o servidor guarda só o
 SHA-256 do token.
 
 ## Sessão de jogo (QUIC)
@@ -194,7 +194,7 @@ O **abate é decidido pelo servidor**. O cliente nunca informa "ganhei XP"; o XP
 
 ### Combate, entidades e economia (v3)
 
-Tipos em `hlmp_protocol::gameplay`. Princípio: **o cliente relata intenções, o servidor decide**.
+Tipos em `arcantia_protocol::gameplay`. Princípio: **o cliente relata intenções, o servidor decide**.
 
 - `Actor` = `Player(PlayerId)` ou `Entity(EntityId)`; `Target` = `Caster`, `Player`, `Entity` ou `Point(Vec3)`.
 - Feitiços (`SpellInfo`) e itens são **conteúdo do servidor** (`content/`). Ids seguem `validate::content_id`
@@ -222,7 +222,7 @@ Comportamento do servidor (referência para o mod):
 
 ### Mapa do servidor (v6)
 
-Tipos em `hlmp_protocol::world_map`; formato do mapa, regras e números em [map.md](map.md). Princípio: o **mapa do
+Tipos em `arcantia_protocol::world_map`; formato do mapa, regras e números em [map.md](map.md). Princípio: o **mapa do
 servidor é a fonte de verdade**; o mod materializa e obedece.
 
 - `MapObjectInfo { id, name, kind, transform, interactive }`. `MapObjectKind` = `Prop { archetype, collision }`,
@@ -274,9 +274,9 @@ O servidor é um **mundo único** (até 1000 jogadores por padrão, configuráve
   `view_distance`. O cliente pode receber evento de um ator que não conhece (ignore o que não souber
   mostrar).
 
-## Arquivos locais launcher ↔ mod (`hlmp_protocol::handoff`)
+## Arquivos locais launcher ↔ mod (`arcantia_protocol::handoff`)
 
-| Arquivo (`%LOCALAPPDATA%\hlmp\data\`) | Quem grava | Conteúdo |
+| Arquivo (`%LOCALAPPDATA%\arcantia\data\`) | Quem grava | Conteúdo |
 |---|---|---|
 | `session.json` | launcher | `LaunchTicket { server_address, cert_fingerprint, username, session_token, created_at }`; validade de 10 min, apagado pelo mod ao conectar |
 | `mod-status.json` | mod | `ModStatus { stage, message, pid, updated_at }`, que o launcher mostra ao jogador |

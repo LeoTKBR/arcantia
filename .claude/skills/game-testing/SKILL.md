@@ -15,11 +15,11 @@ entregue com "compila, mas não foi validado no jogo" e diga como validar.
 
 1. **Saves do usuário:** `%LOCALAPPDATA%\Phoenix\Saved` nunca é apagado nem editado à mão. Backup conferido por
    SHA-256 antes; restauração e conferência depois (`saves.py`). Arquivos novos são movidos para dentro do backup.
-   O backup vai numa pasta própria (`$TEMP/hlmp-saves-<data>`), **nunca** dentro de uma pasta de compilação
-   (`E:/hlmp-targets/*`, `target/`): elas são limpas para liberar disco, e um backup guardado lá já se perdeu
+   O backup vai numa pasta própria (`$TEMP/arcantia-saves-<data>`), **nunca** dentro de uma pasta de compilação
+   (`E:/arcantia-targets/*`, `builds/target/`): elas são limpas para liberar disco, e um backup guardado lá já se perdeu
    no meio de um teste (18/12/2026), sem como restaurar `SaveGameList.sav` e `SavedUserOptions.sav`.
 2. **Servidor próprio:** `test-server.ps1` sobe em `127.0.0.1:17777`, banco em memória, sem UPnP nem IP público, numa
-   pasta temporária. Agente em paralelo: a porta da área no quadro (`-Port 17980` → pasta `%TEMP%\hlmp-teste-17980`),
+   pasta temporária. Agente em paralelo: a porta da área no quadro (`-Port 17980` → pasta `%TEMP%\arcantia-teste-17980`),
    repetida no `stop`. Nunca use `builds\server`, `data\` de ninguém nem a porta de um servidor em uso.
 3. **Processos só por PID** (um hook bloqueia por nome): jogo por `hl.py pid` → `hl.py kill <pid>`; servidor pelo
    `srv.pid` (`test-server.ps1 stop`). Encerre só o que o teste abriu.
@@ -36,19 +36,19 @@ entregue com "compila, mas não foi validado no jogo" e diga como validar.
 
 ```bash
 D=tools/dev-game
-B="$TEMP/hlmp-saves-$(date +%Y%m%d-%H%M%S)"
+B="$TEMP/arcantia-saves-$(date +%Y%m%d-%H%M%S)"
 python $D/saves.py backup "$B"                                    # 1. backup conferido
 
 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2 \
 CARGO_PROFILE_RELEASE_INCREMENTAL=true \
-cargo build --release -p hlmp-mod -p hlmp-launcher -p hlmp-server --features hlmp-mod/dev-console   # 2. build rápido
+cargo build --release -p arcantia-mod -p arcantia-launcher -p arcantia-server --features arcantia-mod/dev-console   # 2. build rápido
 
 powershell -NoProfile -ExecutionPolicy Bypass -File $D/test-server.ps1 start -Fresh   # 3. PID + fingerprint
 bash $D/play.sh --user Testador --confirm-creator                 # 4. launcher CLI até "Running"
 ```
 
-- `play.sh` chama `hlmp-launcher --play --server 127.0.0.1:17777 --user <nome> --password-stdin --register` (senha
-  de teste via `HLMP_TEST_SENHA`; servidor em memória = conta nova a cada subida). Opções extras do launcher depois
+- `play.sh` chama `arcantia-launcher --play --server 127.0.0.1:17777 --user <nome> --password-stdin --register` (senha
+  de teste via `ARCANTIA_TEST_SENHA`; servidor em memória = conta nova a cada subida). Opções extras do launcher depois
   de `--` (`--house slytherin --gender female`). Saída 0 = mod em `Running`.
 - Conta nova abre o criador do jogo; `--confirm-creator` confirma pelo console (`call UI_BP_AvatarCreator_C
   FinalizeClicked`).
@@ -62,14 +62,14 @@ python $D/hl.py --timeout 180 "dump C:/caminho/sdk/headers-NOVO"         # lote 
 python $D/key.py k:Enter t:"teste do chat" k:Enter                      # chat do HUD
 python $D/key.py k:F2 w:2 k:F2                                          # lista de jogadores
 powershell -NoProfile -ExecutionPolicy Bypass -File $D/shot.ps1 -ProcId $(python $D/hl.py pid) -Out "$TEMP/hl-1.png"
-cargo run -p hlmp-bot -- --address 127.0.0.1:17777 --fingerprint <hex> --count 3 --center x,y,z --radius 300
+cargo run -p arcantia-bot -- --address 127.0.0.1:17777 --fingerprint <hex> --count 3 --center x,y,z --radius 300
 ```
 
 Veja a captura com a ferramenta Read (ela mostra imagens). Teclas lidas pelo Raw Input do jogo (andar, lançar) podem
 não reagir a PostMessage: use `hl.py "call ..."` para provocar a ação.
 
-**Console de desenvolvimento** (`crates/hlmp-mod/src/ue/console.rs`; `cmd.txt` → `out.txt` em
-`%LOCALAPPDATA%\hlmp\data\dev\`, cada lote termina em `--fim--`):
+**Console de desenvolvimento** (`crates/arcantia-mod/src/ue/console.rs`; `cmd.txt` → `out.txt` em
+`%LOCALAPPDATA%\arcantia\data\dev\`, cada lote termina em `--fim--`):
 
 | Comando | Uso típico |
 |---|---|
@@ -84,8 +84,8 @@ não reagir a PostMessage: use `hl.py "call ..."` para provocar a ação.
 | `map spawn\|list\|clear` · `export <raio>` · `classes <regex>` | objetos do mapa do servidor, exportar os nativos em volta, classes carregadas (em construção com o mapa v6) |
 | `wait <s>` | pausa dentro do lote |
 
-Logs: `%LOCALAPPDATA%\hlmp\data\logs\mod.log` (o mod), `%TEMP%\hlmp-teste\srv.log` e `data\logs` (servidor),
-`%TEMP%\hlmp-teste\play.log` (launcher).
+Logs: `%LOCALAPPDATA%\arcantia\data\logs\mod.log` (o mod), `%TEMP%\arcantia-teste\srv.log` e `data\logs` (servidor),
+`%TEMP%\arcantia-teste\play.log` (launcher).
 
 ## Limpeza (sempre)
 

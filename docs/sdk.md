@@ -4,7 +4,7 @@
 flowchart LR
     H[sdk/headers-1613387/*.h<br/>dump do jogo] --> P[sdk-gen: parser]
     B[sdk/bindings.toml<br/>o que expor] --> G[sdk-gen: gerador]
-    P --> G --> R[rustfmt] --> O[crates/hlmp-sdk/src/generated.rs]
+    P --> G --> R[rustfmt] --> O[crates/arcantia-sdk/src/generated.rs]
     P --> I[sdk-gen inspect / find]
 ```
 
@@ -30,7 +30,7 @@ O parser reconhece 100% das linhas do dump atual; linhas desconhecidas viram avi
 
 ## O que é gerado
 
-Para cada item de `bindings.toml`, dentro de `hlmp_sdk::<pacote>` (`engine`, `phoenix`, `coreuobject`...):
+Para cada item de `bindings.toml`, dentro de `arcantia_sdk::<pacote>` (`engine`, `phoenix`, `coreuobject`...):
 
 ```rust
 pub mod actor {                         // Class Engine.Actor
@@ -51,7 +51,7 @@ pub mod actor {                         // Class Engine.Actor
 - **Structs** só com campos primitivos/POD (ex.: `FVector`, `FTransform`) viram `#[repr(C)] struct`, com
   `assert!` de tamanho e offsets em tempo de compilação. `bool` vira `u8`.
 - **Enums** viram newtypes (`pub struct EMovementMode(pub u8)` + constantes). Valores desconhecidos não geram UB.
-- `hlmp_sdk::types::*` reexporta structs POD e enums.
+- `arcantia_sdk::types::*` reexporta structs POD e enums.
 - Offsets em `offsets` são só os **próprios** da classe. Para herdados, use o módulo da classe pai (`SUPER`).
 
 ## Tipos do jogo usados pelo mod
@@ -79,8 +79,8 @@ Classes de blueprint (`BP_Student_C`, `BP_<X>Spell_C`, arquétipos das entidades
 ```bash
 cargo sdk-inspect Biped_Player              # herança completa com offsets
 cargo sdk-inspect Biped_Player --own --functions
-cargo run -p sdk-gen -- find "^Phoenix\.Wand" # tipos por regex
-cargo run -p sdk-gen -- find "SpellTool" --members --limit 100
+cargo run -p arcantia-sdk-gen -- find "^Phoenix\.Wand" # tipos por regex
+cargo run -p arcantia-sdk-gen -- find "SpellTool" --members --limit 100
 # edite sdk/bindings.toml
 cargo sdk-gen                               # regenera
 cargo sdk-check                             # confere se está atualizado

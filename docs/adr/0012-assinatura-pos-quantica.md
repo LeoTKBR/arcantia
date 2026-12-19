@@ -1,12 +1,12 @@
 # ADR 0012 — Assinatura pós-quântica (ML-DSA) no certificado do servidor
 
-- **Status:** aceito (opção implementada em `hlmp-net`; padrão continua ECDSA P-256)
+- **Status:** aceito (opção implementada em `arcantia-net`; padrão continua ECDSA P-256)
 - **Data:** 2026-12-16
 - **Complementa:** [ADR 0008](0008-criptografia.md), [ADR 0002](0002-transporte-quic.md)
 
 ## Contexto
 
-O TLS 1.3 do HLMP (QUIC do jogo e portal de contas TCP) tem duas partes criptográficas:
+O TLS 1.3 do ARCANTIA (QUIC do jogo e portal de contas TCP) tem duas partes criptográficas:
 
 | Parte | Hoje | Ameaça quântica |
 |---|---|---|
@@ -35,7 +35,7 @@ Ressalva: os *codepoints* TLS (`0x0904–0x0906`) vêm do **draft-ietf-tls-mldsa
 Como cliente e servidor são nossos e compilados com as mesmas crates, isso não quebra nada hoje; se
 o número mudar no RFC, uma atualização do rustls muda os dois lados juntos.
 
-Testes (`crates/hlmp-net/src/tls.rs`) comprovam, com as versões atuais:
+Testes (`crates/arcantia-net/src/tls.rs`) comprovam, com as versões atuais:
 
 - handshake TLS 1.3 real (TCP em memória, como o portal) assinado com `ML_DSA_65` e com
   `ECDSA_NISTP256_SHA256`, ambos com `X25519MLKEM768` negociado;
@@ -58,7 +58,7 @@ Testes (`crates/hlmp-net/src/tls.rs`) comprovam, com as versões atuais:
 
 ## Decisão
 
-1. `hlmp-net` ganha `tls::CertAlgorithm { EcdsaP256 (padrão), MlDsa65 }` (TOML: `"ecdsa-p256"`,
+1. `arcantia-net` ganha `tls::CertAlgorithm { EcdsaP256 (padrão), MlDsa65 }` (TOML: `"ecdsa-p256"`,
    `"ml-dsa-65"`), `ServerIdentity::generate_with`, `load_or_generate_with(dir, preferido)` e
    `ServerIdentity::algorithm()`.
 2. **Ponto de extensão / fallback:**
@@ -84,7 +84,7 @@ Só o handshake fica maior; o tráfego do jogo (datagramas) não muda.
 
 1. A opção ligada no `server.toml` (ex.: `[network] tls_signature = "ml-dsa-65"`), validada ao
    iniciar e exposta no painel, com aviso quando o certificado existente for de outro algoritmo
-   (posse do agente do servidor: `config.rs`, `host.rs`, `hlmp-host/src/settings.rs`,
+   (posse do agente do servidor: `config.rs`, `host.rs`, `arcantia-host/src/settings.rs`,
    `config/server.example.toml`).
 2. Teste com jogadores reais em redes ruins (perda, MTU baixo) mostrando que o handshake extra não
    aumenta falhas de conexão.

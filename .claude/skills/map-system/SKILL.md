@@ -1,6 +1,6 @@
 ---
 name: map-system
-description: Como estender o mapa do servidor (objetos, portas, baús, teleportes, viagem rápida, zonas, spawns e regras sobre o que é nativo do jogo) e como o dono usa o editor do painel. Use ao mexer em crates/hlmp-server/src/map, crates/hlmp-server/src/world/map, crates/hlmp-protocol/src/world_map.rs, no editor do mapa do hlmp-host, em sync/map.rs ou ue_bridge/map.rs do mod, ou na pasta mapa/ (config/mapa), e quando pedirem "tipo novo de objeto no mapa", "esconder/manter algo nativo do jogo", "porta/baú/teleporte", ou qualquer sistema de navegação que leve o jogador a outro lugar (origem → alcance → destino).
+description: Como estender o mapa do servidor (objetos, portas, baús, teleportes, viagem rápida, zonas, spawns e regras sobre o que é nativo do jogo) e como o dono usa o editor do painel. Use ao mexer em crates/arcantia-server/src/map, crates/arcantia-server/src/world/map, crates/arcantia-protocol/src/world_map.rs, no editor do mapa do arcantia-host, em sync/map.rs ou ue_bridge/map.rs do mod, ou na pasta mapa/ (config/mapa), e quando pedirem "tipo novo de objeto no mapa", "esconder/manter algo nativo do jogo", "porta/baú/teleporte", ou qualquer sistema de navegação que leve o jogador a outro lugar (origem → alcance → destino).
 ---
 
 # Mapa do servidor (protocolo v6)
@@ -19,15 +19,15 @@ Documentação de referência (não duplique aqui; atualize lá):
 
 | Camada | Caminho | Papel |
 |---|---|---|
-| Protocolo | `crates/hlmp-protocol/src/world_map.rs` (+ variantes v6 no fim de `messages.rs`, validação em `validate.rs`) | `MapObjectInfo`/`MapObjectKind`, `MapObjectState`, `NativeRule`/`NativeRuleAction`, `WaypointInfo`, `ZoneInfo`, `NativeObject`, `Transform`; limites `MAP_OBJECT_BATCH_MAX`, `NATIVE_RULES_MAX`, `WAYPOINTS_MAX`, `MAP_EXPORT_*` |
-| Formato TOML | `crates/hlmp-server/src/map/model.rs` | `MapFile` com `[[object]]` (`type` = `prop`/`door`/`chest`/`label`), `[[teleport]]`, `[[waypoint]]`, `[[zone]]`, `[[spawn]]` (formato de `content/`), `[[native]]`, `[[player_spawn]]` |
-| Carga e validação | `crates/hlmp-server/src/map/mod.rs` | `MapPack::read/load` (todos os `.toml` da pasta, em ordem alfabética, somados), `validate_map` (contra o conteúdo), `EDITOR_FILE = "mundo.toml"` (o único que o editor grava; o resto são camadas à mão) |
+| Protocolo | `crates/arcantia-protocol/src/world_map.rs` (+ variantes v6 no fim de `messages.rs`, validação em `validate.rs`) | `MapObjectInfo`/`MapObjectKind`, `MapObjectState`, `NativeRule`/`NativeRuleAction`, `WaypointInfo`, `ZoneInfo`, `NativeObject`, `Transform`; limites `MAP_OBJECT_BATCH_MAX`, `NATIVE_RULES_MAX`, `WAYPOINTS_MAX`, `MAP_EXPORT_*` |
+| Formato TOML | `crates/arcantia-server/src/map/model.rs` | `MapFile` com `[[object]]` (`type` = `prop`/`door`/`chest`/`label`), `[[teleport]]`, `[[waypoint]]`, `[[zone]]`, `[[spawn]]` (formato de `content/`), `[[native]]`, `[[player_spawn]]` |
+| Carga e validação | `crates/arcantia-server/src/map/mod.rs` | `MapPack::read/load` (todos os `.toml` da pasta, em ordem alfabética, somados), `validate_map` (contra o conteúdo), `EDITOR_FILE = "mundo.toml"` (o único que o editor grava; o resto são camadas à mão) |
 | Configuração | `map_dir` em `config.rs` / `config/server.example.toml` (padrão `mapa`, ao lado do `server.toml`; exemplo do repositório em `config/mapa`) | — |
-| Mundo | `crates/hlmp-server/src/world/map` | `MapWorld` dentro do ator; `WorldCmd::MapGet`, `MapApply`, `LiveView`, `TeleportPlayer`, `MapExport`, `MapExportChunk`, `InteractObject`, `TravelTo` |
+| Mundo | `crates/arcantia-server/src/world/map` | `MapWorld` dentro do ator; `WorldCmd::MapGet`, `MapApply`, `LiveView`, `TeleportPlayer`, `MapExport`, `MapExportChunk`, `InteractObject`, `TravelTo` |
 | API | `ServerHandle::{map, apply_map, live_view, teleport_player, export_native_map}` (`src/lib.rs`); subida em `host.rs` (`MapPack::load` + `apply_map`) | painel e console |
 | Sessão | `src/net/session.rs` | valida `TravelTo` (`content_id`) e `MapExport` (≤ `MAP_EXPORT_CHUNK_MAX`, `validate::native_object`); repassa `InteractObject` ao mundo, que confere distância, estado e regras |
-| Editor | `crates/hlmp-host/src/map_editor/` | aba Mapa: edita `mundo.toml`, mostra as camadas, publica ao vivo, importa o mapa nativo de um jogador |
-| Mod | `crates/hlmp-mod/src/sync/map.rs` (puro) + `game/ue_bridge/map.rs` (jogo) | materializa objetos, aplica regras nativas antes da regra padrão (`game::native_action`/`is_story_prop`), obedece `Teleported`, responde `MapExportRequest` |
+| Editor | `crates/arcantia-host/src/map_editor/` | aba Mapa: edita `mundo.toml`, mostra as camadas, publica ao vivo, importa o mapa nativo de um jogador |
+| Mod | `crates/arcantia-mod/src/sync/map.rs` (puro) + `game/ue_bridge/map.rs` (jogo) | materializa objetos, aplica regras nativas antes da regra padrão (`game::native_action`/`is_story_prop`), obedece `Teleported`, responde `MapExportRequest` |
 
 ## Receita: tipo novo de objeto (ex.: "alavanca")
 
@@ -42,7 +42,7 @@ Documentação de referência (não duplique aqui; atualize lá):
 4. **Mundo**: estado no `MapWorld`, regra no `World` (ex.: `InteractObject` confere distância da posição que o
    **servidor** conhece, nível, chave, recarga), envio por área de interesse em lotes de `MAP_OBJECT_BATCH_MAX`,
    `MapObjectChanged` só para quem conhece o objeto. Teste unitário do comportamento novo.
-5. **Editor** (`hlmp-host`): o tipo aparece na lista, no formulário e na validação antes de gravar `mundo.toml`.
+5. **Editor** (`arcantia-host`): o tipo aparece na lista, no formulário e na validação antes de gravar `mundo.toml`.
 6. **Mod**: `sync/map.rs` decide criar/atualizar/remover (puro, com teste); `ue_bridge/map.rs` cria o ator pela classe
    do `archetype` na game thread, em lotes de ≤ 1 ms, e o destrói ao sair do interesse, desconectar ou trocar de mapa
    (só o que o mod criou). Funções novas em `REQUIRED_FUNCTIONS`.
@@ -65,7 +65,7 @@ distância vale** (alcance, ou "não há") e **para onde leva** (destino, com o 
 | `[[waypoint]]` | `position` (marcador) | `discover_radius` (no plano; só **descobre**, a viagem sai de qualquer lugar) | `arrival` + `arrival_yaw` (opcionais, `#[serde(default)]`; ausentes = `position` + `yaw`, via `WaypointDef::arrival_point()`) |
 | `[[zone]]` (renascer) | a zona | `radius` / `size` | `respawn` (giro: o de antes); sem ele, `player_spawn` padrão → `[gameplay] respawn_point` → onde caiu |
 | `[[player_spawn]]` | — | — | `position` + `yaw` |
-| Painel (`teleport_player`) e mods (`hlmp.map.teleport`, `player.teleport`) | onde o jogador está | — (o mod confere o seu, se quiser) | a posição passada |
+| Painel (`teleport_player`) e mods (`arcantia.map.teleport`, `player.teleport`) | onde o jogador está | — (o mod confere o seu, se quiser) | a posição passada |
 
 Ao criar um sistema novo de navegação (campo, tipo de entrada, função de mod, botão do painel):
 
@@ -110,6 +110,6 @@ Ao criar um sistema novo de navegação (campo, tipo de entrada, função de mod
 - [ ] Servidor confere tudo do cliente; lotes e área de interesse; fila de saída respeitada.
 - [ ] Editor grava só `mundo.toml` e valida antes.
 - [ ] Mod: nada nativo destruído; o que cria, destrói; game thread ≤ 1 ms.
-- [ ] `cargo test -p hlmp-protocol -p hlmp-server -p hlmp-host -p hlmp-mod` (os afetados), clippy, fmt, docs.
+- [ ] `cargo test -p arcantia-protocol -p arcantia-server -p arcantia-host -p arcantia-mod` (os afetados), clippy, fmt, docs.
 - [ ] `INSTRUCTIONS.md` (seção 5) com o tipo ou campo novo.
 - [ ] Navegação: origem, alcance e destino explícitos (modelo, validação, editor, tabela "Todos os teleportes do jogo").

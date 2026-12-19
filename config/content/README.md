@@ -137,7 +137,7 @@ de dano encerra a proteção de quem acabou de reaparecer.
 Classes de feitiço confirmadas no dump atual (`Phoenix.<Nome>SpellTool`): `ConfringoSpellTool`,
 `IncendioSpellTool`, `DiffindoSpellTool`, `StupefySpellTool`, `ExpelliarmusSpellTool`,
 `GlaciusSpellTool`, `DepulsoSpellTool`, `DescendoSpellTool`, `FlipendoSpellTool`, `ReparoSpellTool`
-(usado pela cura do exemplo). Não use `EpiskeySpellTool`: o jogo não deixa o jogador lançá-lo. Para procurar outras: `cargo run -p sdk-gen -- find "SpellTool"`.
+(usado pela cura do exemplo). Não use `EpiskeySpellTool`: o jogo não deixa o jogador lançá-lo. Para procurar outras: `cargo run -p arcantia-sdk-gen -- find "SpellTool"`.
 
 ## `[[spawn]]`: onde as coisas aparecem
 
@@ -191,4 +191,4 @@ O `archetype` é o nome de uma classe do jogo, com o `_C` no final. Para pessoas
 
 Testados no jogo até agora: os dos arquivos de exemplo. Se o nome não existir, o servidor sobe, mas a
 criatura não aparece para os jogadores e o log do mod diz qual modelo faltou. Para procurar outros:
-`cargo run -p sdk-gen -- find "BP_Wolf" --limit 200`.
+`cargo run -p arcantia-sdk-gen -- find "BP_Wolf" --limit 200`.

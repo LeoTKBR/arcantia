@@ -2,8 +2,8 @@
 // Hook PreToolUse: regras do projeto que não podem depender da memória do agente.
 //
 // Arquivos (Edit/MultiEdit/Write/NotebookEdit):
-//   - migração JÁ versionada em crates/hlmp-server/migrations/*.sql (criar uma nova é livre);
-//   - sdk/headers*/**, sdk/dumps/** e crates/hlmp-sdk/src/generated.rs (somente leitura/gerado);
+//   - migração JÁ versionada em crates/arcantia-server/migrations/*.sql (criar uma nova é livre);
+//   - sdk/headers*/**, sdk/dumps/** e crates/arcantia-sdk/src/generated.rs (somente leitura/gerado);
 //   - .github/workflows/** (o projeto não usa GitHub Actions).
 // Shell (Bash/PowerShell):
 //   - matar processo pelo NOME (taskkill /IM, Stop-Process -Name, pkill, killall, Get-Process X | Stop-Process);
@@ -49,11 +49,11 @@ const READ_ONLY = [
   [/(^|\/)sdk\/headers[^/]*\//i, "o dump do jogo (sdk/headers*) é somente leitura"],
   [/(^|\/)sdk\/dumps\//i, "os dumps brutos (sdk/dumps) são somente leitura"],
   [
-    /(^|\/)crates\/hlmp-sdk\/src\/generated\.rs$/i,
+    /(^|\/)crates\/arcantia-sdk\/src\/generated\.rs$/i,
     "generated.rs é gerado: edite sdk/bindings.toml (ou tools/sdk-gen) e rode `cargo sdk-gen`",
   ],
 ];
-const MIGRATION = /(^|\/)crates\/hlmp-server\/migrations\/[^/]+\.sql$/i;
+const MIGRATION = /(^|\/)crates\/arcantia-server\/migrations\/[^/]+\.sql$/i;
 const WORKFLOW = /(^|\/)\.github\/workflows\//i;
 
 function trackedInGit(file) {
@@ -85,7 +85,7 @@ function checkFile(path) {
   if (MIGRATION.test(p) && trackedInGit(path)) {
     block(
       `${basename(p)} já está no git: migração aplicada não se edita (o sqlx confere o checksum e o servidor não sobe)`,
-      "Crie o próximo número livre em crates/hlmp-server/migrations (veja o README de lá e a skill server-db).",
+      "Crie o próximo número livre em crates/arcantia-server/migrations (veja o README de lá e a skill server-db).",
     );
   }
 }
@@ -253,7 +253,7 @@ function checkGitDestructive({ dir, sub, rest }) {
         block(
           "`git worktree add`: todos os agentes trabalham na raiz, nunca em worktree (pedido do dono). O worktree " +
             "esconde o trabalho dos outros e, quando some, leva junto o que não teve commit",
-          "Trabalhe direto na raiz, na main, com pasta de compilação própria (CARGO_TARGET_DIR=E:/hlmp-targets/ag-<area> " +
+          "Trabalhe direto na raiz, na main, com pasta de compilação própria (CARGO_TARGET_DIR=E:/arcantia-targets/ag-<area> " +
             "e CARGO_BUILD_JOBS=2). Veja .claude/coordenacao/README.md e a skill parallel-agents.",
         );
       }

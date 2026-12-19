@@ -18,9 +18,9 @@ O código do mod precisa rodar dentro do processo do jogo e saber a qual servido
 
 ## Decisão
 
-Opção 3. O launcher grava um `LaunchTicket` JSON em `%LOCALAPPDATA%\hlmp\data\session.json` (servidor, fingerprint,
+Opção 3. O launcher grava um `LaunchTicket` JSON em `%LOCALAPPDATA%\arcantia\data\session.json` (servidor, fingerprint,
 apelido, aparência, senha, validade de 10 min), inicia o jogo, espera `Phoenix\Binaries\Win64\HogwartsLegacy.exe`
-e injeta `hlmp_mod.dll`. O mod lê e **apaga** o ticket. Usamos arquivo e não variável de ambiente porque a Steam
+e injeta `arcantia_mod.dll`. O mod lê e **apaga** o ticket. Usamos arquivo e não variável de ambiente porque a Steam
 pode relançar o executável.
 
 ## Consequências

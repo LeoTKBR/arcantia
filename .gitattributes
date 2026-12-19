@@ -14,7 +14,7 @@ sdk/headers/** -text -diff linguist-vendored
 sdk/headers-*/** -text -diff linguist-vendored
 
 # Código gerado por `cargo sdk-gen`
-crates/hlmp-sdk/src/generated.rs linguist-generated
+crates/arcantia-sdk/src/generated.rs linguist-generated
 
 # Pacotes (packaging/): scripts e textos lidos no Windows
 packaging/** text eol=crlf

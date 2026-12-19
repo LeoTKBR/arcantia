@@ -1,6 +1,6 @@
-"""Console de desenvolvimento do mod (DLL compilada com `--features hlmp-mod/dev-console`).
+"""Console de desenvolvimento do mod (DLL compilada com `--features arcantia-mod/dev-console`).
 
-O mod lê `%LOCALAPPDATA%\\hlmp\\data\\dev\\cmd.txt` (um comando por linha; apaga ao ler) e
+O mod lê `%LOCALAPPDATA%\\arcantia\\data\\dev\\cmd.txt` (um comando por linha; apaga ao ler) e
 acrescenta as respostas em `out.txt`, terminando cada lote com a linha `--fim--`. Este script
 escreve os comandos, espera o `--fim--` e imprime só a resposta nova.
 
@@ -10,7 +10,7 @@ Uso:
     python hl.py pid                                  # PID do jogo (vazio se fechado)
     python hl.py kill <pid>                           # encerra o jogo, SÓ por PID conferido
 
-Comandos do console: veja crates/hlmp-mod/src/ue/console.rs e tools/dev-game/README.md.
+Comandos do console: veja crates/arcantia-mod/src/ue/console.rs e tools/dev-game/README.md.
 
 Regras: nunca encerra processos pelo nome; `kill` só aceita um PID que seja mesmo o
 HogwartsLegacy.exe (caminho com `Phoenix\\Binaries`). Nada aqui abre o jogo.
@@ -71,11 +71,11 @@ KERNEL32.TerminateProcess.argtypes = [W.HANDLE, W.UINT]
 
 
 def dev_dir() -> str:
-    """Pasta do console: `%LOCALAPPDATA%\\hlmp\\data\\dev` (a mesma do mod)."""
+    """Pasta do console: `%LOCALAPPDATA%\\arcantia\\data\\dev` (a mesma do mod)."""
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         sys.exit("LOCALAPPDATA não definido")
-    return os.path.join(base, "hlmp", "data", "dev")
+    return os.path.join(base, "arcantia", "data", "dev")
 
 
 def image_path(pid: int) -> str | None:

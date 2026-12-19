@@ -1,6 +1,6 @@
 @echo off
 rem ===========================================================================
-rem  HLMP - build completo (release) + pacotes separados em builds\
+rem  ARCANTIA - build completo (release) + pacotes separados em builds\
 rem
 rem  Uso:
 rem    build.bat                compila tudo em release e monta builds\
@@ -11,29 +11,28 @@ rem                             database.mode = "external" ou database.mysql_dir
 rem    build.bat --mysql-only   só prepara o MySQL no cache (baixa, confere,
 rem                             extrai e enxuga); não precisa do Rust
 rem    build.bat --no-build     não compila: empacota os binários já existentes
-rem                             em target\release (ou CARGO_TARGET_DIR\release)
-rem    build.bat --mysql-cache <pasta>   cache do MySQL (padrão: .cache\mysql)
+rem                             em builds\target\release (ou CARGO_TARGET_DIR\release)
+rem    build.bat --mysql-cache <pasta>   cache do MySQL (padrão: builds\cache\mysql)
 rem    build.bat --out <pasta>           pasta de saída (padrão: builds)
 rem    build.bat --help
 rem
 rem  Saída (builds\):
-rem    launcher\   hlmp-launcher.exe + hlmp_mod.dll + LEIA-ME.txt + licenças/termos   (jogadores)
-rem    server\     hlmp-host.exe (painel) + hlmp-server.exe (console)
+rem    launcher\   arcantia-launcher.exe + arcantia_mod.dll + LEIA-ME.txt + licenças/termos   (jogadores)
+rem    server\     arcantia-host.exe (painel) + arcantia-server.exe (console)
 rem                + server.toml + content\ + mapa\ + mysql\ + scripts + LEIA-ME.txt
 rem                + LICENSE-MIT, LICENSE-APACHE, TERMOS-DE-USO.md, AVISO-LEGAL.md (dono)
 rem                -> data\, mods\, server.toml, content\ e mapa\ já existentes são PRESERVADOS
 rem                   (o dono pode rodar o servidor direto daqui e recompilar)
-rem    tools\      hlmp-bot.exe, sdk-gen.exe (desenvolvimento)
-rem    symbols\    .pdb (análise de travamentos)
-rem    hlmp-launcher-<versão>-windows.zip / hlmp-server-<versão>-windows.zip
+rem    target\release\  arcantia-bot.exe, arcantia-sdk-gen.exe e simbolos (desenvolvimento)
+rem    arcantia-launcher-<versão>-windows.zip / arcantia-server-<versão>-windows.zip
 rem                (pacotes limpos, sem dados, prontos para distribuir)
 rem
-rem  MySQL Community Server: baixado uma vez para .cache\mysql (fora do git),
+rem  MySQL Community Server: baixado uma vez para builds\cache\mysql (fora do git),
 rem  conferido por SHA-256 e reduzido ao necessário. Variáveis opcionais:
-rem    HLMP_MYSQL_ZIP=C:\caminho\mysql-8.4.11-winx64.zip   zip já baixado
-rem    HLMP_MYSQL_CACHE=C:\pasta                          outro cache
-rem    HLMP_MYSQL_MIRROR=https://...   baixa <espelho>/mysql-8.4.11-winx64.zip
-rem    HLMP_MIN_FREE_MB=N     espaço livre exigido antes de baixar/extrair
+rem    ARCANTIA_MYSQL_ZIP=C:\caminho\mysql-8.4.11-winx64.zip   zip já baixado
+rem    ARCANTIA_MYSQL_CACHE=C:\pasta                          outro cache
+rem    ARCANTIA_MYSQL_MIRROR=https://...   baixa <espelho>/mysql-8.4.11-winx64.zip
+rem    ARCANTIA_MIN_FREE_MB=N     espaço livre exigido antes de baixar/extrair
 rem                           (padrão: 1800 para baixar, 1400 para extrair)
 rem ===========================================================================
 setlocal EnableExtensions
@@ -42,20 +41,23 @@ rem %~dp0 muda depois de "shift" (o %0 também é deslocado): guarde a raiz já.
 set "ROOT=%~dp0"
 
 set "RUN_CHECKS=0"
-set "MAKE_ZIP=1"
+set "MAKE_ZIP=0"
 set "WITH_MYSQL=1"
 set "MYSQL_ONLY=0"
 set "DO_BUILD=1"
+set "BUILD_TOOLS=0"
 set "BUILDS=%ROOT%builds"
-if defined HLMP_MYSQL_CACHE (set "MYSQL_CACHE=%HLMP_MYSQL_CACHE%") else (set "MYSQL_CACHE=%ROOT%.cache\mysql")
+if defined ARCANTIA_MYSQL_CACHE (set "MYSQL_CACHE=%ARCANTIA_MYSQL_CACHE%") else (set "MYSQL_CACHE=%ROOT%builds\cache\mysql")
 
 :parse_args
 if "%~1"=="" goto :args_done
-if /i "%~1"=="--check"       set "RUN_CHECKS=1" & shift & goto :parse_args
-if /i "%~1"=="--no-zip"      set "MAKE_ZIP=0"   & shift & goto :parse_args
-if /i "%~1"=="--no-mysql"    set "WITH_MYSQL=0" & shift & goto :parse_args
-if /i "%~1"=="--mysql-only"  set "MYSQL_ONLY=1" & shift & goto :parse_args
-if /i "%~1"=="--no-build"    set "DO_BUILD=0"   & shift & goto :parse_args
+if /i "%~1"=="--check"       (set "RUN_CHECKS=1" & shift & goto :parse_args)
+if /i "%~1"=="--zip"         (set "MAKE_ZIP=1"   & shift & goto :parse_args)
+if /i "%~1"=="--no-zip"      (set "MAKE_ZIP=0"   & shift & goto :parse_args)
+if /i "%~1"=="--no-mysql"    (set "WITH_MYSQL=0" & shift & goto :parse_args)
+if /i "%~1"=="--mysql-only"  (set "MYSQL_ONLY=1" & shift & goto :parse_args)
+if /i "%~1"=="--tools"      (set "BUILD_TOOLS=1" & shift & goto :parse_args)
+if /i "%~1"=="--no-build"    (set "DO_BUILD=0"   & shift & goto :parse_args)
 if /i "%~1"=="--mysql-cache" goto :arg_mysql_cache
 if /i "%~1"=="--out"         goto :arg_out
 if /i "%~1"=="--help"        goto :usage
@@ -95,7 +97,7 @@ set "MYSQL_RUNTIME=%MYSQL_CACHE%\runtime"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "TAR=%SystemRoot%\System32\tar.exe"
 set "STAGE=%BUILDS%\.pacote"
-set "TMPF=%TEMP%\hlmp-build-%RANDOM%%RANDOM%.txt"
+set "TMPF=%TEMP%\arcantia-build-%RANDOM%%RANDOM%.txt"
 
 if "%MYSQL_ONLY%"=="1" goto :mysql_only
 
@@ -116,17 +118,17 @@ if errorlevel 1 echo [AVISO] O Rust ativo não é x86_64-pc-windows-msvc. Use: r
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" echo [AVISO] Visual Studio / Build Tools não detectado. Instale "Desenvolvimento para desktop com C++" se o link falhar.
 
-rem pkgid: "path+file:///.../hlmp-server#0.1.0" ou "...#hlmp-server@0.1.0"
-for /f "tokens=2 delims=#" %%v in ('cargo pkgid -p hlmp-server 2^>nul') do set "VERSION=%%v"
+rem pkgid: "path+file:///.../arcantia-server#0.1.0" ou "...#arcantia-server@0.1.0"
+for /f "tokens=2 delims=#" %%v in ('cargo pkgid -p arcantia-server 2^>nul') do set "VERSION=%%v"
 if not defined VERSION set "VERSION=dev"
 set "VERSION=%VERSION:*@=%"
 
-if defined CARGO_TARGET_DIR (set "TARGET=%CARGO_TARGET_DIR%") else (set "TARGET=%ROOT%target")
+if defined CARGO_TARGET_DIR (set "TARGET=%CARGO_TARGET_DIR%") else (set "TARGET=%ROOT%builds\target")
 set "RELEASE=%TARGET%\release"
 
 echo.
 echo ============================================================
-echo   HLMP %VERSION% - build completo
+echo   ARCANTIA %VERSION% - build completo
 echo ============================================================
 cargo --version
 
@@ -153,8 +155,11 @@ if "%DO_BUILD%"=="0" (
     goto :mysql
 )
 echo.
-echo ^>^> Compilando o workspace em release
-cargo build --release --workspace || goto :fail
+echo ^>^> Compilando os componentes selecionados em release
+set "PACKAGES=-p arcantia-host -p arcantia-server -p arcantia-mod -p arcantia-launcher"
+cargo build --release %PACKAGES% || goto :fail
+rem Keep tool-only dependency features out of the distributed binaries.
+if "%BUILD_TOOLS%"=="1" (cargo build --release -p arcantia-bot -p arcantia-sdk-gen || goto :fail)
 
 rem --- MySQL (cache) ---------------------------------------------------------
 :mysql
@@ -168,16 +173,16 @@ rem --- Pacotes (montados limpos em builds\.pacote) ---------------------------
 echo.
 echo ^>^> Montando os pacotes
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
-mkdir "%STAGE%\launcher" "%STAGE%\server\modelos" "%STAGE%\tools" "%STAGE%\symbols" || goto :fail
+mkdir "%STAGE%\launcher" "%STAGE%\server\modelos"  || goto :fail
 
 rem Launcher (jogadores)
-call :copy "%RELEASE%\hlmp-launcher.exe" "%STAGE%\launcher" || goto :fail
-call :copy "%RELEASE%\hlmp_mod.dll"      "%STAGE%\launcher" || goto :fail
+call :copy "%RELEASE%\arcantia-launcher.exe" "%STAGE%\launcher" || goto :fail
+call :copy "%RELEASE%\arcantia_mod.dll"      "%STAGE%\launcher" || goto :fail
 call :fill "%ROOT%packaging\launcher\LEIA-ME.txt" "%STAGE%\launcher\LEIA-ME.txt" || goto :fail
 
 rem Servidor (dono)
-call :copy "%RELEASE%\hlmp-host.exe"   "%STAGE%\server" || goto :fail
-call :copy "%RELEASE%\hlmp-server.exe" "%STAGE%\server" || goto :fail
+call :copy "%RELEASE%\arcantia-host.exe"   "%STAGE%\server" || goto :fail
+call :copy "%RELEASE%\arcantia-server.exe" "%STAGE%\server" || goto :fail
 call :copy "%ROOT%packaging\server\iniciar-servidor-console.bat" "%STAGE%\server" || goto :fail
 call :copy "%ROOT%packaging\server\liberar-firewall.bat"         "%STAGE%\server" || goto :fail
 call :fill "%ROOT%packaging\server\LEIA-ME.txt" "%STAGE%\server\LEIA-ME.txt" || goto :fail
@@ -196,27 +201,20 @@ call :mirror "%ROOT%config\mapa" "%STAGE%\server\modelos\mapa" || goto :fail
 rem Só como modelo: a pasta mods\ é do dono e nunca é criada nem alterada aqui.
 call :mirror "%ROOT%config\mods" "%STAGE%\server\modelos\mods" || goto :fail
 if "%WITH_MYSQL%"=="1" call :mirror "%MYSQL_RUNTIME%" "%STAGE%\server\mysql" || goto :fail
-if exist "%STAGE%\server\mysql\hlmp-mysql-version.txt" del /q "%STAGE%\server\mysql\hlmp-mysql-version.txt"
+if exist "%STAGE%\server\mysql\arcantia-mysql-version.txt" del /q "%STAGE%\server\mysql\arcantia-mysql-version.txt"
 
-rem Ferramentas e símbolos
-call :copy "%RELEASE%\hlmp-bot.exe" "%STAGE%\tools" || goto :fail
-call :copy "%RELEASE%\sdk-gen.exe"  "%STAGE%\tools" || goto :fail
-for %%p in (hlmp_launcher hlmp_mod hlmp_server hlmp_host) do (
-    if exist "%RELEASE%\%%p.pdb" copy /y "%RELEASE%\%%p.pdb" "%STAGE%\symbols" >nul
-)
+rem Ferramentas e simbolos ficam somente em builds\target\release.
 
 rem --- Zips (dos pacotes limpos) --------------------------------------------
 if "%MAKE_ZIP%"=="0" goto :install
 echo ^>^> Compactando
-call :zip "%STAGE%\launcher" "%BUILDS%\hlmp-launcher-%VERSION%-windows.zip" || goto :fail
-call :zip "%STAGE%\server"   "%BUILDS%\hlmp-server-%VERSION%-windows.zip"   || goto :fail
+call :zip "%STAGE%\launcher" "%BUILDS%\arcantia-launcher-%VERSION%-windows.zip" || goto :fail
+call :zip "%STAGE%\server"   "%BUILDS%\arcantia-server-%VERSION%-windows.zip"   || goto :fail
 
 rem --- Atualiza builds\ preservando os dados do dono --------------------------
 :install
 echo ^>^> Atualizando %BUILDS%
 call :mirror "%STAGE%\launcher" "%BUILDS%\launcher" || goto :fail
-call :mirror "%STAGE%\tools"    "%BUILDS%\tools"    || goto :fail
-call :mirror "%STAGE%\symbols"  "%BUILDS%\symbols"  || goto :fail
 if "%WITH_MYSQL%"=="0" goto :install_server
 call :mirror "%STAGE%\server\mysql" "%BUILDS%\server\mysql"
 if errorlevel 1 (
@@ -225,12 +223,13 @@ if errorlevel 1 (
 )
 :install_server
 rem Nunca use /MIR aqui: apagaria data\ (banco, chaves, certificado) do dono.
+call :mirror "%STAGE%\server\modelos" "%BUILDS%\server\modelos" || goto :fail
 set "KEEP="
 if exist "%BUILDS%\server\server.toml" (
     set "KEEP=/XF server.toml"
     echo    server.toml existente mantido ^(modelo novo em server\modelos^)
 )
-set "KEEP_DIR=/XD "%STAGE%\server\mysql""
+set "KEEP_DIR=/XD "%STAGE%\server\mysql" "%STAGE%\server\modelos""
 if exist "%BUILDS%\server\content" (
     set "KEEP_DIR=%KEEP_DIR% "%STAGE%\server\content""
     echo    content\ existente mantido ^(exemplos novos em server\modelos\content^)
@@ -240,7 +239,7 @@ if exist "%BUILDS%\server\mapa" (
     set "KEEP_DIR=%KEEP_DIR% "%STAGE%\server\mapa""
     echo    mapa\ existente mantido ^(exemplo novo em server\modelos\mapa^)
 )
-robocopy "%STAGE%\server" "%BUILDS%\server" /E %KEEP% %KEEP_DIR% /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%STAGE%\server" "%BUILDS%\server" /E %KEEP% %KEEP_DIR% /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (
     echo [ERRO] Falha ao copiar para builds\server. O servidor está aberto? Feche-o e rode de novo.
     goto :fail
@@ -249,15 +248,15 @@ rmdir /s /q "%STAGE%"
 
 echo.
 echo ============================================================
-echo   Build concluído com sucesso - HLMP %VERSION%
+echo   Build concluído com sucesso - ARCANTIA %VERSION%
 echo ============================================================
 echo   Jogadores:  %BUILDS%\launcher
-echo   Servidor:   %BUILDS%\server   ^(abra hlmp-host.exe; ajuste server.toml^)
-echo   Ferramentas: %BUILDS%\tools
+echo   Servidor:   %BUILDS%\server   ^(abra arcantia-host.exe; ajuste server.toml^)
+echo   Ferramentas e simbolos: %RELEASE%
 if "%MAKE_ZIP%"=="1" (
     echo   Zips:
-    echo     %BUILDS%\hlmp-launcher-%VERSION%-windows.zip
-    echo     %BUILDS%\hlmp-server-%VERSION%-windows.zip
+    echo     %BUILDS%\arcantia-launcher-%VERSION%-windows.zip
+    echo     %BUILDS%\arcantia-server-%VERSION%-windows.zip
 )
 if "%WITH_MYSQL%"=="0" echo   [AVISO] Sem MySQL no pacote ^(--no-mysql^).
 echo.
@@ -292,7 +291,7 @@ if not exist "%~1" (
     echo [ERRO] Pasta não encontrada: %~1
     exit /b 1
 )
-robocopy "%~1" "%~2" /MIR /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%~1" "%~2" /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 exit /b 1
 exit /b 0
 
@@ -342,23 +341,23 @@ exit /b 0
 rem  :sha256 <arquivo>  - define FILE_SHA256 (minúsculas; vazio se falhar)
 :sha256
 set "FILE_SHA256="
-set "HLMP_HASH_FILE=%~1"
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath $env:HLMP_HASH_FILE).Hash.ToLowerInvariant()" > "%TMPF%" 2>nul
+set "ARCANTIA_HASH_FILE=%~1"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath $env:ARCANTIA_HASH_FILE).Hash.ToLowerInvariant()" > "%TMPF%" 2>nul
 if exist "%TMPF%" set /p FILE_SHA256=<"%TMPF%"
 if exist "%TMPF%" del /q "%TMPF%"
-set "HLMP_HASH_FILE="
+set "ARCANTIA_HASH_FILE="
 exit /b 0
 
 rem  :check_free <pasta> <MB>  - falha se o disco da pasta tiver menos de <MB> livres
 :check_free
 set "NEED_MB=%~2"
-if defined HLMP_MIN_FREE_MB set "NEED_MB=%HLMP_MIN_FREE_MB%"
+if defined ARCANTIA_MIN_FREE_MB set "NEED_MB=%ARCANTIA_MIN_FREE_MB%"
 set "FREE_MB="
-set "HLMP_FREE_DIR=%~1"
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "$r = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:HLMP_FREE_DIR)); [math]::Floor((New-Object IO.DriveInfo $r).AvailableFreeSpace / 1MB)" > "%TMPF%" 2>nul
+set "ARCANTIA_FREE_DIR=%~1"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "$r = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:ARCANTIA_FREE_DIR)); [math]::Floor((New-Object IO.DriveInfo $r).AvailableFreeSpace / 1MB)" > "%TMPF%" 2>nul
 if exist "%TMPF%" set /p FREE_MB=<"%TMPF%"
 if exist "%TMPF%" del /q "%TMPF%"
-set "HLMP_FREE_DIR="
+set "ARCANTIA_FREE_DIR="
 if defined FREE_MB goto :check_free_cmp
 echo [AVISO] Não foi possível medir o espaço livre em %~1; seguindo assim mesmo.
 exit /b 0
@@ -376,7 +375,7 @@ exit /b 0
 rem  :ensure_mysql  - deixa o MySQL enxuto em <cache>\runtime
 :ensure_mysql
 set "CACHED="
-if exist "%MYSQL_RUNTIME%\hlmp-mysql-version.txt" set /p CACHED=<"%MYSQL_RUNTIME%\hlmp-mysql-version.txt"
+if exist "%MYSQL_RUNTIME%\arcantia-mysql-version.txt" set /p CACHED=<"%MYSQL_RUNTIME%\arcantia-mysql-version.txt"
 if not exist "%MYSQL_RUNTIME%\bin\mysqld.exe" set "CACHED="
 if "%CACHED%"=="%MYSQL_VERSION%" (
     echo    Em cache: %MYSQL_RUNTIME%
@@ -392,30 +391,30 @@ rem Só existe se uma extração anterior terminou (extraímos numa pasta tempor
 if exist "%MYSQL_SRC%\bin\mysqld.exe" goto :mysql_slim
 set "MYSQL_ZIP=%MYSQL_CACHE%\%MYSQL_NAME%.zip"
 set "ZIP_IS_OURS=1"
-if defined HLMP_MYSQL_ZIP (
-    set "MYSQL_ZIP=%HLMP_MYSQL_ZIP%"
+if defined ARCANTIA_MYSQL_ZIP (
+    set "MYSQL_ZIP=%ARCANTIA_MYSQL_ZIP%"
     set "ZIP_IS_OURS=0"
 )
 if exist "%MYSQL_ZIP%" goto :mysql_verify
 if "%ZIP_IS_OURS%"=="0" (
-    echo [ERRO] HLMP_MYSQL_ZIP aponta para um arquivo que não existe: %MYSQL_ZIP%
+    echo [ERRO] ARCANTIA_MYSQL_ZIP aponta para um arquivo que não existe: %MYSQL_ZIP%
     exit /b 1
 )
 call :check_free "%MYSQL_CACHE%" 1800 || exit /b 1
 echo    Baixando %MYSQL_NAME%.zip ^(cerca de 270 MB, só na primeira vez^)...
-if defined HLMP_MYSQL_MIRROR goto :mysql_mirror
+if defined ARCANTIA_MYSQL_MIRROR goto :mysql_mirror
 call :download "https://cdn.mysql.com/Downloads/MySQL-8.4/%MYSQL_NAME%.zip" "%MYSQL_ZIP%" && goto :mysql_verify
 call :download "https://cdn.mysql.com/archives/mysql-8.4/%MYSQL_NAME%.zip" "%MYSQL_ZIP%" && goto :mysql_verify
 goto :mysql_download_failed
 :mysql_mirror
 rem Espelho próprio (rede interna, CI): o SHA-256 garante que é o mesmo arquivo.
-call :download "%HLMP_MYSQL_MIRROR%/%MYSQL_NAME%.zip" "%MYSQL_ZIP%" && goto :mysql_verify
+call :download "%ARCANTIA_MYSQL_MIRROR%/%MYSQL_NAME%.zip" "%MYSQL_ZIP%" && goto :mysql_verify
 :mysql_download_failed
 echo [ERRO] Não foi possível baixar o MySQL %MYSQL_VERSION%.
 echo        Verifique a conexão com a internet, proxy/antivírus e o espaço livre em disco.
 echo        Ou baixe "Windows (x86, 64-bit), ZIP Archive" %MYSQL_VERSION% em
 echo        https://downloads.mysql.com/archives/community/ e rode:
-echo          set HLMP_MYSQL_ZIP=C:\caminho\%MYSQL_NAME%.zip
+echo          set ARCANTIA_MYSQL_ZIP=C:\caminho\%MYSQL_NAME%.zip
 echo          build.bat
 echo        Ou gere sem MySQL: build.bat --no-mysql
 exit /b 1
@@ -435,7 +434,7 @@ if "%ZIP_IS_OURS%"=="1" (
     del /q "%MYSQL_ZIP%"
     echo        O arquivo baixado foi apagado. Rode de novo para baixar outra vez.
 ) else (
-    echo        Confira HLMP_MYSQL_ZIP: precisa ser %MYSQL_NAME%.zip oficial.
+    echo        Confira ARCANTIA_MYSQL_ZIP: precisa ser %MYSQL_NAME%.zip oficial.
 )
 exit /b 1
 
@@ -476,7 +475,9 @@ call :mirror "%MYSQL_SRC%\share" "%MYSQL_RUNTIME%\share" || goto :mysql_slim_fai
 copy /y "%MYSQL_SRC%\LICENSE" "%MYSQL_RUNTIME%" >nul || goto :mysql_slim_failed
 copy /y "%MYSQL_SRC%\README" "%MYSQL_RUNTIME%" >nul
 rem A marca de versão vai por último: sem ela, a próxima execução refaz tudo.
-> "%MYSQL_RUNTIME%\hlmp-mysql-version.txt" echo %MYSQL_VERSION%
+> "%MYSQL_RUNTIME%\arcantia-mysql-version.txt" echo %MYSQL_VERSION%
+if exist "%MYSQL_SRC%" rmdir /s /q "%MYSQL_SRC%"
+if "%ZIP_IS_OURS%"=="1" if exist "%MYSQL_ZIP%" del /q "%MYSQL_ZIP%"
 echo    Pronto: %MYSQL_RUNTIME%
 exit /b 0
 :mysql_slim_failed
@@ -493,16 +494,18 @@ call :usage_text
 endlocal & exit /b 2
 
 :usage_text
-echo Uso: build.bat [--check] [--no-zip] [--no-mysql] [--mysql-only] [--no-build]
+echo Uso: build.bat [--check] [--zip] [--no-zip] [--no-mysql] [--mysql-only] [--no-build] [--tools]
 echo                [--mysql-cache ^<pasta^>] [--out ^<pasta^>]
+echo   --tools        compila tambem arcantia-bot e arcantia-sdk-gen
 echo   --check        roda fmt --check, sdk-check, clippy e testes antes de compilar
+echo   --zip          gera os arquivos .zip para distribuicao ^(opcional^)
 echo   --no-zip       não gera os arquivos .zip
 echo   --no-mysql     não baixa nem empacota o MySQL
 echo   --mysql-only   só baixa/confere/extrai/enxuga o MySQL no cache ^(sem Rust^)
-echo   --no-build     não compila; empacota os binários já existentes em target\release
-echo   --mysql-cache  pasta do cache do MySQL ^(padrão .cache\mysql; ou HLMP_MYSQL_CACHE^)
+echo   --no-build     não compila; empacota os binários já existentes em builds\target\release
+echo   --mysql-cache  pasta do cache do MySQL ^(padrão builds\cache\mysql; ou ARCANTIA_MYSQL_CACHE^)
 echo   --out          pasta de saída ^(padrão builds^)
-echo Saída em builds\launcher, builds\server, builds\tools e builds\*.zip
+echo Saída em builds\launcher, builds\server e builds\target ^(zips com --zip^)
 exit /b 0
 
 :fail

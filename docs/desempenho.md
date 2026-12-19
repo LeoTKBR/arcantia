@@ -1,6 +1,6 @@
 # Desempenho: fluidez de jogadores, criaturas e NPCs
 
-Como o movimento atravessa o HLMP, o que cada etapa custa, o que foi medido e como medir de novo. Orçamentos e
+Como o movimento atravessa o ARCANTIA, o que cada etapa custa, o que foi medido e como medir de novo. Orçamentos e
 regras de projeto: skill `performance` (`.claude/skills/performance/SKILL.md`).
 
 ## A cadeia, de ponta a ponta
@@ -201,7 +201,7 @@ relatórios de 10 s com todos os bots dentro (pulando o primeiro).
 - Por bot, a conta bate com a área de interesse: cada um vê 64 dos outros (32% de 199; 13% de 499) e recebe os
   `Damaged` deles mais os próprios. O que sobra no stream de controle são ~4/s de `Died`, ~4/s de `Respawned` (bots
   que não revidam morrem sem parar) e ~4/s de cada lote de entidades.
-- Teste: `combat_events_go_to_those_involved_and_to_who_sees_the_actor` (`crates/hlmp-server/tests/combat_events.rs`,
+- Teste: `combat_events_go_to_those_involved_and_to_who_sees_the_actor` (`crates/arcantia-server/tests/combat_events.rs`,
   servidor real com `max_visible_players = 1`): quem está perto mas não vê a vítima não recebe o `Damaged`; vítima e
   atacante recebem mesmo sem se verem; quem vê a vítima recebe o dano, mas não o `SpellCast` de quem não vê.
   `watchers_are_the_inverse_of_visibility` (`interest.rs`) confere o inverso numa multidão com teto.
@@ -286,21 +286,21 @@ O que os números mostram:
 
 ```bash
 # Interpolação (rede simulada com atraso, jitter e perda; cliente antigo × atual)
-cargo test -p hlmp-mod netsim -- --nocapture
+cargo test -p arcantia-mod netsim -- --nocapture
 # Movimento da IA (IA antiga × steering)
-cargo test -p hlmp-server ai_motion -- --nocapture
+cargo test -p arcantia-server ai_motion -- --nocapture
 # Destinatários dos eventos de combate (servidor real, teto de 1 jogador visível)
-cargo test -p hlmp-server --test combat_events
+cargo test -p arcantia-server --test combat_events
 ```
 
 Carga (servidor de console com banco em memória, porta própria; encerre só pelos PIDs que você abriu):
 
 ```bash
-cargo build --release -p hlmp-server -p hlmp-bot
+cargo build --release -p arcantia-server -p arcantia-bot
 # server.toml: cópia de config/server.example.toml com bind = "127.0.0.1:17950", upnp = false,
 # discover_public_ip = false, [database] mode = "memory" e [mods] enabled = false
-target/release/hlmp-server --config <pasta>/server.toml --metrics-every 10
-target/release/hlmp-bot --address 127.0.0.1:17950 --tokens <pasta>/tokens.txt \
+builds/target/release/arcantia-server --config <pasta>/server.toml --metrics-every 10
+builds/target/release/arcantia-bot --address 127.0.0.1:17950 --tokens <pasta>/tokens.txt \
     --count 200 --pattern wander --radius 3000 --report-every 10
 ```
 
